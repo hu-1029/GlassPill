@@ -142,29 +142,27 @@ flowchart LR
 
 ## 三、工程目录结构
 
+> [!IMPORTANT]
+> 模块划分已经定稿，并落地到仓库中。权威说明见 `docs/architecture/module-map.md`（分层、依赖铁律、每个模块的职责和边界、改动影响速查表）。
+
 ```text
 D:\Desktop\GlassShell\
-├─ CMakeLists.txt / CMakePresets.json / vcpkg.json   # 依赖：wil、cppwinrt、detours、gtest
-├─ cmake/CompilerOptions.cmake                       # /W4 /permissive- /guard:cf /Qspectre /MT /CETCOMPAT
-├─ .github/workflows/build.yml                       # 云端编译：x64 + ARM64，运行测试，上传产物
 ├─ src/
-│  ├─ Common/          # 静态库：OsInfo、Settings、Log、CrashGuard、IPC、IFeatureModule 接口
-│  ├─ HookKit/         # 静态库：HookRegistry、Detours 事务、SymbolResolver、PatternScanner、偏移缓存
-│  ├─ XamlKit/         # 静态库：进程内 TAP、VisualTreeTracker、元素规则引擎、动画工具
-│  ├─ Runtime/         # 静态库：引擎运行时、模块管理、设置订阅、异常隔离
-│  ├─ Loader/          # GlassLoader.dll：COM 服务对象 + 注册和反注册 + TAP 类工厂
-│  ├─ Modules/
-│  │  └─ TaskbarTransparency/   # 第一个功能模块
-│  │     ├─ rules/taskbar_rules.h
-│  │     ├─ AccentController.cpp   # DWM 层效果和挂钩
-│  │     ├─ XamlBackground.cpp     # XAML 层背景隐藏和着色
-│  │     └─ StateMachine.cpp       # 桌面、最大化、开始菜单、搜索之间的状态切换
-│  ├─ Host/            # GlassShell.exe：托盘、守护、兜底注入、安全模式提示
-│  └─ Settings/        # GlassShellSettings.exe：Win32 原生设置中心
-├─ tests/              # GoogleTest：设置、状态机、规则匹配、特征码扫描、偏移缓存、颜色转换
-├─ installer/          # 占位（后续接入 WiX v5 和签名）
-└─ docs/               # architecture.md、hooking.md、xaml-rules.md
+│  ├─ base/        L0  core · os · log · ipc · config            （与业务无关）
+│  ├─ contracts/   L1  ids · settings · ipc                         （跨进程契约，只有头文件）
+│  ├─ engine/      L2  safety · hook · symbols · dwm · shell · xaml · runtime  （explorer 内）
+│  ├─ services/    L2  registration · injector · autostart · updater · licensing  （用户进程）
+│  ├─ ui/          L2  framework                                    （设置中心界面框架）
+│  ├─ features/    L3  taskbar_transparency · context_menu · start_menu · explorer_ui · taskbar_classic · _template
+│  └─ apps/        L4  loader(GlassLoader.dll) · host(GlassShell.exe) · settings(GlassShellSettings.exe)
+├─ tests/           unit（按层镜像）· integration · fixtures
+├─ tools/           xaml_dump · sym_probe · check_deps
+├─ resources/       icons · i18n(zh-CN, en-US) · version
+├─ docs/            architecture · adr · research
+├─ installer/wix · scripts · cmake · .github/workflows
 ```
+
+每个库模块的内部结构统一为 `include/gs/<层>/<模块>/`（公开头文件）和 `src/`（私有实现）。
 
 ---
 
@@ -176,17 +174,18 @@ D:\Desktop\GlassShell\
 - `gh repo create hu-1029/GlassShell --private`，首次提交：`初始化工程骨架与云端构建流水线`。
 
 ### 阶段 2：底层核心库
-- `Common`、`HookKit`、`XamlKit`、`Runtime`，按上文第二节实现，附带单元测试。
+- `base/*`、`contracts/*`、`engine/*`，按上文第二节实现，附带单元测试，并接入 `tools/check_deps` 依赖检查。
 
-### 阶段 3：加载器与宿主
-- `Loader`（COM 服务对象，提供 `DllRegisterServer` / `DllUnregisterServer`）。
-- `Host`（托盘、兜底注入、守护 explorer 重启、安全模式）。
+### 阶段 3：加载器、宿主与服务
+- `apps/loader`（COM 服务对象，提供 `DllRegisterServer` / `DllUnregisterServer`）。
+- `services/registration`、`services/injector`、`services/autostart`。
+- `apps/host`（托盘、兜底注入、守护 explorer 重启、安全模式）。
 
 ### 阶段 4：第一个模块：透明任务栏
 - 实现四种效果和状态切换，验证底层框架是否好用。
 
 ### 阶段 5：设置中心与文档
-- Win32 原生设置界面，以及 `docs/` 下的架构文档。
+- `ui/framework` + `apps/settings`（Win32 原生设置界面），以及 `docs/` 下的架构文档。
 - 每个阶段完成后都提交（中文提交信息）并推送，**以云端编译通过作为阶段完成的标准**。
 
 ---
