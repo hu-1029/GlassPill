@@ -171,3 +171,15 @@ $finalHtml = $templateHtml.Replace('__ROADMAP_JSON_PAYLOAD__', $safeJson)
 
 [System.IO.File]::WriteAllText($outputPath, $finalHtml, $utf8NoBom)
 Write-Output ("Rendered {0} boards, {1}/{2} steps done -> {3}" -f $boards.Count, $doneSteps, $totalSteps, $outputPath)
+
+# Auto-sync standalone copy to Desktop when running locally (skip in CI)
+if (-not $env:GITHUB_ACTIONS) {
+    $parentDir = Split-Path -Parent $repoRoot
+    if (Test-Path $parentDir) {
+        # GlassShell-构建规划表.html
+        $desktopCopyName = 'GlassShell-' + (-join ([char[]]@(0x6784, 0x5efa, 0x89c4, 0x5212, 0x8868))) + '.html'
+        $desktopCopyPath = Join-Path $parentDir $desktopCopyName
+        [System.IO.File]::WriteAllText($desktopCopyPath, $finalHtml, $utf8NoBom)
+        Write-Output ("Synced desktop copy -> {0}" -f $desktopCopyPath)
+    }
+}

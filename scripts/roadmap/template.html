@@ -841,7 +841,15 @@ function renderSimpleMarkdown(md) {
     let t = escapeHtml(txt);
     t = t.replace(/`([^`]+)`/g, '<code>$1</code>');
     t = t.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    t = t.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank">$1</a>');
+    t = t.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (m, label, url) => {
+      const bm = url.match(/^(B\d{2})-/);
+      if (bm) return `<a href="#" onclick="selectBoard('${bm[1]}');return false;">${label}</a>`;
+      if (url.includes('00-')) return `<a href="#" onclick="selectDocView('conventions');return false;">${label}</a>`;
+      if (url.includes('问题记录')) return `<a href="#" onclick="selectDocView('issues');return false;">${label}</a>`;
+      if (url === 'index.html') return `<a href="#" onclick="state.boardFilter='all';state.view='boards';renderAll();return false;">${label}</a>`;
+      if (url === 'README.md') return `<a href="#" onclick="selectDocView('readme');return false;">${label}</a>`;
+      return `<a href="${url}" target="_blank">${label}</a>`;
+    });
     return t;
   };
 
