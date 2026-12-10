@@ -96,7 +96,7 @@ flowchart TD
 | [B02](B02-基础库.md) | 基础库（base 层） | v0.1 | B01 | 6 | 0 | ⬜ | `core`、`os`、`log`、`ipc`、`config`、`pe`（特征码与符号缓存） |
 | [B03](B03-契约层.md) | 契约层（contracts） | v0.1 | B02 | 3 | 0 | ⬜ | 冻结 CLSID/对象名、通用与透明任务栏设置契约、共享状态与命令协议 |
 | [B04](B04-安全与运行时.md) | 安全与运行时 | v0.1 | B03 | 4 | 0 | ⬜ | `GuardedCall` 异常隔离、崩溃计数安全模式、`IFeature` 插件框架、引擎线程与编排 |
-| [B05](B05-挂钩与符号.md) | 挂钩与符号体系 | v0.1 | B04 | 6 | 0 | ⬜ | Detours 原子事务、安全卸载守卫、IAT 挂钩、explorer 符号调度、宿主 PDB 下载解析、`sym_probe` |
+| [B05](B05-挂钩与符号.md) | 挂钩与符号体系 | v0.1 | B04 | 6 | 0 | ⬜ | Detours 原子事务、安全卸载守卫、IAT 与 COM VTable 挂钩、explorer 符号调度、宿主 PDB 下载解析、`sym_probe` |
 | [B06](B06-视觉层.md) | 视觉层（DWM / Shell / XAML） | v0.1 | B04 | 7 | 0 | ⬜ | DWM 窗口特效、Shell 窗口定位与零轮询状态源、进程内 TAP、选择器规则引擎、过渡动画、`xaml_dump` |
 | [B07](B07-早期加载器.md) | 早期加载器 | v0.1 | B05, B06 | 4 | 0 | ⬜ | `GlassLoader.dll`（ShellServiceObjects + 注入双路径汇合、注册服务、XAML 首帧挂入备选） |
 | [B08](B08-宿主与服务.md) | 宿主与用户进程服务 | v0.1 | B07 | 5 | 0 | ⬜ | `GlassShell.exe`（兜底注入、计划任务自启、托盘、explorer 重启自愈、符号服务接入、冲突检测） |
