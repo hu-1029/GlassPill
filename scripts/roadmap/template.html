@@ -439,6 +439,46 @@ a:hover { text-decoration: underline; }
 .tag-m { background: var(--accent-soft); color: var(--accent); }
 .tag-l { background: var(--amber-soft); color: var(--amber); }
 .tag-local { background: var(--amber-soft); color: var(--amber); }
+.tag-model-neon {
+  background: rgba(20, 184, 166, 0.16);
+  color: #2dd4bf;
+  border: 1px solid rgba(45, 212, 191, 0.35);
+}
+[data-theme="light"] .tag-model-neon {
+  background: rgba(13, 148, 136, 0.11);
+  color: #0f766e;
+  border-color: rgba(13, 148, 136, 0.3);
+}
+.tag-model-carbon {
+  background: var(--purple-soft);
+  color: var(--purple);
+  border: 1px solid rgba(169, 112, 255, 0.35);
+}
+.tag-model-opus {
+  background: rgba(244, 63, 94, 0.16);
+  color: #fb7185;
+  border: 1px solid rgba(251, 113, 133, 0.38);
+}
+[data-theme="light"] .tag-model-opus {
+  background: rgba(225, 29, 72, 0.1);
+  color: #be123c;
+  border-color: rgba(225, 29, 72, 0.3);
+}
+.spotlight-streak {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.16);
+  padding: 5px 10px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+[data-theme="light"] .spotlight-streak {
+  background: rgba(15, 23, 42, 0.05);
+}
 .step-meta {
   font-size: 12.5px;
   color: var(--text-sec);
@@ -634,6 +674,7 @@ const THEME_KEY = 'glassshell_roadmap_theme';
 let state = {
   view: 'boards', // 'boards' | 'readme' | 'conventions' | 'issues'
   phase: 'all',
+  modelFilter: 'all', // 'all' | 'neon' | 'carbon' | 'opus'
   status: 'all',
   boardFilter: 'all',
   search: '',
@@ -790,6 +831,25 @@ function setPhaseFilter(ph) {
   renderAll();
 }
 
+function setModelFilter(mf) {
+  state.modelFilter = mf;
+  state.view = 'boards';
+  renderAll();
+}
+
+function getModelBadgeHtml(step) {
+  const tier = step.modelTier || 'neon';
+  const shortName = escapeHtml(step.modelShort || '4 Neon');
+  const tip = escapeHtml(step.modelReason || '');
+  if (tier === 'opus') {
+    return `<span class="tag tag-model-opus" title="${tip}">🔴 建议模型：${shortName}</span>`;
+  }
+  if (tier === 'carbon') {
+    return `<span class="tag tag-model-carbon" title="${tip}">🟣 建议模型：${shortName}</span>`;
+  }
+  return `<span class="tag tag-model-neon" title="${tip}">🟢 建议模型：${shortName}</span>`;
+}
+
 function selectDocView(v) {
   state.view = v;
   state.boardFilter = 'all';
@@ -808,6 +868,7 @@ function selectBoard(boardId) {
 function jumpToStep(stepId) {
   state.view = 'boards';
   state.phase = 'all';
+  state.modelFilter = 'all';
   state.boardFilter = 'all';
   state.status = 'all';
   state.search = '';
@@ -1000,21 +1061,44 @@ function renderMain() {
 
   let html = '';
 
-  // Find next recommended uncompleted step
-  let nextStep = null, nextBoard = null;
+  // Flatten all steps in order to find next step & consecutive model streak
+  const flatSteps = [];
   for (const b of DATA.boards) {
     for (const s of b.steps) {
-      if (!isStepDone(s)) { nextStep = s; nextBoard = b; break; }
+      flatSteps.push({ board: b, step: s });
     }
-    if (nextStep) break;
   }
+  const nextIdx = flatSteps.findIndex(item => !isStepDone(item.step));
 
-  if (nextStep) {
+  if (nextIdx >= 0) {
+    const nextStep = flatSteps[nextIdx].step;
+    const nextBoard = flatSteps[nextIdx].board;
+    let streakCount = 1;
+    let streakLastId = nextStep.id;
+    let switchAt = null;
+    for (let k = nextIdx + 1; k < flatSteps.length; k++) {
+      if (isStepDone(flatSteps[k].step)) continue;
+      if (flatSteps[k].step.modelTier === nextStep.modelTier) {
+        streakCount++;
+        streakLastId = flatSteps[k].step.id;
+      } else {
+        switchAt = flatSteps[k].step;
+        break;
+      }
+    }
+    const streakTip = streakCount > 1
+      ? `可保持 <strong>${escapeHtml(nextStep.modelShort)}</strong> 连跑 <strong>${streakCount}</strong> 步（${escapeHtml(nextStep.id)} → ${escapeHtml(streakLastId)}）${switchAt ? `，到 <strong>${escapeHtml(switchAt.id)}</strong> 再切换为 <strong>${escapeHtml(switchAt.modelShort)}</strong>` : ''}`
+      : `${switchAt ? `完成本步后，下一步 <strong>${escapeHtml(switchAt.id)}</strong> 建议切换为 <strong>${escapeHtml(switchAt.modelShort)}</strong>` : '这是最后一步'}`;
+
     html += `<div class="spotlight">
-      <div>
+      <div style="flex:1;min-width:280px;">
         <div class="spotlight-tag">▶ 当前推荐下一步（按序推进）</div>
-        <div class="spotlight-title">${escapeHtml(nextStep.id)} · ${escapeHtml(nextStep.title)}</div>
+        <div class="spotlight-title" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:4px;">
+          <span>${escapeHtml(nextStep.id)} · ${escapeHtml(nextStep.title)}</span>
+          ${getModelBadgeHtml(nextStep)}
+        </div>
         <div class="spotlight-meta">所属板块：${escapeHtml(nextBoard.id)} ${escapeHtml(nextBoard.title)} ｜ 规模：${escapeHtml(nextStep.scale)} ｜ 前置：${escapeHtml(nextStep.prereq)}</div>
+        <div class="spotlight-streak">⚡ ${streakTip}</div>
       </div>
       <div class="spotlight-actions">
         <button class="expand-btn" onclick="jumpToStep('${nextStep.id}')">查看详情</button>
@@ -1038,13 +1122,35 @@ function renderMain() {
     { key: 'p3', label: '阶段三：v1.0 安装签名与商业发布 (B12–B13)' },
     { key: 'p4', label: '阶段四/五：v1.x–v2.0 全功能扩展 (B14–B17)' }
   ];
-  html += '<div class="phase-bar">';
+  html += '<div class="phase-bar" style="margin-bottom:10px;">';
   for (const p of phases) {
     const act = (state.phase === p.key && state.boardFilter === 'all') ? 'active' : '';
     html += `<button class="pill-btn ${act}" onclick="setPhaseFilter('${p.key}')">${p.label}</button>`;
   }
   if (state.boardFilter !== 'all') {
     html += `<button class="pill-btn active" onclick="selectBoard('${state.boardFilter}')">仅看 ${state.boardFilter} ✕</button>`;
+  }
+  html += '</div>';
+
+  // Model filter pills with live counts
+  const tierCounts = { neon: { d: 0, t: 0 }, carbon: { d: 0, t: 0 }, opus: { d: 0, t: 0 } };
+  for (const item of flatSteps) {
+    const tr = item.step.modelTier || 'neon';
+    if (tierCounts[tr]) {
+      tierCounts[tr].t++;
+      if (isStepDone(item.step)) tierCounts[tr].d++;
+    }
+  }
+  const modelPills = [
+    { key: 'all',    label: `🤖 全部模型 (${flatSteps.length})` },
+    { key: 'neon',   label: `🟢 4 Neon · 主力施工 (${tierCounts.neon.d}/${tierCounts.neon.t})` },
+    { key: 'carbon', label: `🟣 4 Carbon High · 旗舰核心 (${tierCounts.carbon.d}/${tierCounts.carbon.t})` },
+    { key: 'opus',   label: `🔴 Opus 5.5 High · 顶级攻坚 (${tierCounts.opus.d}/${tierCounts.opus.t})` }
+  ];
+  html += '<div class="phase-bar">';
+  for (const mp of modelPills) {
+    const act = state.modelFilter === mp.key ? 'active' : '';
+    html += `<button class="pill-btn ${act}" onclick="setModelFilter('${mp.key}')">${mp.label}</button>`;
   }
   html += '</div>';
 
@@ -1059,8 +1165,9 @@ function renderMain() {
       const done = isStepDone(s);
       if (state.status === 'todo' && done) return false;
       if (state.status === 'done' && !done) return false;
+      if (state.modelFilter !== 'all' && (s.modelTier || 'neon') !== state.modelFilter) return false;
       if (q) {
-        const hay = (s.id + ' ' + s.title + ' ' + s.output + ' ' + s.desc + ' ' + s.prompt + ' ' + b.title).toLowerCase();
+        const hay = (s.id + ' ' + s.title + ' ' + (s.modelShort || '') + ' ' + (s.modelReason || '') + ' ' + s.output + ' ' + s.desc + ' ' + s.prompt + ' ' + b.title).toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -1106,12 +1213,14 @@ function renderMain() {
                 <span class="step-id">${escapeHtml(s.id)}</span>
                 <span class="step-name">${escapeHtml(s.title)}</span>
                 <span class="tag ${scaleClass}">规模 ${escapeHtml(scaleKey)}</span>
+                ${getModelBadgeHtml(s)}
                 ${localDiff ? '<span class="tag tag-local" title="浏览器本地临时勾选状态与 Markdown 源文件不同">本地标记</span>' : ''}
               </div>
               <div class="step-meta">
                 <span><strong>前置：</strong>${escapeHtml(s.prereq || '无')}</span>
                 <span><strong>产出：</strong>${escapeHtml(s.output || '—')}</span>
               </div>
+              ${s.modelReason ? `<div class="step-meta" style="margin-top:3px;"><span><strong>选型依据：</strong>${escapeHtml(s.modelReason)}</span></div>` : ''}
               ${s.desc ? `<div class="step-desc">${escapeHtml(s.desc)}</div>` : ''}
             </div>
           </div>
