@@ -9,7 +9,8 @@
 | `log` | 分级滚动日志、按模块打标签、崩溃时刷盘 | 日志上报 |
 | `ipc` | 共享内存、命名事件、命名管道的通用封装 | 具体消息内容（在 `contracts/ipc`） |
 | `config` | 类型化读写设置、变更订阅、版本迁移框架 | 具体设置项（在 `contracts/settings`） |
+| `pe` | PE 解析、模块身份、特征码扫描、符号缓存和符号请求的编解码 | 联网、解析 PDB |
 
-模块之间的依赖：`core` ← `os` ← `log` / `ipc` / `config`
+模块之间的依赖：`core` ← `os` ← `log` / `ipc` / `config` / `pe`
 
 完整规则见 [module-map.md](../../docs/architecture/module-map.md)。

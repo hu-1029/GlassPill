@@ -4,7 +4,13 @@
 
 ## 状态
 
-🚧 工程初始化阶段：模块划分与依赖规则已确定，底层代码尚未编写。
+🚧 工程规划与架构冻结完成：五层模块划分、依赖铁律及 **17 大板块 / 94 步构建规划书** 已就绪，准备按步骤启动编码（从 `B01-S1` 开始）。
+
+## 构建规划书与执行控制台
+
+- **交互式执行控制台（带一键复制 AI 指令按钮与进度勾选框）**：[docs/roadmap/index.html](docs/roadmap/index.html)
+- **总体构建思路与 17 大板块进度总览**：[docs/roadmap/README.md](docs/roadmap/README.md)
+- **执行 AI 开工必读规范**：[docs/roadmap/00-执行约定.md](docs/roadmap/00-执行约定.md)
 
 ## 支持系统
 

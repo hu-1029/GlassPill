@@ -1,0 +1,1152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GlassShell 构建规划书 · 执行控制台</title>
+<style>
+:root {
+  --bg: #0f1117;
+  --bg-elev: #171a23;
+  --bg-card: #1d212d;
+  --bg-card-done: #16231e;
+  --bg-hover: #252a3a;
+  --bg-code: #10131a;
+  --border: #2b3144;
+  --border-done: #25543e;
+  --text: #e6e9f2;
+  --text-sec: #9aa3ba;
+  --text-muted: #68728c;
+  --accent: #4c8dff;
+  --accent-hover: #6ba1ff;
+  --accent-soft: rgba(76, 141, 255, 0.14);
+  --green: #2ecc71;
+  --green-soft: rgba(46, 204, 113, 0.16);
+  --amber: #f5a623;
+  --amber-soft: rgba(245, 166, 35, 0.16);
+  --purple: #a970ff;
+  --purple-soft: rgba(169, 112, 255, 0.16);
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
+  --radius: 10px;
+}
+[data-theme="light"] {
+  --bg: #f3f5f9;
+  --bg-elev: #ffffff;
+  --bg-card: #ffffff;
+  --bg-card-done: #f1faf5;
+  --bg-hover: #eef2f8;
+  --bg-code: #f6f8fb;
+  --border: #dce2ee;
+  --border-done: #9fd8b8;
+  --text: #1b202c;
+  --text-sec: #4e5970;
+  --text-muted: #7e889f;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+  --green: #16a34a;
+  --green-soft: rgba(22, 163, 74, 0.12);
+  --amber: #d97706;
+  --amber-soft: rgba(217, 119, 6, 0.12);
+  --purple: #7c3aed;
+  --purple-soft: rgba(124, 58, 237, 0.12);
+  --shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* Topbar */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--border);
+  padding: 12px 22px;
+  box-shadow: var(--shadow);
+}
+.topbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.brand-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #4c8dff, #7b61ff);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-weight: 700;
+  font-size: 16px;
+  box-shadow: 0 2px 10px rgba(76, 141, 255, 0.35);
+}
+.brand-title {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+.brand-sub {
+  font-size: 12px;
+  color: var(--text-sec);
+}
+.overall-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 280px;
+  flex: 1;
+  max-width: 460px;
+}
+.progress-track {
+  flex: 1;
+  height: 10px;
+  background: var(--bg-hover);
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--green));
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+.progress-label {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.search-input {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 6px 12px;
+  font-size: 13px;
+  width: 220px;
+  outline: none;
+}
+.search-input:focus { border-color: var(--accent); }
+.pill-btn {
+  background: var(--bg);
+  color: var(--text-sec);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 5px 11px;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.pill-btn:hover { background: var(--bg-hover); color: var(--text); }
+.pill-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+/* Layout */
+.layout {
+  display: grid;
+  grid-template-columns: 285px 1fr;
+  min-height: calc(100vh - 68px);
+}
+@media (max-width: 960px) {
+  .layout { grid-template-columns: 1fr; }
+  .sidebar { position: static !important; height: auto !important; border-right: none !important; border-bottom: 1px solid var(--border); }
+}
+
+/* Sidebar */
+.sidebar {
+  position: sticky;
+  top: 68px;
+  height: calc(100vh - 68px);
+  overflow-y: auto;
+  background: var(--bg-elev);
+  border-right: 1px solid var(--border);
+  padding: 14px 12px 28px;
+}
+.nav-group-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: var(--text-muted);
+  padding: 10px 10px 6px;
+}
+.nav-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  margin-bottom: 3px;
+  border: 1px solid transparent;
+  transition: background 0.14s;
+}
+.nav-item:hover { background: var(--bg-hover); }
+.nav-item.active {
+  background: var(--accent-soft);
+  border-color: rgba(76, 141, 255, 0.35);
+}
+.nav-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.nav-item-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nav-badge {
+  font-size: 11.5px;
+  color: var(--text-sec);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.nav-badge.done { color: var(--green); font-weight: 700; }
+.mini-bar {
+  height: 4px;
+  background: var(--bg);
+  border-radius: 99px;
+  overflow: hidden;
+}
+.mini-bar-fill {
+  height: 100%;
+  background: var(--accent);
+}
+.mini-bar-fill.done { background: var(--green); }
+
+/* Main Content */
+.main {
+  padding: 22px 28px 64px;
+  max-width: 1160px;
+}
+
+/* Next step spotlight */
+.spotlight {
+  background: linear-gradient(135deg, rgba(76, 141, 255, 0.14), rgba(46, 204, 113, 0.08));
+  border: 1px solid rgba(76, 141, 255, 0.4);
+  border-radius: var(--radius);
+  padding: 16px 20px;
+  margin-bottom: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.spotlight-tag {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+}
+.spotlight-title {
+  font-size: 16px;
+  font-weight: 700;
+  margin-top: 2px;
+}
+.spotlight-meta {
+  font-size: 12.5px;
+  color: var(--text-sec);
+  margin-top: 3px;
+}
+.spotlight-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+/* Phase filter bar */
+.phase-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+
+/* Board section */
+.board-section {
+  margin-bottom: 34px;
+  scroll-margin-top: 84px;
+}
+.board-header {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 20px;
+  margin-bottom: 12px;
+}
+.board-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.board-title {
+  font-size: 18px;
+  font-weight: 700;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.board-id-pill {
+  background: var(--accent-soft);
+  color: var(--accent);
+  padding: 2px 9px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.milestone-pill {
+  background: var(--purple-soft);
+  color: var(--purple);
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.board-goal {
+  margin-top: 8px;
+  color: var(--text-sec);
+  font-size: 13.5px;
+}
+
+/* Step Card */
+.step-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 15px 18px;
+  margin-bottom: 10px;
+  transition: border-color 0.15s, background 0.15s;
+  scroll-margin-top: 90px;
+}
+.step-card:hover { border-color: rgba(76, 141, 255, 0.45); }
+.step-card.done {
+  background: var(--bg-card-done);
+  border-color: var(--border-done);
+}
+.step-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+.step-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  flex: 1;
+  min-width: 0;
+}
+
+/* Checkbox square */
+.check-box {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 2px solid var(--text-muted);
+  background: var(--bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  margin-top: 2px;
+  transition: all 0.15s;
+  user-select: none;
+  font-size: 14px;
+  font-weight: 800;
+  color: transparent;
+}
+.check-box:hover { border-color: var(--accent); }
+.check-box.checked {
+  background: var(--green);
+  border-color: var(--green);
+  color: #ffffff;
+}
+.step-info { flex: 1; min-width: 0; }
+.step-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.step-id {
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 12.5px;
+  font-weight: 700;
+  background: var(--bg-hover);
+  padding: 2px 8px;
+  border-radius: 5px;
+  color: var(--accent);
+}
+.step-card.done .step-id {
+  color: var(--green);
+}
+.step-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+.step-card.done .step-name {
+  text-decoration: line-through;
+  color: var(--text-sec);
+}
+.tag {
+  font-size: 11.5px;
+  padding: 1px 7px;
+  border-radius: 5px;
+  font-weight: 600;
+}
+.tag-s { background: var(--green-soft); color: var(--green); }
+.tag-m { background: var(--accent-soft); color: var(--accent); }
+.tag-l { background: var(--amber-soft); color: var(--amber); }
+.tag-local { background: var(--amber-soft); color: var(--amber); }
+.step-meta {
+  font-size: 12.5px;
+  color: var(--text-sec);
+  margin-top: 5px;
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.step-desc {
+  font-size: 13px;
+  color: var(--text);
+  margin-top: 6px;
+}
+
+/* Action buttons */
+.step-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.copy-btn {
+  background: var(--accent);
+  color: #ffffff;
+  border: none;
+  border-radius: 7px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.15s, transform 0.08s;
+  white-space: nowrap;
+}
+.copy-btn:hover { background: var(--accent-hover); }
+.copy-btn:active { transform: scale(0.98); }
+.copy-btn.copied {
+  background: var(--green) !important;
+  color: #ffffff !important;
+}
+.expand-btn {
+  background: var(--bg);
+  color: var(--text-sec);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 6px 11px;
+  font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.expand-btn:hover { background: var(--bg-hover); color: var(--text); }
+
+/* Prompt Drawer */
+.prompt-drawer {
+  display: none;
+  margin-top: 13px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.prompt-drawer.open { display: block; }
+.prompt-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.prompt-pre {
+  background: var(--bg-code);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 0;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: "Cascadia Code", Consolas, "Microsoft YaHei UI", monospace;
+  font-size: 12.5px;
+  line-height: 1.62;
+  color: var(--text);
+}
+
+/* Doc view */
+.doc-card {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 24px 28px;
+}
+.doc-card h1 { margin-top: 0; font-size: 22px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+.doc-card h2 { font-size: 17px; margin-top: 24px; color: var(--accent); }
+.doc-card h3 { font-size: 15px; margin-top: 18px; }
+.doc-card pre {
+  background: var(--bg-code);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 12.5px;
+}
+.doc-card code {
+  font-family: "Cascadia Code", Consolas, monospace;
+  background: var(--bg-hover);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 12.5px;
+}
+.doc-card pre code { background: none; padding: 0; }
+.doc-card blockquote {
+  margin: 12px 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+  border-radius: 0 6px 6px 0;
+}
+.doc-card table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 14px 0;
+  font-size: 13px;
+}
+.doc-card th, .doc-card td {
+  border: 1px solid var(--border);
+  padding: 7px 10px;
+  text-align: left;
+}
+.doc-card th { background: var(--bg-hover); }
+
+.empty-hint {
+  text-align: center;
+  padding: 48px 20px;
+  color: var(--text-sec);
+  background: var(--bg-elev);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+}
+.footer-note {
+  margin-top: 28px;
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-row">
+    <div class="brand">
+      <div class="brand-icon">GS</div>
+      <div>
+        <div class="brand-title">GlassShell 构建规划书 · 执行控制台</div>
+        <div class="brand-sub" id="generatedInfo">对标 StartAllBack · 五层模块化原生架构</div>
+      </div>
+    </div>
+
+    <div class="overall-progress">
+      <div class="progress-track">
+        <div class="progress-fill" id="overallFill" style="width:0%"></div>
+      </div>
+      <div class="progress-label" id="overallLabel">0 / 0 (0%)</div>
+    </div>
+
+    <div class="toolbar">
+      <input type="search" id="searchInput" class="search-input" placeholder="搜索编号、模块、关键字...">
+      <button class="pill-btn active" data-status="all" onclick="setStatusFilter('all')">全部</button>
+      <button class="pill-btn" data-status="todo" onclick="setStatusFilter('todo')">待执行</button>
+      <button class="pill-btn" data-status="done" onclick="setStatusFilter('done')">已完成 ✓</button>
+      <button class="pill-btn" id="resetLocalBtn" style="display:none" onclick="resetLocalChecks()" title="清除浏览器本地手动勾选，恢复为 Markdown 文件中的勾选状态">同步仓库状态</button>
+      <button class="pill-btn" onclick="toggleTheme()" id="themeBtn">☀️ 浅色</button>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main" id="mainContent"></main>
+</div>
+
+<script id="roadmapData" type="application/json">
+__ROADMAP_JSON_PAYLOAD__
+</script>
+
+<script>
+const DATA = JSON.parse(document.getElementById('roadmapData').textContent);
+const STORAGE_KEY = 'glassshell_roadmap_manual_checks_v1';
+const THEME_KEY = 'glassshell_roadmap_theme';
+
+let state = {
+  view: 'boards', // 'boards' | 'readme' | 'conventions' | 'issues'
+  phase: 'all',
+  status: 'all',
+  boardFilter: 'all',
+  search: '',
+  openDrawers: {},
+  manualChecks: loadManualChecks()
+};
+
+function loadManualChecks() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveManualChecks() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.manualChecks));
+  } catch (e) {}
+}
+
+function isStepDone(step) {
+  if (Object.prototype.hasOwnProperty.call(state.manualChecks, step.id)) {
+    return !!state.manualChecks[step.id];
+  }
+  return !!step.done;
+}
+
+function isLocallyOverridden(step) {
+  return Object.prototype.hasOwnProperty.call(state.manualChecks, step.id) &&
+         (!!state.manualChecks[step.id] !== !!step.done);
+}
+
+function toggleStepCheck(stepId) {
+  let target = null;
+  for (const b of DATA.boards) {
+    for (const s of b.steps) {
+      if (s.id === stepId) { target = s; break; }
+    }
+  }
+  if (!target) return;
+  const nextVal = !isStepDone(target);
+  if (nextVal === !!target.done) {
+    delete state.manualChecks[stepId];
+  } else {
+    state.manualChecks[stepId] = nextVal;
+  }
+  saveManualChecks();
+  renderAll();
+}
+
+function resetLocalChecks() {
+  state.manualChecks = {};
+  saveManualChecks();
+  renderAll();
+}
+
+function initTheme() {
+  const saved = localStorage.getItem(THEME_KEY) || 'dark';
+  document.documentElement.setAttribute('data-theme', saved);
+  updateThemeBtn(saved);
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+  const next = cur === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem(THEME_KEY, next);
+  updateThemeBtn(next);
+}
+
+function updateThemeBtn(theme) {
+  document.getElementById('themeBtn').textContent = theme === 'dark' ? '☀️ 浅色' : '🌙 深色';
+}
+
+function copyTextToClipboard(text, btnEl) {
+  const onSuccess = () => {
+    if (!btnEl) return;
+    const orig = btnEl.getAttribute('data-orig') || btnEl.innerHTML;
+    btnEl.setAttribute('data-orig', orig);
+    btnEl.classList.add('copied');
+    btnEl.innerHTML = '✓ 已复制！直接发给执行 AI';
+    setTimeout(() => {
+      btnEl.classList.remove('copied');
+      btnEl.innerHTML = orig;
+    }, 2000);
+  };
+
+  const fallbackCopy = () => {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand('copy');
+      onSuccess();
+    } catch (err) {
+      alert('复制失败，请展开完整指令后手动全选复制。');
+    }
+    document.body.removeChild(ta);
+  };
+
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(onSuccess).catch(fallbackCopy);
+  } else {
+    fallbackCopy();
+  }
+}
+
+function copyStepPrompt(stepId, btnEl) {
+  for (const b of DATA.boards) {
+    for (const s of b.steps) {
+      if (s.id === stepId) {
+        copyTextToClipboard(s.prompt, btnEl);
+        return;
+      }
+    }
+  }
+}
+
+function toggleDrawer(stepId) {
+  state.openDrawers[stepId] = !state.openDrawers[stepId];
+  const drawer = document.getElementById('drawer-' + stepId);
+  const btn = document.getElementById('expbtn-' + stepId);
+  if (drawer) drawer.classList.toggle('open', !!state.openDrawers[stepId]);
+  if (btn) btn.textContent = state.openDrawers[stepId] ? '收起指令' : '查看指令';
+}
+
+function toggleBoardDrawers(boardId, expand) {
+  const board = DATA.boards.find(b => b.id === boardId);
+  if (!board) return;
+  for (const s of board.steps) {
+    state.openDrawers[s.id] = expand;
+  }
+  renderMain();
+}
+
+function setStatusFilter(st) {
+  state.status = st;
+  state.view = 'boards';
+  document.querySelectorAll('[data-status]').forEach(el => {
+    el.classList.toggle('active', el.getAttribute('data-status') === st);
+  });
+  renderAll();
+}
+
+function setPhaseFilter(ph) {
+  state.phase = ph;
+  state.boardFilter = 'all';
+  state.view = 'boards';
+  renderAll();
+}
+
+function selectDocView(v) {
+  state.view = v;
+  state.boardFilter = 'all';
+  renderAll();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function selectBoard(boardId) {
+  state.view = 'boards';
+  state.phase = 'all';
+  state.boardFilter = (state.boardFilter === boardId) ? 'all' : boardId;
+  renderAll();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function jumpToStep(stepId) {
+  state.view = 'boards';
+  state.phase = 'all';
+  state.boardFilter = 'all';
+  state.status = 'all';
+  state.search = '';
+  document.getElementById('searchInput').value = '';
+  document.querySelectorAll('[data-status]').forEach(el => {
+    el.classList.toggle('active', el.getAttribute('data-status') === 'all');
+  });
+  state.openDrawers[stepId] = true;
+  renderAll();
+  const el = document.getElementById('step-' + stepId);
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function escapeHtml(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function renderSimpleMarkdown(md) {
+  const lines = String(md || '').replace(/\r\n/g, '\n').split('\n');
+  let html = '';
+  let inCode = false;
+  let codeBuf = [];
+  let inTable = false;
+  let inList = false;
+
+  const inlineFmt = (txt) => {
+    let t = escapeHtml(txt);
+    t = t.replace(/`([^`]+)`/g, '<code>$1</code>');
+    t = t.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    t = t.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank">$1</a>');
+    return t;
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.trim().startsWith('```')) {
+      if (inList) { html += '</ul>'; inList = false; }
+      if (inTable) { html += '</tbody></table>'; inTable = false; }
+      if (!inCode) {
+        inCode = true;
+        codeBuf = [];
+      } else {
+        html += '<pre><code>' + escapeHtml(codeBuf.join('\n')) + '</code></pre>';
+        inCode = false;
+      }
+      continue;
+    }
+    if (inCode) {
+      codeBuf.push(line);
+      continue;
+    }
+    if (line.trim().startsWith('|') && line.trim().endsWith('|')) {
+      if (inList) { html += '</ul>'; inList = false; }
+      const cells = line.trim().slice(1, -1).split('|').map(c => c.trim());
+      if (cells.every(c => /^:?-{2,}:?$/.test(c))) continue;
+      if (!inTable) {
+        inTable = true;
+        html += '<table><thead><tr>' + cells.map(c => '<th>' + inlineFmt(c) + '</th>').join('') + '</tr></thead><tbody>';
+      } else {
+        html += '<tr>' + cells.map(c => '<td>' + inlineFmt(c) + '</td>').join('') + '</tr>';
+      }
+      continue;
+    } else if (inTable) {
+      html += '</tbody></table>';
+      inTable = false;
+    }
+
+    if (/^#{1,3}\s+/.test(line)) {
+      if (inList) { html += '</ul>'; inList = false; }
+      const lvl = line.match(/^(#+)/)[1].length;
+      html += `<h${lvl}>` + inlineFmt(line.replace(/^#+\s+/, '')) + `</h${lvl}>`;
+    } else if (/^>\s?/.test(line)) {
+      if (inList) { html += '</ul>'; inList = false; }
+      html += '<blockquote>' + inlineFmt(line.replace(/^>\s?/, '')) + '</blockquote>';
+    } else if (/^[-*]\s+/.test(line) || /^\d+\.\s+/.test(line)) {
+      if (!inList) { html += '<ul>'; inList = true; }
+      html += '<li>' + inlineFmt(line.replace(/^([-*]|\d+\.)\s+/, '')) + '</li>';
+    } else if (line.trim() === '---') {
+      if (inList) { html += '</ul>'; inList = false; }
+      html += '<hr style="border:none;border-top:1px solid var(--border);margin:18px 0">';
+    } else if (line.trim() === '') {
+      if (inList) { html += '</ul>'; inList = false; }
+    } else {
+      html += '<p>' + inlineFmt(line) + '</p>';
+    }
+  }
+  if (inList) html += '</ul>';
+  if (inTable) html += '</tbody></table>';
+  return html;
+}
+
+function getBoardPhase(boardId) {
+  const num = parseInt(boardId.slice(1), 10);
+  if (num <= 10) return 'p1';
+  if (num === 11) return 'p2';
+  if (num <= 13) return 'p3';
+  return 'p4';
+}
+
+function getBoardMilestone(boardId) {
+  const map = {
+    B01:'v0.1', B02:'v0.1', B03:'v0.1', B04:'v0.1', B05:'v0.1',
+    B06:'v0.1', B07:'v0.1', B08:'v0.1', B09:'v0.1', B10:'v0.1',
+    B11:'v0.2 校准', B12:'v0.3 分发', B13:'v1.0 正式版',
+    B14:'v1.1 右键菜单', B15:'v1.2 开始菜单', B16:'v1.3 资源管理器', B17:'v2.0 经典任务栏'
+  };
+  return map[boardId] || '';
+}
+
+function renderTopStats() {
+  let total = 0, done = 0, overridden = 0;
+  for (const b of DATA.boards) {
+    for (const s of b.steps) {
+      total++;
+      if (isStepDone(s)) done++;
+      if (isLocallyOverridden(s)) overridden++;
+    }
+  }
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  document.getElementById('overallFill').style.width = pct + '%';
+  document.getElementById('overallLabel').textContent = `已完成 ${done} / ${total} 步 (${pct}%)`;
+  document.getElementById('generatedInfo').textContent =
+    `共 ${DATA.boards.length} 大板块 · ${total} 个执行步骤 · 看板生成于 ${DATA.generatedAt}`;
+  document.getElementById('resetLocalBtn').style.display = overridden > 0 ? 'inline-block' : 'none';
+}
+
+function renderSidebar() {
+  let html = '';
+  html += '<div class="nav-group-title">总纲与规范</div>';
+  const docs = [
+    { key: 'boards', label: '🗂️ 全部板块与步骤清单' },
+    { key: 'readme', label: '📘 总体构建思路 (README)' },
+    { key: 'conventions', label: '⚖️ 00-执行约定 (AI 必读)' },
+    { key: 'issues', label: '⚠️ 问题记录与裁决单' }
+  ];
+  for (const d of docs) {
+    const active = (state.view === d.key && (d.key !== 'boards' || state.boardFilter === 'all')) ? 'active' : '';
+    const clickFn = d.key === 'boards'
+      ? `state.boardFilter='all';state.view='boards';renderAll()`
+      : `selectDocView('${d.key}')`;
+    html += `<div class="nav-item ${active}" onclick="${clickFn}">
+      <div class="nav-item-top"><span class="nav-item-name">${d.label}</span></div>
+    </div>`;
+  }
+
+  html += '<div class="nav-group-title">17 大构建板块（点击筛选）</div>';
+  for (const b of DATA.boards) {
+    const total = b.steps.length;
+    const done = b.steps.filter(isStepDone).length;
+    const allDone = total > 0 && done === total;
+    const pct = total ? Math.round((done / total) * 100) : 0;
+    const active = (state.view === 'boards' && state.boardFilter === b.id) ? 'active' : '';
+    html += `<div class="nav-item ${active}" onclick="selectBoard('${b.id}')">
+      <div class="nav-item-top">
+        <span class="nav-item-name" title="${escapeHtml(b.id + ' ' + b.title)}"><strong>${b.id}</strong> ${escapeHtml(b.title)}</span>
+        <span class="nav-badge ${allDone ? 'done' : ''}">${allDone ? '✅ ' : ''}${done}/${total}</span>
+      </div>
+      <div class="mini-bar"><div class="mini-bar-fill ${allDone ? 'done' : ''}" style="width:${pct}%"></div></div>
+    </div>`;
+  }
+  document.getElementById('sidebar').innerHTML = html;
+}
+
+function renderMain() {
+  const container = document.getElementById('mainContent');
+  if (state.view === 'readme') {
+    container.innerHTML = `<div class="doc-card">${renderSimpleMarkdown(DATA.readme)}</div>`;
+    return;
+  }
+  if (state.view === 'conventions') {
+    container.innerHTML = `<div class="doc-card">${renderSimpleMarkdown(DATA.conventions)}</div>`;
+    return;
+  }
+  if (state.view === 'issues') {
+    container.innerHTML = `<div class="doc-card">${renderSimpleMarkdown(DATA.issues)}</div>`;
+    return;
+  }
+
+  let html = '';
+
+  // Find next recommended uncompleted step
+  let nextStep = null, nextBoard = null;
+  for (const b of DATA.boards) {
+    for (const s of b.steps) {
+      if (!isStepDone(s)) { nextStep = s; nextBoard = b; break; }
+    }
+    if (nextStep) break;
+  }
+
+  if (nextStep) {
+    html += `<div class="spotlight">
+      <div>
+        <div class="spotlight-tag">▶ 当前推荐下一步（按序推进）</div>
+        <div class="spotlight-title">${escapeHtml(nextStep.id)} · ${escapeHtml(nextStep.title)}</div>
+        <div class="spotlight-meta">所属板块：${escapeHtml(nextBoard.id)} ${escapeHtml(nextBoard.title)} ｜ 规模：${escapeHtml(nextStep.scale)} ｜ 前置：${escapeHtml(nextStep.prereq)}</div>
+      </div>
+      <div class="spotlight-actions">
+        <button class="expand-btn" onclick="jumpToStep('${nextStep.id}')">查看详情</button>
+        <button class="copy-btn" onclick="copyStepPrompt('${nextStep.id}', this)">📋 复制下一步指令（${escapeHtml(nextStep.id)}）</button>
+      </div>
+    </div>`;
+  } else {
+    html += `<div class="spotlight">
+      <div>
+        <div class="spotlight-tag" style="color:var(--green)">🎉 全部完成</div>
+        <div class="spotlight-title">全部 17 大板块、94 个构建步骤均已勾选完成！</div>
+      </div>
+    </div>`;
+  }
+
+  // Phase filter pills
+  const phases = [
+    { key: 'all', label: '全部阶段 (B01–B17)' },
+    { key: 'p1', label: '阶段一：v0.1 底座 + 透明任务栏 (B01–B10)' },
+    { key: 'p2', label: '阶段二：v0.2 Win11 实机校准 (B11)' },
+    { key: 'p3', label: '阶段三：v1.0 安装签名与商业发布 (B12–B13)' },
+    { key: 'p4', label: '阶段四/五：v1.x–v2.0 全功能扩展 (B14–B17)' }
+  ];
+  html += '<div class="phase-bar">';
+  for (const p of phases) {
+    const act = (state.phase === p.key && state.boardFilter === 'all') ? 'active' : '';
+    html += `<button class="pill-btn ${act}" onclick="setPhaseFilter('${p.key}')">${p.label}</button>`;
+  }
+  if (state.boardFilter !== 'all') {
+    html += `<button class="pill-btn active" onclick="selectBoard('${state.boardFilter}')">仅看 ${state.boardFilter} ✕</button>`;
+  }
+  html += '</div>';
+
+  const q = state.search.trim().toLowerCase();
+  let visibleSteps = 0;
+
+  for (const b of DATA.boards) {
+    if (state.boardFilter !== 'all' && b.id !== state.boardFilter) continue;
+    if (state.phase !== 'all' && getBoardPhase(b.id) !== state.phase) continue;
+
+    const filteredSteps = b.steps.filter(s => {
+      const done = isStepDone(s);
+      if (state.status === 'todo' && done) return false;
+      if (state.status === 'done' && !done) return false;
+      if (q) {
+        const hay = (s.id + ' ' + s.title + ' ' + s.output + ' ' + s.desc + ' ' + s.prompt + ' ' + b.title).toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (filteredSteps.length === 0) continue;
+    visibleSteps += filteredSteps.length;
+
+    const bDone = b.steps.filter(isStepDone).length;
+    const ms = getBoardMilestone(b.id);
+
+    html += `<section class="board-section" id="board-${b.id}">
+      <div class="board-header">
+        <div class="board-title-row">
+          <h2 class="board-title">
+            <span class="board-id-pill">${b.id}</span>
+            <span>${escapeHtml(b.title)}</span>
+            <span class="milestone-pill">${escapeHtml(ms)}</span>
+          </h2>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span style="font-size:13px;color:var(--text-sec);font-weight:600">进度 ${bDone} / ${b.steps.length}</span>
+            <button class="pill-btn" onclick="toggleBoardDrawers('${b.id}', true)">全部展开</button>
+            <button class="pill-btn" onclick="toggleBoardDrawers('${b.id}', false)">全部收起</button>
+          </div>
+        </div>
+        ${b.goal ? `<div class="board-goal">${escapeHtml(b.goal)}</div>` : ''}
+      </div>`;
+
+    for (const s of filteredSteps) {
+      const done = isStepDone(s);
+      const localDiff = isLocallyOverridden(s);
+      const scaleKey = (s.scale || 'M').trim().toUpperCase();
+      const scaleClass = scaleKey === 'S' ? 'tag-s' : (scaleKey === 'L' ? 'tag-l' : 'tag-m');
+      const isOpen = !!state.openDrawers[s.id];
+      const lineCount = (s.prompt.match(/\n/g) || []).length + 1;
+
+      html += `<div class="step-card ${done ? 'done' : ''}" id="step-${s.id}">
+        <div class="step-top">
+          <div class="step-left">
+            <div class="check-box ${done ? 'checked' : ''}" onclick="toggleStepCheck('${s.id}')" title="点击切换勾选状态（执行 AI 完成后也会在 Markdown 中自动勾选并同步）">✓</div>
+            <div class="step-info">
+              <div class="step-heading">
+                <span class="step-id">${escapeHtml(s.id)}</span>
+                <span class="step-name">${escapeHtml(s.title)}</span>
+                <span class="tag ${scaleClass}">规模 ${escapeHtml(scaleKey)}</span>
+                ${localDiff ? '<span class="tag tag-local" title="浏览器本地临时勾选状态与 Markdown 源文件不同">本地标记</span>' : ''}
+              </div>
+              <div class="step-meta">
+                <span><strong>前置：</strong>${escapeHtml(s.prereq || '无')}</span>
+                <span><strong>产出：</strong>${escapeHtml(s.output || '—')}</span>
+              </div>
+              ${s.desc ? `<div class="step-desc">${escapeHtml(s.desc)}</div>` : ''}
+            </div>
+          </div>
+          <div class="step-actions">
+            <button class="expand-btn" id="expbtn-${s.id}" onclick="toggleDrawer('${s.id}')">${isOpen ? '收起指令' : '查看指令'}</button>
+            <button class="copy-btn" onclick="copyStepPrompt('${s.id}', this)">📋 复制发给执行 AI</button>
+          </div>
+        </div>
+        <div class="prompt-drawer ${isOpen ? 'open' : ''}" id="drawer-${s.id}">
+          <div class="prompt-toolbar">
+            <span>完整 AI 执行指令（共 ${lineCount} 行，含必读文件、接口定义、实现要点与验收标准）</span>
+            <button class="pill-btn" onclick="copyStepPrompt('${s.id}', this)">复制此指令代码</button>
+          </div>
+          <pre class="prompt-pre">${escapeHtml(s.prompt)}</pre>
+        </div>
+      </div>`;
+    }
+
+    html += `</section>`;
+  }
+
+  if (visibleSteps === 0) {
+    html += `<div class="empty-hint">没有匹配的构建步骤，请清除搜索词或切换筛选条件。</div>`;
+  }
+
+  html += `<div class="footer-note">提示：每次执行 AI 完成一步后会自动修改 docs/roadmap/Bxx-*.md 中的复选框并运行 scripts/roadmap/render.ps1 刷新本页。</div>`;
+  container.innerHTML = html;
+}
+
+function renderAll() {
+  renderTopStats();
+  renderSidebar();
+  renderMain();
+}
+
+document.getElementById('searchInput').addEventListener('input', (e) => {
+  state.search = e.target.value || '';
+  state.view = 'boards';
+  renderMain();
+});
+
+initTheme();
+renderAll();
+</script>
+</body>
+</html>

@@ -35,7 +35,7 @@ flowchart TD
         contracts["ids / settings / ipc"]
     end
     subgraph L0["L0 base：与业务无关的基础库"]
-        base["core / os / log / ipc / config"]
+        base["core / os / log / ipc / config / pe"]
     end
 
     loader --> runtime
@@ -63,7 +63,8 @@ flowchart TD
 | R5 | **只能 include 其他模块 `include/gs/...` 下的公开头文件**，`src/` 是私有实现 | 改私有实现零影响 |
 | R6 | **apps 只做组装**：创建对象、连线、进入消息循环，不写业务逻辑 | 业务都在可测试的库里 |
 | R7 | **contracts 只能新增、不能改动已发布的字段**；需要变更时升级版本号并保留旧版本 | 新旧版本的宿主和引擎可以共存，升级不崩溃 |
-| R8 | 第三方依赖只能出现在指定模块：Detours → `engine/hook`；dbghelp → `engine/symbols`；C++/WinRT XAML → `engine/xaml`、`ui/framework` | 替换第三方库时只改一个模块 |
+| R8 | 第三方依赖只能出现在指定模块：Detours → `engine/hook`；dbghelp、WinHTTP → `services/symbol_resolver`（以及以后的 `services/updater`）；C++/WinRT XAML → `engine/xaml`；Direct2D / DirectWrite → `ui/framework` | 替换第三方库时只改一个模块 |
+| R9 | **explorer 内禁止联网、禁止显示界面、禁止长时间阻塞**；这类工作一律交给用户进程（宿主）完成 | explorer 卡一下，用户就能感觉到 |
 
 ## 三、模块职责总表
 
@@ -76,6 +77,8 @@ flowchart TD
 | `base/log` | 分级滚动日志、按模块打标签、崩溃时刷盘 | 日志上报 | `gs_base_log` |
 | `base/ipc` | 共享内存、命名事件、命名管道的**通用**封装 | 具体消息内容（在 contracts/ipc 里） | `gs_base_ipc` |
 | `base/config` | 设置存储引擎：类型化读写、变更订阅（RegNotifyChangeKeyValue）、版本迁移框架 | 具体有哪些设置项（在 contracts/settings 里） | `gs_base_config` |
+| `base/pe` | PE 文件解析（节、导入导出表、PDB 身份）、模块身份标识、特征码扫描、符号偏移缓存与符号请求文件的编解码（explorer 内引擎和宿主**共用**） | 联网下载、解析 PDB | `gs_base_pe` |
+| `build_version`（生成物） | 由 `resources/version/version.json` 生成的 `gs/version.h`，任何层都可以依赖，视为 L0 | — | `gs_build_version` |
 
 ### L1 contracts：多个进程共享的「法律条文」，只有头文件
 
@@ -91,7 +94,7 @@ flowchart TD
 |---|---|---|---|
 | `engine/safety` | 崩溃计数、安全模式、SEH 和 C++ 异常隔离（`GuardedCall`）、看门狗 | 发生崩溃之后的业务恢复 | base |
 | `engine/hook` | Detours 封装、**原子挂钩事务**、`HookRegistry` 统一登记和逆序卸载、钩子引用计数保证卸载安全 | 函数地址从哪来（由 symbols 提供） | safety, base |
-| `engine/symbols` | 三级定位：本地偏移缓存 → 微软符号服务器 PDB → 特征码扫描；返回地址或「找不到」 | 挂钩本身 | base |
+| `engine/symbols` | explorer 内的符号定位调度：等待目标模块加载 → 查本地偏移缓存 → 未命中时向宿主发出符号请求并异步等待 → 特征码兜底；返回地址或「找不到」 | 挂钩本身、联网、解析 PDB（R9） | base |
 | `engine/dwm` | `ACCENT_POLICY`、`DwmSetWindowAttribute`、背景材质等 DWM 未公开和公开接口的类型化封装 | 什么时候应用、用什么效果（由功能决定） | base |
 | `engine/shell` | 定位任务栏窗口（主屏和副屏）、开始菜单和搜索窗口；状态事件源（最大化、开始菜单、搜索、显示器、DPI 变化） | 状态变化后怎么处理 | base, contracts |
 | `engine/xaml` | 进程内 TAP、可视树跟踪、**元素规则引擎**（按 Build 匹配）、属性修改并记录原值、UI 线程调度、过渡动画工具 | 具体修改哪些元素（规则由功能提供） | safety, base |
@@ -102,6 +105,7 @@ flowchart TD
 | 模块 | 负责 | 使用者 |
 |---|---|---|
 | `services/registration` | 注册和反注册早期加载器（COM 加 ShellServiceObjects）、检测注册状态 | 安装包、宿主、设置中心 |
+| `services/symbol_resolver` | 响应引擎的符号请求：从微软符号服务器下载 PDB（WinHTTP）、用 dbghelp 解析出偏移、写入偏移缓存 | 宿主、`tools/sym_probe` |
 | `services/injector` | 兜底注入（`InitializeXamlDiagnosticsEx`）、查找任务栏所属的 explorer 进程 | 宿主 |
 | `services/autostart` | 宿主开机自启（用户级计划任务） | 宿主、设置中心 |
 | `services/updater` | （以后）检查更新、下载、校验签名、替换文件 | 宿主 |
@@ -111,7 +115,7 @@ flowchart TD
 
 | 模块 | 负责 | 不负责 |
 |---|---|---|
-| `ui/framework` | 窗口外壳、导航栏、通用控件（开关、滑块、取色器、下拉框）、深浅色主题、DPI 适配、多语言加载 | 任何具体设置页 |
+| `ui/framework` | Direct2D / DirectWrite 自绘界面框架：窗口外壳（Mica）、导航栏、通用控件（开关、滑块、取色器、下拉框）、深浅色主题、DPI 适配、无障碍、多语言加载 | 任何具体设置页 |
 
 ### L3 features：每个功能一个独立模块
 
@@ -176,6 +180,11 @@ features/<名称>/
 | `tools/xaml_dump` | 开发工具：在 Win11 上导出任务栏 XAML 树，用来校准 rules |
 | `tools/sym_probe` | 开发工具：验证某个系统版本上的符号解析结果 |
 | `tools/check_deps` | CI 工具：检查 include 方向是否违反依赖铁律 |
+| `tools/smoke` | 工具链健康检查程序：验证编译器和第三方库可用 |
+| `tools/license_gen` | （以后）离线签发授权码，私钥永不入库 |
+| `docs/roadmap` | **构建规划书**：板块、步骤、执行指令与进度 |
+| `docs/testing` | Win11 测试环境与测试矩阵 |
+| `docs/releases` | 各版本发布说明（中文） |
 | `resources/icons` | 图标 |
 | `resources/i18n` | 多语言字符串（zh-CN、en-US） |
 | `resources/version` | 版本号和 VERSIONINFO 模板（所有二进制共用） |
