@@ -76,7 +76,7 @@ foreach ($file in $boardFiles) {
                 }
                 $steps.Add([pscustomobject]$curStep)
             }
-            $isDone = ($Matches[1] -match '[xX]')
+            $isDone = ($Matches[1] -eq 'x' -or $Matches[1] -eq 'X')
             $curStep = [ordered]@{
                 id          = $Matches[2].Trim()
                 title       = ($Matches[3].Trim() -replace '`', '')
