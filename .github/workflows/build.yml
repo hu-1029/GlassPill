@@ -45,13 +45,13 @@ jobs:
       - name: 运行冒烟验证
         if: matrix.run_smoke
         run: |
-          & "build/${{ matrix.preset }}/bin/gs_smoke.exe"
+          & "build/${{ matrix.preset }}/bin/gp_smoke.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
-          name: GlassShell-${{ matrix.preset }}
+          name: GlassPill-${{ matrix.preset }}
           path: |
             build/${{ matrix.preset }}/bin/**
             !build/${{ matrix.preset }}/bin/**/*.pdb
@@ -60,6 +60,6 @@ jobs:
       - name: 上传符号文件 (PDB)
         uses: actions/upload-artifact@v4
         with:
-          name: GlassShell-${{ matrix.preset }}-symbols
+          name: GlassPill-${{ matrix.preset }}-symbols
           path: build/${{ matrix.preset }}/bin/**/*.pdb
           if-no-files-found: error

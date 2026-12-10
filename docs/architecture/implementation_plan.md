@@ -1,4 +1,4 @@
-# GlassShell：对标 StartAllBack 的原生底层架构与云端构建方案（第二版）
+# GlassPill：对标 StartAllBack 的原生底层架构与云端构建方案（第二版）
 
 ## 目标
 
@@ -24,7 +24,7 @@
 ## 需要你审阅的事项
 
 > [!IMPORTANT]
-> **本机零安装**。我只会在本机做三件事：写代码、`git commit`，以及用 `gh` 创建**私有**仓库 `hu-1029/GlassShell` 并推送。编译和单元测试全部在 GitHub 云端完成，产物（exe/dll）在 Actions 页面下载。
+> **本机零安装**。我只会在本机做三件事：写代码、`git commit`，以及用 `gh` 创建**私有**仓库 `hu-1029/GlassPill` 并推送。编译和单元测试全部在 GitHub 云端完成，产物（exe/dll）在 Actions 页面下载。
 > 本机 Git 还没有配置用户名和邮箱，我只在**这个仓库里**设置为 `hu-1029` 和 GitHub 提供的 noreply 邮箱，不改动全局配置。
 
 > [!WARNING]
@@ -60,11 +60,11 @@ flowchart TD
         M4["模块：经典任务栏（预留）"]
     end
     subgraph UserProc["用户进程"]
-        Host["GlassShell.exe<br/>守护、托盘、状态源、兜底注入"]
-        Settings["GlassShellSettings.exe<br/>设置中心"]
+        Host["GlassPill.exe<br/>守护、托盘、状态源、兜底注入"]
+        Settings["GlassPillSettings.exe<br/>设置中心"]
     end
-    Reg[("HKCU\Software\GlassShell")]
-    Cache[("%LOCALAPPDATA%\GlassShell<br/>符号偏移缓存、日志")]
+    Reg[("HKCU\Software\GlassPill")]
+    Cache[("%LOCALAPPDATA%\GlassPill<br/>符号偏移缓存、日志")]
 
     Loader --> Runtime
     Runtime --> Hook
@@ -136,7 +136,7 @@ flowchart LR
 - **异常隔离**：每个模块的入口都包在 SEH 和 C++ 异常保护里，单个模块出错只禁用这个模块，不会拖垮 explorer。
 - **版本门槛**：Build < 22621 时整体不加载；某个模块不支持当前 Build 时只跳过这个模块。
 - **完全撤销**：禁用或卸载时还原所有 XAML 属性、卸载所有挂钩、恢复 `ACCENT_POLICY`，**不用重启 explorer**。
-- **日志**：滚动日志写入 `%LOCALAPPDATA%\GlassShell\logs`，出问题时可以准确定位。
+- **日志**：滚动日志写入 `%LOCALAPPDATA%\GlassPill\logs`，出问题时可以准确定位。
 
 ---
 
@@ -146,7 +146,7 @@ flowchart LR
 > 模块划分已经定稿，并落地到仓库中。权威说明见 `docs/architecture/module-map.md`（分层、依赖铁律、每个模块的职责和边界、改动影响速查表）。
 
 ```text
-D:\Desktop\GlassShell\
+D:\Desktop\GlassPill\
 ├─ src/
 │  ├─ base/        L0  core · os · log · ipc · config            （与业务无关）
 │  ├─ contracts/   L1  ids · settings · ipc                         （跨进程契约，只有头文件）
@@ -154,7 +154,7 @@ D:\Desktop\GlassShell\
 │  ├─ services/    L2  registration · injector · autostart · updater · licensing  （用户进程）
 │  ├─ ui/          L2  framework                                    （设置中心界面框架）
 │  ├─ features/    L3  taskbar_transparency · context_menu · start_menu · explorer_ui · taskbar_classic · _template
-│  └─ apps/        L4  loader(GlassLoader.dll) · host(GlassShell.exe) · settings(GlassShellSettings.exe)
+│  └─ apps/        L4  loader(GlassLoader.dll) · host(GlassPill.exe) · settings(GlassPillSettings.exe)
 ├─ tests/           unit（按层镜像）· integration · fixtures
 ├─ tools/           xaml_dump · sym_probe · check_deps
 ├─ resources/       icons · i18n(zh-CN, en-US) · version
@@ -162,16 +162,16 @@ D:\Desktop\GlassShell\
 ├─ installer/wix · scripts · cmake · .github/workflows
 ```
 
-每个库模块的内部结构统一为 `include/gs/<层>/<模块>/`（公开头文件）和 `src/`（私有实现）。
+每个库模块的内部结构统一为 `include/gp/<层>/<模块>/`（公开头文件）和 `src/`（私有实现）。
 
 ---
 
 ## 四、实施步骤（本次执行范围）
 
 ### 阶段 1：仓库与云端流水线
-- 在 `D:\Desktop\GlassShell` 执行 `git init`，只在仓库内配置用户名和 noreply 邮箱。
-- `.github/workflows/build.yml`：运行在 `windows-latest`（自带 VS 2022 和 Win11 SDK），用 vcpkg 二进制缓存加速；矩阵编译 `x64-release`、`arm64-release`、`x64-debug`；运行 `ctest`；上传 `GlassShell-x64.zip` 和 `GlassShell-arm64.zip`。
-- `gh repo create hu-1029/GlassShell --private`，首次提交：`初始化工程骨架与云端构建流水线`。
+- 在 `D:\Desktop\GlassPill` 执行 `git init`，只在仓库内配置用户名和 noreply 邮箱。
+- `.github/workflows/build.yml`：运行在 `windows-latest`（自带 VS 2022 和 Win11 SDK），用 vcpkg 二进制缓存加速；矩阵编译 `x64-release`、`arm64-release`、`x64-debug`；运行 `ctest`；上传 `GlassPill-x64.zip` 和 `GlassPill-arm64.zip`。
+- `gh repo create hu-1029/GlassPill --private`，首次提交：`初始化工程骨架与云端构建流水线`。
 
 ### 阶段 2：底层核心库
 - `base/*`、`contracts/*`、`engine/*`，按上文第二节实现，附带单元测试，并接入 `tools/check_deps` 依赖检查。
@@ -217,7 +217,7 @@ dumpbin /exports GlassLoader.dll   # 确认导出了 DllGetClassObject / DllRegi
 验收标准：
 1. 三个构建全部通过，`/W4` 下零警告（警告视为错误）。
 2. 单元测试全部通过。
-3. 产物齐全且可以下载：`GlassShell.exe`、`GlassLoader.dll`、`GlassShellSettings.exe`。
+3. 产物齐全且可以下载：`GlassPill.exe`、`GlassLoader.dll`、`GlassPillSettings.exe`。
 4. 本机用 `gh run watch` 查看云端结果，失败时我会自动拉取日志并修复，直到通过。
 
 ### 以后的人工验证（Win11 测试阶段）

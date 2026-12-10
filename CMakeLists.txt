@@ -1,10 +1,10 @@
 cmake_minimum_required(VERSION 3.28)
 
-project(GlassShell VERSION 0.1.0 LANGUAGES CXX)
+project(GlassPill VERSION 0.1.0 LANGUAGES CXX)
 
 # 本项目仅面向 Windows MSVC 工具链构建
 if(NOT MSVC)
-    message(FATAL_ERROR "GlassShell 仅支持 MSVC 编译器。")
+    message(FATAL_ERROR "GlassPill 仅支持 MSVC 编译器。")
 endif()
 
 set(CMAKE_CXX_STANDARD 20)

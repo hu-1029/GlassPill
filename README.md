@@ -1,4 +1,4 @@
-# GlassShell
+# GlassPill
 
 对标 StartAllBack 的 Windows 11 外观增强套件（工作代号）。
 
@@ -20,7 +20,7 @@ Windows 11 22H2 及以后（Build ≥ 22621），x64 / ARM64。
 
 | 层 | 目录 | 说明 |
 |---|---|---|
-| L4 | `src/apps` | 可执行入口：`GlassLoader.dll`、`GlassShell.exe`、`GlassShellSettings.exe` |
+| L4 | `src/apps` | 可执行入口：`GlassLoader.dll`、`GlassPill.exe`、`GlassPillSettings.exe` |
 | L3 | `src/features` | 功能模块，彼此完全隔离 |
 | L2 | `src/engine` | explorer 内基础设施：安全、挂钩、符号、DWM、Shell、XAML、运行时 |
 | L2 | `src/services` / `src/ui` | 用户进程侧：注册、注入、自启、更新、授权 / 设置界面框架 |

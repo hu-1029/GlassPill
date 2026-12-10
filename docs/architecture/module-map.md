@@ -1,6 +1,6 @@
 # 模块地图与依赖规则
 
-> 本文件是 GlassShell 模块划分的**唯一权威说明**。新增或调整模块必须先修改本文件。
+> 本文件是 GlassPill 模块划分的**唯一权威说明**。新增或调整模块必须先修改本文件。
 > 目标：**改动任何一个模块，影响范围都是可预知、可控的**。
 
 ## 一、分层总览
@@ -9,8 +9,8 @@
 flowchart TD
     subgraph L4["L4 apps：可执行入口（只做组装，不写业务）"]
         loader["apps/loader<br/>GlassLoader.dll（explorer 内）"]
-        host["apps/host<br/>GlassShell.exe"]
-        settingsApp["apps/settings<br/>GlassShellSettings.exe"]
+        host["apps/host<br/>GlassPill.exe"]
+        settingsApp["apps/settings<br/>GlassPillSettings.exe"]
     end
     subgraph L3["L3 features：功能模块（彼此完全隔离）"]
         f1["taskbar_transparency"]
@@ -60,7 +60,7 @@ flowchart TD
 | R2 | **功能模块之间禁止互相依赖**（feature A 不能 include feature B） | 改一个功能绝不会影响另一个功能 |
 | R3 | **engine 与 services/ui 互不依赖**（一个运行在 explorer 里，一个运行在用户进程里） | 进程边界清晰，避免把 UI 代码拖进 explorer |
 | R4 | **跨进程通信只能通过 contracts**（设置键名、IPC 结构、对象名称） | 两端只认契约，内部实现可以随便改 |
-| R5 | **只能 include 其他模块 `include/gs/...` 下的公开头文件**，`src/` 是私有实现 | 改私有实现零影响 |
+| R5 | **只能 include 其他模块 `include/gp/...` 下的公开头文件**，`src/` 是私有实现 | 改私有实现零影响 |
 | R6 | **apps 只做组装**：创建对象、连线、进入消息循环，不写业务逻辑 | 业务都在可测试的库里 |
 | R7 | **contracts 只能新增、不能改动已发布的字段**；需要变更时升级版本号并保留旧版本 | 新旧版本的宿主和引擎可以共存，升级不崩溃 |
 | R8 | 第三方依赖只能出现在指定模块：Detours → `engine/hook`；dbghelp、WinHTTP → `services/symbol_resolver`（以及以后的 `services/updater`）；C++/WinRT XAML → `engine/xaml`；Direct2D / DirectWrite → `ui/framework` | 替换第三方库时只改一个模块 |
@@ -72,13 +72,13 @@ flowchart TD
 
 | 模块 | 负责 | 不负责 | 产物 |
 |---|---|---|---|
-| `base/core` | 错误处理（HRESULT、Result）、字符串转换、作用域守卫、断言 | 任何 Windows Shell 知识 | 静态库 `gs_base_core` |
-| `base/os` | 真实系统版本（RtlGetVersion）、进程和模块枚举、路径、注册表读写封装、文件版本信息 | 判断「某功能是否支持」（由功能自己判断） | `gs_base_os` |
-| `base/log` | 分级滚动日志、按模块打标签、崩溃时刷盘 | 日志上报 | `gs_base_log` |
-| `base/ipc` | 共享内存、命名事件、命名管道的**通用**封装 | 具体消息内容（在 contracts/ipc 里） | `gs_base_ipc` |
-| `base/config` | 设置存储引擎：类型化读写、变更订阅（RegNotifyChangeKeyValue）、版本迁移框架 | 具体有哪些设置项（在 contracts/settings 里） | `gs_base_config` |
-| `base/pe` | PE 文件解析（节、导入导出表、PDB 身份）、模块身份标识、特征码扫描、符号偏移缓存与符号请求文件的编解码（explorer 内引擎和宿主**共用**） | 联网下载、解析 PDB | `gs_base_pe` |
-| `build_version`（生成物） | 由 `resources/version/version.json` 生成的 `gs/version.h`，任何层都可以依赖，视为 L0 | — | `gs_build_version` |
+| `base/core` | 错误处理（HRESULT、Result）、字符串转换、作用域守卫、断言 | 任何 Windows Shell 知识 | 静态库 `gp_base_core` |
+| `base/os` | 真实系统版本（RtlGetVersion）、进程和模块枚举、路径、注册表读写封装、文件版本信息 | 判断「某功能是否支持」（由功能自己判断） | `gp_base_os` |
+| `base/log` | 分级滚动日志、按模块打标签、崩溃时刷盘 | 日志上报 | `gp_base_log` |
+| `base/ipc` | 共享内存、命名事件、命名管道的**通用**封装 | 具体消息内容（在 contracts/ipc 里） | `gp_base_ipc` |
+| `base/config` | 设置存储引擎：类型化读写、变更订阅（RegNotifyChangeKeyValue）、版本迁移框架 | 具体有哪些设置项（在 contracts/settings 里） | `gp_base_config` |
+| `base/pe` | PE 文件解析（节、导入导出表、PDB 身份）、模块身份标识、特征码扫描、符号偏移缓存与符号请求文件的编解码（explorer 内引擎和宿主**共用**） | 联网下载、解析 PDB | `gp_base_pe` |
+| `build_version`（生成物） | 由 `resources/version/version.json` 生成的 `gp/version.h`，任何层都可以依赖，视为 L0 | — | `gp_build_version` |
 
 ### L1 contracts：多个进程共享的「法律条文」，只有头文件
 
@@ -145,8 +145,8 @@ features/<名称>/
 | 模块 | 产物 | 负责 | 运行位置 |
 |---|---|---|---|
 | `apps/loader` | `GlassLoader.dll` | COM 服务对象入口、TAP 类工厂、启动 runtime、**`feature_list.cpp` 是唯一登记所有功能的地方** | explorer.exe |
-| `apps/host` | `GlassShell.exe` | 托盘、守护 explorer 重启、调用兜底注入、安全模式提示 | 用户进程 |
-| `apps/settings` | `GlassShellSettings.exe` | 设置中心窗口；`pages/<功能>/` 下每个功能一个设置页 | 用户进程 |
+| `apps/host` | `GlassPill.exe` | 托盘、守护 explorer 重启、调用兜底注入、安全模式提示 | 用户进程 |
+| `apps/settings` | `GlassPillSettings.exe` | 设置中心窗口；`pages/<功能>/` 下每个功能一个设置页 | 用户进程 |
 
 ## 四、改动影响速查表
 
@@ -156,7 +156,7 @@ features/<名称>/
 | 修改某个功能的行为 | 只改 `features/<功能>/src/` | 其他所有模块 |
 | Windows 更新后某个功能失效 | 只改 `features/<功能>/rules/` | 代码逻辑不动 |
 | 给某个功能新增设置项 | `contracts/settings/<功能>.h`（只新增）+ 功能 + 它的设置页 | 其他功能和设置页 |
-| 更换挂钩库（例如换掉 Detours） | 只改 `engine/hook/src/` | 所有功能（它们只用 `gs/engine/hook` 接口） |
+| 更换挂钩库（例如换掉 Detours） | 只改 `engine/hook/src/` | 所有功能（它们只用 `gp/engine/hook` 接口） |
 | 改设置界面的风格 | 只改 `ui/framework` | explorer 内的一切 |
 | 改安装和注册方式 | 只改 `services/registration` + `installer/` | explorer 内的一切 |
 
@@ -165,9 +165,9 @@ features/<名称>/
 | 对象 | 规范 | 示例 |
 |---|---|---|
 | 目录 | 小写加下划线 | `taskbar_transparency` |
-| 命名空间 | `gs::<层>::<模块>` | `gs::engine::hook`、`gs::features::taskbar_transparency` |
-| 公开头文件路径 | `include/gs/<层>/<模块>/xxx.h`，引用写作 `#include <gs/engine/hook/hook_registry.h>` | — |
-| CMake 目标 | `gs_<层>_<模块>` | `gs_engine_hook`、`gs_feature_taskbar_transparency` |
+| 命名空间 | `gp::<层>::<模块>` | `gp::engine::hook`、`gp::features::taskbar_transparency` |
+| 公开头文件路径 | `include/gp/<层>/<模块>/xxx.h`，引用写作 `#include <gp/engine/hook/hook_registry.h>` | — |
+| CMake 目标 | `gp_<层>_<模块>` | `gp_engine_hook`、`gp_feature_taskbar_transparency` |
 | 测试目录 | `tests/unit/<层>/<模块>/` | `tests/unit/engine/symbols/` |
 
 ## 六、仓库其他目录
@@ -190,7 +190,7 @@ features/<名称>/
 | `resources/version` | 版本号和 VERSIONINFO 模板（所有二进制共用） |
 | `installer/wix` | 安装包（以后） |
 | `scripts` | 开发和发布辅助脚本 |
-| `cmake` | CMake 公共模块（编译选项、gs_add_module 等函数） |
+| `cmake` | CMake 公共模块（编译选项、gp_add_module 等函数） |
 | `docs/architecture` | 架构文档（包括本文件） |
 | `docs/adr` | 架构决策记录：每个重大决策一篇，写清楚为什么这么做 |
 | `docs/research` | 逆向调研记录（各个 Build 的 XAML 树、符号变化） |

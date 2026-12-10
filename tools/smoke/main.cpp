@@ -17,7 +17,7 @@ constexpr const char* GetTargetArch() noexcept {
 }  // namespace
 
 int main() {
-    std::cout << "GlassShell toolchain OK\n";
+    std::cout << "GlassPill toolchain OK\n";
     std::cout << "Compiler: MSVC " << _MSC_FULL_VER << "\n";
     std::cout << "Architecture: " << GetTargetArch() << "\n";
     return 0;
