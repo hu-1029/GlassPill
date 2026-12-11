@@ -13,6 +13,8 @@ jobs:
   lint:
     name: Lint (依赖铁律检查)
     runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
     steps:
       - name: 检出源码
         uses: actions/checkout@v4

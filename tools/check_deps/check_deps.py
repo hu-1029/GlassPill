@@ -505,6 +505,12 @@ def check_repository(repo_root: Path, rules_path: Path | None = None) -> CheckRe
 
 
 def main(argv: list[str] | None = None) -> int:
+    # 兼容英文 Windows Runner 默认 cp1252 控制台编码，确保中文报告可正常输出
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
     default_root = Path(__file__).resolve().parents[2]
     default_rules = Path(__file__).resolve().parent / "rules.json"
 
