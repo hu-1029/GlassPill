@@ -58,8 +58,7 @@ struct HasEmbeddedHeaderAtOffsetZero : std::false_type
 {
 };
 
-template <class T>
-struct HasEmbeddedHeaderAtOffsetZero<T, true> : std::bool_constant<offsetof(T, header) == 0U>
+template <class T> struct HasEmbeddedHeaderAtOffsetZero<T, true> : std::bool_constant<offsetof(T, header) == 0U>
 {
 };
 
