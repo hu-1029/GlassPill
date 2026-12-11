@@ -1,22 +1,28 @@
 // 示例单元测试：验证 C++20 标准库特性与 WIL 基础资源封装在测试链路下可用。
 
+// wil/resource.h 依赖 Win32 句柄与 API 声明，保持 windows.h 前置
+// clang-format off
 #include <windows.h>
+#include <wil/resource.h>
+// clang-format on
 
 #include <gtest/gtest.h>
-#include <wil/resource.h>
 
 #include <array>
 #include <numeric>
 #include <span>
 #include <string_view>
 
-namespace {
+namespace
+{
 
-int SumSpan(std::span<const int> values) noexcept {
+int SumSpan(std::span<const int> values) noexcept
+{
     return std::accumulate(values.begin(), values.end(), 0);
 }
 
-TEST(SmokeTest, Cpp20SpanAndStringView) {
+TEST(SmokeTest, Cpp20SpanAndStringView)
+{
     constexpr std::array<int, 4> kNumbers = {1, 2, 3, 4};
     const std::span<const int> view(kNumbers);
 
@@ -28,7 +34,8 @@ TEST(SmokeTest, Cpp20SpanAndStringView) {
     EXPECT_TRUE(kProduct.ends_with("Pill"));
 }
 
-TEST(SmokeTest, WilUniqueHandleDefaultInvalidAndLifecycle) {
+TEST(SmokeTest, WilUniqueHandleDefaultInvalidAndLifecycle)
+{
     wil::unique_handle defaultHandle;
     EXPECT_FALSE(defaultHandle.is_valid());
     EXPECT_EQ(defaultHandle.get(), nullptr);
@@ -40,4 +47,4 @@ TEST(SmokeTest, WilUniqueHandleDefaultInvalidAndLifecycle) {
     EXPECT_FALSE(eventHandle.is_valid());
 }
 
-}  // namespace
+} // namespace

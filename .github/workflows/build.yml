@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   lint:
-    name: Lint (依赖铁律检查)
+    name: Lint (依赖铁律与格式检查)
     runs-on: windows-latest
     env:
       PYTHONUTF8: "1"
@@ -29,6 +29,36 @@ jobs:
 
       - name: 运行 check_deps 自测
         run: python -m unittest discover tools/check_deps/tests -v
+
+      - name: 安装固定版本 clang-format (18.x)
+        run: python -m pip install --quiet "clang-format==18.*"
+
+      - name: 检查 C++ 代码格式 (clang-format)
+        run: |
+          $files = @()
+          foreach ($dir in @("src", "tests", "tools")) {
+            if (Test-Path $dir) {
+              $files += Get-ChildItem -Path $dir -Recurse -File -Include *.h,*.hpp,*.cpp,*.ipp
+            }
+          }
+          if ($files.Count -eq 0) {
+            Write-Output "未发现待检查的 C++ 文件。"
+            exit 0
+          }
+          Write-Output "clang-format 版本: $(clang-format --version)"
+          Write-Output "正在检查 $($files.Count) 个 C++ 文件格式..."
+          $failed = $false
+          foreach ($f in $files) {
+            clang-format --dry-run --Werror $f.FullName
+            if ($LASTEXITCODE -ne 0) {
+              $failed = $true
+            }
+          }
+          if ($failed) {
+            Write-Error "检测到 C++ 代码格式不符合 .clang-format 规范。"
+            exit 1
+          }
+          Write-Output "所有 C++ 文件格式检查通过。"
 
   build:
     name: Build (${{ matrix.preset }})

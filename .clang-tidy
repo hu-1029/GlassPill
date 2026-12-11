@@ -1,0 +1,19 @@
+# GlassPill clang-tidy 静态分析配置
+# 说明：当前仅作为开发参考与本地静态检查基准，暂不在 CI 中强制阻断构建。
+---
+Checks: >
+  -*,
+  bugprone-*,
+  performance-*,
+  modernize-*,
+  -modernize-use-trailing-return-type,
+  cppcoreguidelines-pro-type-member-init
+
+WarningsAsErrors: ''
+HeaderFilterRegex: '^src/.*/include/gp/.*'
+FormatStyle: file
+
+CheckOptions:
+  - key: cppcoreguidelines-pro-type-member-init.UseAssignment
+    value: 'true'
+...
