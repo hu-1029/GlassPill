@@ -11,15 +11,13 @@ namespace
 
 constexpr size_t kMaxWin32IntLength = static_cast<size_t>((std::numeric_limits<int>::max)());
 
-template <class CharT>
-constexpr bool IsAsciiWhitespace(CharT ch) noexcept
+template <class CharT> constexpr bool IsAsciiWhitespace(CharT ch) noexcept
 {
     return ch == static_cast<CharT>(' ') || ch == static_cast<CharT>('\t') || ch == static_cast<CharT>('\r') ||
            ch == static_cast<CharT>('\n') || ch == static_cast<CharT>('\v') || ch == static_cast<CharT>('\f');
 }
 
-template <class CharT>
-std::basic_string_view<CharT> TrimImpl(std::basic_string_view<CharT> text) noexcept
+template <class CharT> std::basic_string_view<CharT> TrimImpl(std::basic_string_view<CharT> text) noexcept
 {
     while (!text.empty() && IsAsciiWhitespace(text.front()))
     {
@@ -252,8 +250,8 @@ std::wstring ToLower(std::wstring_view text) noexcept
     }
 
     const int srcLen = static_cast<int>(text.size());
-    const int required = ::LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, text.data(), srcLen, nullptr, 0,
-                                         nullptr, nullptr, 0);
+    const int required =
+        ::LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, text.data(), srcLen, nullptr, 0, nullptr, nullptr, 0);
     if (required <= 0)
     {
         return {};

@@ -18,13 +18,13 @@ using gp::base::core::ReportAssertFailure;
 
 class CopyDisabledType : private NonCopyable
 {
-public:
+  public:
     int value = 0;
 };
 
 class MoveDisabledType : private NonMovable
 {
-public:
+  public:
     int value = 0;
 };
 

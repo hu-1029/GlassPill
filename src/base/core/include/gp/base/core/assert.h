@@ -32,22 +32,22 @@ inline bool EvaluateAssertCondition(bool condition) noexcept
 /// - Debug 构建：先通过 OutputDebugStringW 输出断言位置与表达式，再调用 __debugbreak() 中断到调试器。
 /// - Release 构建：通过 OutputDebugStringW 记录失败信息后继续执行，绝不调用 abort/terminate 终止宿主进程。
 #if defined(_DEBUG)
-#define GP_ASSERT(cond)                                                                      \
-    do                                                                                       \
-    {                                                                                        \
-        if (!::gp::base::core::detail::EvaluateAssertCondition(static_cast<bool>(cond)))     \
-        {                                                                                    \
-            ::gp::base::core::ReportAssertFailure(#cond, __FILE__, __LINE__, __func__);      \
-            __debugbreak();                                                                  \
-        }                                                                                    \
+#define GP_ASSERT(cond)                                                                                                \
+    do                                                                                                                 \
+    {                                                                                                                  \
+        if (!::gp::base::core::detail::EvaluateAssertCondition(static_cast<bool>(cond)))                               \
+        {                                                                                                              \
+            ::gp::base::core::ReportAssertFailure(#cond, __FILE__, __LINE__, __func__);                                \
+            __debugbreak();                                                                                            \
+        }                                                                                                              \
     } while (false)
 #else
-#define GP_ASSERT(cond)                                                                      \
-    do                                                                                       \
-    {                                                                                        \
-        if (!::gp::base::core::detail::EvaluateAssertCondition(static_cast<bool>(cond)))     \
-        {                                                                                    \
-            ::gp::base::core::ReportAssertFailure(#cond, __FILE__, __LINE__, __func__);      \
-        }                                                                                    \
+#define GP_ASSERT(cond)                                                                                                \
+    do                                                                                                                 \
+    {                                                                                                                  \
+        if (!::gp::base::core::detail::EvaluateAssertCondition(static_cast<bool>(cond)))                               \
+        {                                                                                                              \
+            ::gp::base::core::ReportAssertFailure(#cond, __FILE__, __LINE__, __func__);                                \
+        }                                                                                                              \
     } while (false)
 #endif

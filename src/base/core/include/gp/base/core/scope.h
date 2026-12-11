@@ -10,10 +10,9 @@ namespace gp::base::core
 
 /// 通用作用域退出守卫模板。
 /// 仅支持移动语义、禁止拷贝；析构时若仍处于激活状态则执行回调，回调若意外抛异常会被吞掉以防终止进程。
-template <class Fn>
-class ScopeExit
+template <class Fn> class ScopeExit
 {
-public:
+  public:
     /// 用指定可调用对象构造处于激活状态的守卫。
     /// 失败行为：取决于 Fn 的移动构造是否可能抛异常；正常移动后保证析构时触发回调。
     explicit ScopeExit(Fn fn) noexcept(std::is_nothrow_move_constructible_v<Fn>) : m_fn(std::move(fn)), m_active(true)
@@ -65,13 +64,12 @@ public:
         return m_active;
     }
 
-private:
+  private:
     Fn m_fn;
     bool m_active = false;
 };
 
-template <class Fn>
-ScopeExit(Fn) -> ScopeExit<std::decay_t<Fn>>;
+template <class Fn> ScopeExit(Fn) -> ScopeExit<std::decay_t<Fn>>;
 
 /// 构造一个带命名能力的 ScopeExit 守卫，便于后续调用 Dismiss() 或按值返回。
 /// 失败行为：仅在 Fn 构造抛异常时失败，函数本身不引入额外错误。
@@ -107,6 +105,6 @@ template <class Fn>
 
 /// 声明一个匿名作用域退出守卫，用法：`GP_SCOPE_EXIT { cleanup(); };`。
 /// 如需手动取消（Dismiss）或移动所有权，请改用 gp::base::core::MakeScopeExit。
-#define GP_SCOPE_EXIT                                                               \
-    const auto GP_SCOPE_EXIT_CONCAT(_gp_scope_exit_, __COUNTER__) =                 \
+#define GP_SCOPE_EXIT                                                                                                  \
+    const auto GP_SCOPE_EXIT_CONCAT(_gp_scope_exit_, __COUNTER__) =                                                    \
         ::gp::base::core::detail::ScopeExitTag{} + [&]()

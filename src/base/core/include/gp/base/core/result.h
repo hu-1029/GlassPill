@@ -27,14 +27,13 @@ struct UnexpectedError
 
 /// 持有成功值 T 或失败 HRESULT 的统一结果类型。
 /// 除 T 自身的构造/拷贝/移动可能抛异常外，所有查询与访问接口均为 noexcept。
-template <class T>
-class Result
+template <class T> class Result
 {
     static_assert(!std::is_reference_v<T>, "Result<T> 不支持引用类型。");
     static_assert(!std::is_same_v<std::remove_cv_t<T>, UnexpectedError>,
                   "Result<T> 不支持 UnexpectedError 作为值类型。");
 
-public:
+  public:
     using ValueType = T;
 
     /// 从左值构造成功结果。
@@ -132,9 +131,9 @@ public:
     /// 成功时返回内部值的拷贝，失败时返回 defaultValue 转换后的默认值。
     /// 失败行为：仅取决于 T 拷贝或默认值转换是否可能抛异常。
     template <class U>
-    [[nodiscard]] T ValueOr(U&& defaultValue) const& noexcept(
-        std::is_nothrow_copy_constructible_v<T> && std::is_nothrow_convertible_v<U&&, T>)
-        requires(std::is_copy_constructible_v<T> && std::is_convertible_v<U&&, T>)
+    [[nodiscard]] T ValueOr(U&& defaultValue) const& noexcept(std::is_nothrow_copy_constructible_v<T> &&
+                                                              std::is_nothrow_convertible_v<U, T>)
+        requires std::is_copy_constructible_v<T> && std::is_convertible_v<U, T>
     {
         if (const auto* val = std::get_if<1>(&m_storage); val != nullptr)
         {
@@ -146,9 +145,9 @@ public:
     /// 右值版本：成功时移出内部值，失败时返回 defaultValue 转换后的默认值（支持仅可移动类型）。
     /// 失败行为：仅取决于 T 移动或默认值转换是否可能抛异常。
     template <class U>
-    [[nodiscard]] T ValueOr(U&& defaultValue) && noexcept(
-        std::is_nothrow_move_constructible_v<T> && std::is_nothrow_convertible_v<U&&, T>)
-        requires(std::is_move_constructible_v<T> && std::is_convertible_v<U&&, T>)
+    [[nodiscard]] T ValueOr(U&& defaultValue) && noexcept(std::is_nothrow_move_constructible_v<T> &&
+                                                          std::is_nothrow_convertible_v<U, T>)
+        requires std::is_move_constructible_v<T> && std::is_convertible_v<U, T>
     {
         if (auto* val = std::get_if<1>(&m_storage); val != nullptr)
         {
@@ -157,25 +156,22 @@ public:
         return static_cast<T>(std::forward<U>(defaultValue));
     }
 
-private:
+  private:
     std::variant<UnexpectedError, T> m_storage;
 };
 
 /// Result<void> 特化：仅表示操作成功（S_OK）或失败（HRESULT），不携带数据负载。
 /// 所有操作均为 constexpr noexcept，永不抛异常。
-template <>
-class Result<void>
+template <> class Result<void>
 {
-public:
+  public:
     using ValueType = void;
 
     /// 默认构造表示成功（S_OK）；永不失败。
     constexpr Result() noexcept = default;
 
     /// 从 Fail(hr) 构造失败结果；若 error.code 非失败码则自动归一化为 E_FAIL；永不失败。
-    constexpr Result(UnexpectedError error) noexcept : m_error(FAILED(error.code) ? error.code : E_FAIL)
-    {
-    }
+    constexpr Result(UnexpectedError error) noexcept : m_error(FAILED(error.code) ? error.code : E_FAIL) {}
 
     /// 从任意 HRESULT 构造 Result<void>：SUCCEEDED 归一化为 S_OK，FAILED 保留原错误码；永不失败。
     [[nodiscard]] static constexpr Result FromHResult(HRESULT hr) noexcept
@@ -213,7 +209,7 @@ public:
         GP_ASSERT(Ok());
     }
 
-private:
+  private:
     HRESULT m_error = S_OK;
 };
 
@@ -232,8 +228,7 @@ template <class T>
 }
 
 /// 显式指定目标类型构造失败的 Result<T>；若 hr 非失败码则归一化为 E_FAIL；永不抛异常。
-template <class T>
-[[nodiscard]] Result<T> Fail(HRESULT hr) noexcept
+template <class T> [[nodiscard]] Result<T> Fail(HRESULT hr) noexcept
 {
     return Result<T>(UnexpectedError{FAILED(hr) ? hr : E_FAIL});
 }
@@ -252,12 +247,12 @@ using base::core::Result;
 
 /// 当表达式 expr 返回的 Result 处于失败状态时，立即从当前函数返回对应的 Fail(hr)。
 /// 要求：当前函数返回类型必须为任意 gp::Result<U>（含 Result<void>）；expr 仅求值一次。
-#define GP_RETURN_IF_FAILED_RESULT(expr)                                \
-    do                                                                  \
-    {                                                                   \
-        const auto& _gp_result_ = (expr);                               \
-        if (_gp_result_.Failed())                                       \
-        {                                                               \
-            return ::gp::base::core::Fail(_gp_result_.Error());         \
-        }                                                               \
+#define GP_RETURN_IF_FAILED_RESULT(expr)                                                                               \
+    do                                                                                                                 \
+    {                                                                                                                  \
+        const auto& _gp_result_ = (expr);                                                                              \
+        if (_gp_result_.Failed())                                                                                      \
+        {                                                                                                              \
+            return ::gp::base::core::Fail(_gp_result_.Error());                                                        \
+        }                                                                                                              \
     } while (false)

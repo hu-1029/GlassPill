@@ -32,9 +32,9 @@ std::wstring FormatHResult(HRESULT hr) noexcept
 
     constexpr DWORD kFlags =
         FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS;
-    const DWORD chars = ::FormatMessageW(kFlags, nullptr, static_cast<DWORD>(hr),
-                                         MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
-                                         reinterpret_cast<LPWSTR>(&rawMessage), 0, nullptr);
+    const DWORD chars =
+        ::FormatMessageW(kFlags, nullptr, static_cast<DWORD>(hr), MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
+                         reinterpret_cast<LPWSTR>(&rawMessage), 0, nullptr);
 
     std::wstring_view messageView;
     if (chars > 0 && rawMessage != nullptr)
