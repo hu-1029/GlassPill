@@ -106,5 +106,4 @@ template <class Fn>
 /// 声明一个匿名作用域退出守卫，用法：`GP_SCOPE_EXIT { cleanup(); };`。
 /// 如需手动取消（Dismiss）或移动所有权，请改用 gp::base::core::MakeScopeExit。
 #define GP_SCOPE_EXIT                                                                                                  \
-    const auto GP_SCOPE_EXIT_CONCAT(_gp_scope_exit_, __COUNTER__) =                                                    \
-        ::gp::base::core::detail::ScopeExitTag{} + [&]()
+    const auto GP_SCOPE_EXIT_CONCAT(_gp_scope_exit_, __COUNTER__) = ::gp::base::core::detail::ScopeExitTag{} + [&]()
