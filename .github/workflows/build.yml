@@ -114,8 +114,14 @@ jobs:
       - name: 运行单元测试 (${{ matrix.preset }})
         if: matrix.run_tests
         run: |
-          ctest --preset ${{ matrix.preset }} --output-junit test-results.xml --no-tests=error
+          $junitPath = Join-Path $PWD "test-results.xml"
+          ctest --preset ${{ matrix.preset }} --output-junit $junitPath --no-tests=error
           $testExitCode = $LASTEXITCODE
+
+          if (-not (Test-Path $junitPath)) {
+            Write-Error "未生成 JUnit 测试报告: $junitPath"
+            exit 1
+          }
 
           $total = 0
           $failures = 0
@@ -123,22 +129,20 @@ jobs:
           $skipped = 0
           $time = "0"
 
-          if (Test-Path "test-results.xml") {
-            [xml]$xml = Get-Content -Path "test-results.xml" -Raw
-            $suite = $null
-            if ($xml.testsuite) {
-              $suite = $xml.testsuite
-            } elseif ($xml.testsuites) {
-              $suite = $xml.testsuites
-            }
-            if ($suite) {
-              if ($suite.tests) { $total = [int]$suite.tests }
-              if ($suite.failures) { $failures = [int]$suite.failures }
-              if ($suite.errors) { $errors = [int]$suite.errors }
-              if ($suite.skipped) { $skipped = [int]$suite.skipped }
-              elseif ($suite.disabled) { $skipped = [int]$suite.disabled }
-              if ($suite.time) { $time = [string]$suite.time }
-            }
+          [xml]$xml = Get-Content -Path $junitPath -Raw
+          $suite = $null
+          if ($xml.testsuite) {
+            $suite = $xml.testsuite
+          } elseif ($xml.testsuites) {
+            $suite = $xml.testsuites
+          }
+          if ($suite) {
+            if ($suite.tests) { $total = [int]$suite.tests }
+            if ($suite.failures) { $failures = [int]$suite.failures }
+            if ($suite.errors) { $errors = [int]$suite.errors }
+            if ($suite.skipped) { $skipped = [int]$suite.skipped }
+            elseif ($suite.disabled) { $skipped = [int]$suite.disabled }
+            if ($suite.time) { $time = [string]$suite.time }
           }
 
           $failed = $failures + $errors
