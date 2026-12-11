@@ -2,3 +2,4 @@
 # 新模块在此 add_subdirectory
 
 add_subdirectory(core)
+add_subdirectory(os)
