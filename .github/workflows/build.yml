@@ -13,6 +13,8 @@ jobs:
   build:
     name: Build (${{ matrix.preset }})
     runs-on: windows-latest
+    env:
+      VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/.vcpkg-cache,readwrite"
     strategy:
       fail-fast: false
       matrix:
@@ -35,6 +37,25 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: ${{ matrix.arch }}
+
+      - name: 缓存 vcpkg 二进制包
+        uses: actions/cache@v4
+        with:
+          path: .vcpkg-cache
+          key: vcpkg-${{ runner.os }}-${{ matrix.preset }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          restore-keys: |
+            vcpkg-${{ runner.os }}-${{ matrix.preset }}-
+
+      - name: 准备 vcpkg 环境与缓存目录
+        run: |
+          if (-not $env:VCPKG_INSTALLATION_ROOT) {
+            Write-Error "未检测到 VCPKG_INSTALLATION_ROOT 环境变量"
+            exit 1
+          }
+          "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          New-Item -ItemType Directory -Force -Path ".vcpkg-cache" | Out-Null
+          Write-Output "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT"
+          Write-Output "VCPKG_BINARY_SOURCES=$env:VCPKG_BINARY_SOURCES"
 
       - name: 配置 CMake (${{ matrix.preset }})
         run: cmake --preset ${{ matrix.preset }}
@@ -75,8 +96,14 @@ jobs:
       - name: 运行冒烟验证
         if: matrix.run_smoke
         run: |
-          & "build/${{ matrix.preset }}/bin/gp_smoke.exe"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $smokeOut = & "build/${{ matrix.preset }}/bin/gp_smoke.exe"
+          $exitCode = $LASTEXITCODE
+          $smokeOut | ForEach-Object { Write-Output $_ }
+          if ($exitCode -ne 0) { exit $exitCode }
+          if (($smokeOut -join "`n") -notmatch 'example\.com') {
+            Write-Error "冒烟输出未包含预期主机名 example.com"
+            exit 1
+          }
 
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
