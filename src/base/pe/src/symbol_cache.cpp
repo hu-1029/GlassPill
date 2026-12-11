@@ -124,8 +124,7 @@ SymbolCache SymbolCache::Load(std::wstring_view path, CacheLoadStatus* outStatus
             (hr == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) || hr == HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND));
         if (notFound)
         {
-            return MakeDegradedResult(CacheLoadStatus::FileNotFound, "cache file not found", outStatus,
-                                             outReason);
+            return MakeDegradedResult(CacheLoadStatus::FileNotFound, "cache file not found", outStatus, outReason);
         }
         return MakeDegradedResult(CacheLoadStatus::IoError, "failed to read cache file", outStatus, outReason);
     }
@@ -142,15 +141,13 @@ SymbolCache SymbolCache::Load(std::wstring_view path, CacheLoadStatus* outStatus
     const size_t lastLfPos = view.rfind('\n');
     if (lastLfPos == std::string_view::npos)
     {
-        return MakeDegradedResult(CacheLoadStatus::MissingCrc, "missing header or crc32 trailer", outStatus,
-                                         outReason);
+        return MakeDegradedResult(CacheLoadStatus::MissingCrc, "missing crc32 trailer", outStatus, outReason);
     }
 
     const std::string_view trailerLine = StripTrailingCr(view.substr(lastLfPos + 1U));
     if (!trailerLine.starts_with(kCrcLinePrefix))
     {
-        return MakeDegradedResult(CacheLoadStatus::MissingCrc, "missing #crc32 trailer line", outStatus,
-                                         outReason);
+        return MakeDegradedResult(CacheLoadStatus::MissingCrc, "missing #crc32 trailer line", outStatus, outReason);
     }
 
     const auto expectedCrc = ParseExactHexU32(trailerLine.substr(kCrcLinePrefix.size()));
@@ -181,8 +178,7 @@ SymbolCache SymbolCache::Load(std::wstring_view path, CacheLoadStatus* outStatus
         StripTrailingCr(firstLf == std::string_view::npos ? bodyLines : bodyLines.substr(0U, firstLf));
     if (headerLine != kCacheHeaderLine)
     {
-        return MakeDegradedResult(CacheLoadStatus::InvalidHeader, "invalid GPSYMCACHE header", outStatus,
-                                         outReason);
+        return MakeDegradedResult(CacheLoadStatus::InvalidHeader, "invalid GPSYMCACHE header", outStatus, outReason);
     }
 
     SymbolCache loaded;
@@ -206,8 +202,7 @@ SymbolCache SymbolCache::Load(std::wstring_view path, CacheLoadStatus* outStatus
             if (tab1 == std::string_view::npos || tab2 == std::string_view::npos ||
                 line.find('\t', tab2 + 1U) != std::string_view::npos)
             {
-                return MakeDegradedResult(CacheLoadStatus::MalformedLine, "malformed cache entry columns",
-                                                 outStatus, outReason);
+                return MakeDegradedResult(CacheLoadStatus::MalformedLine, "malformed columns", outStatus, outReason);
             }
 
             const std::string_view keyUtf8 = line.substr(0U, tab1);
@@ -218,15 +213,13 @@ SymbolCache SymbolCache::Load(std::wstring_view path, CacheLoadStatus* outStatus
             const auto rvaVal = ParseExactHexU32(rvaText);
             if (wideKey.empty() || symUtf8.empty() || !rvaVal.has_value())
             {
-                return MakeDegradedResult(CacheLoadStatus::MalformedLine, "invalid cache entry value", outStatus,
-                                                 outReason);
+                return MakeDegradedResult(CacheLoadStatus::MalformedLine, "bad entry value", outStatus, outReason);
             }
 
             const HRESULT insHr = loaded.Insert(wideKey, symUtf8, *rvaVal);
             if (FAILED(insHr))
             {
-                return MakeDegradedResult(CacheLoadStatus::MalformedLine, "failed to insert cache entry",
-                                                 outStatus, outReason);
+                return MakeDegradedResult(CacheLoadStatus::MalformedLine, "bad cache entry", outStatus, outReason);
             }
         }
 

@@ -154,8 +154,7 @@ gp::Result<PeImage> PeImage::ParseMappedImage(const std::byte* base, uint64_t ma
 
     IMAGE_DOS_HEADER dosHeader = {};
     std::memcpy(&dosHeader, base, sizeof(dosHeader));
-    if (dosHeader.e_magic != IMAGE_DOS_SIGNATURE ||
-        dosHeader.e_lfanew < static_cast<LONG>(sizeof(IMAGE_DOS_HEADER)))
+    if (dosHeader.e_magic != IMAGE_DOS_SIGNATURE || dosHeader.e_lfanew < static_cast<LONG>(sizeof(IMAGE_DOS_HEADER)))
     {
         return gp::Fail(HRESULT_FROM_WIN32(ERROR_BAD_EXE_FORMAT));
     }
@@ -745,9 +744,8 @@ std::optional<CodeViewInfo> PeImage::CodeView() const noexcept
         return std::nullopt;
     }
 
-    const size_t entryCount =
-        (std::min)(static_cast<size_t>(m_debugDir.size / sizeof(IMAGE_DEBUG_DIRECTORY)),
-                   static_cast<size_t>(kMaxDebugEntries));
+    const size_t rawCount = static_cast<size_t>(m_debugDir.size / sizeof(IMAGE_DEBUG_DIRECTORY));
+    const size_t entryCount = (std::min)(rawCount, static_cast<size_t>(kMaxDebugEntries));
     if (!IsRangeReadable(m_debugDir.rva, entryCount * sizeof(IMAGE_DEBUG_DIRECTORY)))
     {
         return std::nullopt;

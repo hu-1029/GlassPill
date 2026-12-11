@@ -1,9 +1,9 @@
+#include "file_io.h"
+
 #include <gp/base/core/error.h>
 #include <gp/base/core/scope.h>
 #include <gp/base/core/strings.h>
 #include <gp/base/os/paths.h>
-
-#include "file_io.h"
 
 #include <atomic>
 #include <cstddef>

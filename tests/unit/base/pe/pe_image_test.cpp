@@ -302,8 +302,7 @@ TEST(PeImageTest, MalformedBuffersReturnErrorsWithoutCrashing)
         ASSERT_TRUE(parsed.Ok());
         EXPECT_FALSE(parsed.Value().FindExport("TestExport").has_value());
         EXPECT_FALSE(parsed.Value().CodeView().has_value());
-        const HRESULT impHr =
-            parsed.Value().ForEachImport([](std::string_view, const ImportedSymbol&, uintptr_t) {});
+        const HRESULT impHr = parsed.Value().ForEachImport([](std::string_view, const ImportedSymbol&, uintptr_t) {});
         EXPECT_EQ(impHr, HRESULT_FROM_WIN32(ERROR_BAD_EXE_FORMAT));
     }
 }
