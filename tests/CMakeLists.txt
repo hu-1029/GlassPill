@@ -1,0 +1,21 @@
+# 单元测试入口：按模块层动态加载已存在的测试子目录
+enable_testing()
+
+find_package(GTest CONFIG REQUIRED)
+
+set(_gp_test_layers
+    smoke
+    base
+    contracts
+    engine
+    services
+    ui
+    features
+    apps
+)
+
+foreach(_layer IN LISTS _gp_test_layers)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/unit/${_layer}/CMakeLists.txt")
+        add_subdirectory("unit/${_layer}")
+    endif()
+endforeach()

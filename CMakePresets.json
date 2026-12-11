@@ -41,7 +41,8 @@
       "inherits": "base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "VCPKG_TARGET_TRIPLET": "arm64-windows-static"
+        "VCPKG_TARGET_TRIPLET": "arm64-windows-static",
+        "GP_BUILD_TESTS": "OFF"
       }
     }
   ],
@@ -57,6 +58,32 @@
     {
       "name": "arm64-release",
       "configurePreset": "arm64-release"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "x64-debug",
+      "configurePreset": "x64-debug",
+      "output": {
+        "outputOnFailure": true
+      },
+      "filter": {
+        "include": {
+          "label": "unit"
+        }
+      }
+    },
+    {
+      "name": "x64-release",
+      "configurePreset": "x64-release",
+      "output": {
+        "outputOnFailure": true
+      },
+      "filter": {
+        "include": {
+          "label": "unit"
+        }
+      }
     }
   ]
 }

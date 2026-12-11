@@ -4,6 +4,7 @@
 include_guard(GLOBAL)
 
 include(GpCompilerOptions)
+include(GoogleTest)
 
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
@@ -187,5 +188,53 @@ function(gp_add_shared_library)
     _gp_resolve_folder(_folder "${ARG_NAME}")
     set_target_properties("${_target}" PROPERTIES FOLDER "${_folder}")
 
+    set_property(GLOBAL APPEND PROPERTY GP_ALL_TARGETS "${_target}")
+endfunction()
+
+# 创建单元测试可执行目标并自动注册到 CTest
+# 用法：gp_add_test(NAME <层_模块> SOURCES ... [DEPS ...] [LABELS ...])
+function(gp_add_test)
+    set(_options "")
+    set(_one_value_args NAME)
+    set(_multi_value_args SOURCES DEPS LABELS)
+    cmake_parse_arguments(ARG "${_options}" "${_one_value_args}" "${_multi_value_args}" ${ARGN})
+
+    if(NOT ARG_NAME)
+        message(FATAL_ERROR "gp_add_test: 缺少必需参数 NAME。")
+    endif()
+    if(NOT ARG_SOURCES)
+        message(FATAL_ERROR "gp_add_test(${ARG_NAME}): 必须提供 SOURCES。")
+    endif()
+    if(ARG_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "gp_add_test(${ARG_NAME}): 存在未识别参数: ${ARG_UNPARSED_ARGUMENTS}")
+    endif()
+
+    if(NOT TARGET GTest::gtest_main)
+        find_package(GTest CONFIG REQUIRED)
+    endif()
+
+    set(_target "gp_test_${ARG_NAME}")
+    add_executable("${_target}" ${ARG_SOURCES})
+
+    target_link_libraries("${_target}" PRIVATE
+        GTest::gtest_main
+        ${ARG_DEPS}
+    )
+
+    gp_apply_compiler_options("${_target}")
+
+    set(_labels "${ARG_LABELS}")
+    if(NOT _labels)
+        set(_labels "unit")
+    endif()
+
+    # 延迟至运行测试前发现用例，避免配置或编译阶段执行目标二进制
+    gtest_discover_tests("${_target}"
+        DISCOVERY_MODE PRE_TEST
+        PROPERTIES
+            LABELS "${_labels}"
+    )
+
+    set_target_properties("${_target}" PROPERTIES FOLDER "tests")
     set_property(GLOBAL APPEND PROPERTY GP_ALL_TARGETS "${_target}")
 endfunction()

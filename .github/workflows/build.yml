@@ -22,12 +22,15 @@ jobs:
           - preset: x64-release
             arch: amd64
             run_smoke: true
+            run_tests: true
           - preset: x64-debug
             arch: amd64
             run_smoke: true
+            run_tests: true
           - preset: arm64-release
             arch: amd64_arm64
             run_smoke: false
+            run_tests: false
 
     steps:
       - name: 检出源码
@@ -107,6 +110,63 @@ jobs:
             Write-Error "冒烟输出未包含预期主机名 example.com"
             exit 1
           }
+
+      - name: 运行单元测试 (${{ matrix.preset }})
+        if: matrix.run_tests
+        run: |
+          ctest --preset ${{ matrix.preset }} --output-junit test-results.xml --no-tests=error
+          $testExitCode = $LASTEXITCODE
+
+          $total = 0
+          $failures = 0
+          $errors = 0
+          $skipped = 0
+          $time = "0"
+
+          if (Test-Path "test-results.xml") {
+            [xml]$xml = Get-Content -Path "test-results.xml" -Raw
+            $suite = $null
+            if ($xml.testsuite) {
+              $suite = $xml.testsuite
+            } elseif ($xml.testsuites) {
+              $suite = $xml.testsuites
+            }
+            if ($suite) {
+              if ($suite.tests) { $total = [int]$suite.tests }
+              if ($suite.failures) { $failures = [int]$suite.failures }
+              if ($suite.errors) { $errors = [int]$suite.errors }
+              if ($suite.skipped) { $skipped = [int]$suite.skipped }
+              elseif ($suite.disabled) { $skipped = [int]$suite.disabled }
+              if ($suite.time) { $time = [string]$suite.time }
+            }
+          }
+
+          $failed = $failures + $errors
+          $passed = [Math]::Max(0, $total - $failed - $skipped)
+          $status = if ($testExitCode -eq 0) { "✅ 通过" } else { "❌ 失败" }
+
+          @(
+            "### 单元测试报告（${{ matrix.preset }}）"
+            ""
+            "| 状态 | 总用例 | 通过 | 失败 | 跳过 | 耗时 (s) |"
+            "|:---:|---:|---:|---:|---:|---:|"
+            "| $status | $total | $passed | $failed | $skipped | $time |"
+            ""
+          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+          Write-Output "Test Summary (${{ matrix.preset }}): total=$total, passed=$passed, failed=$failed, skipped=$skipped, exitCode=$testExitCode"
+
+          if ($testExitCode -ne 0) {
+            exit $testExitCode
+          }
+
+      - name: 上传测试结果 (JUnit)
+        if: always() && matrix.run_tests
+        uses: actions/upload-artifact@v4
+        with:
+          name: GlassPill-${{ matrix.preset }}-test-results
+          path: test-results.xml
+          if-no-files-found: warn
 
       - name: 上传构建产物
         uses: actions/upload-artifact@v4

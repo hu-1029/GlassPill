@@ -24,5 +24,12 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
 include(GpCompilerOptions)
 include(GpModule)
 
+option(GP_BUILD_TESTS "Build unit tests" ON)
+
 add_subdirectory(src)
 add_subdirectory(tools/smoke)
+
+if(GP_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
