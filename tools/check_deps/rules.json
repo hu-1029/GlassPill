@@ -65,14 +65,14 @@
 
     "contracts/ids": ["base/core"],
     "contracts/settings": ["base/core", "base/config", "contracts/ids"],
-    "contracts/ipc": ["base/core", "contracts/ids"],
+    "contracts/ipc": ["base/core", "base/ipc", "contracts/ids"],
 
-    "engine/safety": ["base/*"],
+    "engine/safety": ["base/*", "contracts/*"],
     "engine/hook": ["engine/safety", "base/*"],
-    "engine/symbols": ["base/*", "contracts/*"],
-    "engine/dwm": ["base/*"],
-    "engine/shell": ["base/*", "contracts/*"],
-    "engine/xaml": ["engine/safety", "base/*"],
+    "engine/symbols": ["engine/safety", "engine/runtime", "base/*", "contracts/*"],
+    "engine/dwm": ["base/*", "contracts/*"],
+    "engine/shell": ["engine/safety", "engine/runtime", "base/*", "contracts/*"],
+    "engine/xaml": ["engine/safety", "engine/runtime", "engine/hook", "base/*", "contracts/*"],
     "engine/runtime": ["engine/safety", "base/*", "contracts/*"],
 
     "services/registration": ["base/*", "contracts/*"],

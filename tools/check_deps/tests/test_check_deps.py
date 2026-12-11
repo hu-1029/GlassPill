@@ -70,7 +70,40 @@ class CheckDepsTestCase(unittest.TestCase):
                     "#include <gp/contracts/ipc/symbol_protocol.h>\n"
                 ),
                 "src/services/updater/src/client.cpp": "#include <winhttp.h>\n",
-                "src/engine/xaml/src/tap.cpp": "#include <winrt/Windows.UI.Xaml.h>\n",
+                "src/contracts/ipc/include/gp/contracts/ipc/shared_state.h": (
+                    "#pragma once\n"
+                    "#include <gp/base/core/result.h>\n"
+                    "#include <gp/base/ipc/shared_memory.h>\n"
+                    "#include <gp/contracts/ids/ids.h>\n"
+                ),
+                "src/engine/safety/include/gp/engine/safety/safe_mode.h": (
+                    "#pragma once\n"
+                    "#include <gp/contracts/ipc/shared_state.h>\n"
+                ),
+                "src/engine/symbols/src/resolver.cpp": (
+                    "#include <gp/engine/safety/guard.h>\n"
+                    "#include <gp/engine/runtime/engine_thread.h>\n"
+                    "#include <gp/contracts/ipc/symbol_protocol.h>\n"
+                    "#include <gp/base/pe/pe.h>\n"
+                ),
+                "src/engine/dwm/include/gp/engine/dwm/effect.h": (
+                    "#pragma once\n"
+                    "#include <gp/contracts/settings/taskbar_transparency.h>\n"
+                    "#include <gp/base/core/result.h>\n"
+                ),
+                "src/engine/shell/src/state_source.cpp": (
+                    "#include <gp/engine/safety/guard.h>\n"
+                    "#include <gp/engine/runtime/engine_thread.h>\n"
+                    "#include <gp/contracts/ipc/shared_state.h>\n"
+                ),
+                "src/engine/xaml/src/tap.cpp": (
+                    "#include <winrt/Windows.UI.Xaml.h>\n"
+                    "#include <gp/engine/safety/guard.h>\n"
+                    "#include <gp/engine/runtime/engine_thread.h>\n"
+                    "#include <gp/engine/hook/hook_registry.h>\n"
+                    "#include <gp/contracts/ids/ids.h>\n"
+                    "#include <gp/contracts/settings/general.h>\n"
+                ),
                 "src/apps/loader/src/entry.cpp": (
                     "#include <winrt/Windows.UI.Xaml.Hosting.h>\n"
                     "#include <gp/features/taskbar_transparency/feature.h>\n"
@@ -164,6 +197,23 @@ class CheckDepsTestCase(unittest.TestCase):
             }
         )
         self.assertEqual([v.rule for v in result.violations], ["ALLOWLIST", "ALLOWLIST"])
+
+    def test_engine_internal_dag_prevents_cycles(self) -> None:
+        result = self._run_check(
+            {
+                "src/engine/runtime/src/bad_hook.cpp": "#include <gp/engine/hook/hook_registry.h>\n",
+                "src/engine/runtime/src/bad_shell.cpp": "#include <gp/engine/shell/state_source.h>\n",
+                "src/engine/hook/src/bad_xaml.cpp": "#include <gp/engine/xaml/early_attach.h>\n",
+                "src/engine/hook/CMakeLists.txt": (
+                    "gp_add_library(\n"
+                    "    NAME engine_hook\n"
+                    "    SOURCES src/bad_xaml.cpp\n"
+                    "    PRIVATE_DEPS gp::engine_xaml\n"
+                    ")\n"
+                ),
+            }
+        )
+        self.assertEqual([v.rule for v in result.violations], ["ALLOWLIST", "ALLOWLIST", "ALLOWLIST", "ALLOWLIST"])
 
     def test_r5_private_src_and_parent_escape(self) -> None:
         result = self._run_check(

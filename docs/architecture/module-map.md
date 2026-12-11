@@ -92,12 +92,12 @@ flowchart TD
 
 | 模块 | 负责 | 不负责 | 依赖 |
 |---|---|---|---|
-| `engine/safety` | 崩溃计数、安全模式、SEH 和 C++ 异常隔离（`GuardedCall`）、看门狗 | 发生崩溃之后的业务恢复 | base |
+| `engine/safety` | 崩溃计数、安全模式、SEH 和 C++ 异常隔离（`GuardedCall`）、看门狗 | 发生崩溃之后的业务恢复 | base, contracts |
 | `engine/hook` | Detours 封装、**原子挂钩事务**、`HookRegistry` 统一登记和逆序卸载、钩子引用计数保证卸载安全 | 函数地址从哪来（由 symbols 提供） | safety, base |
-| `engine/symbols` | explorer 内的符号定位调度：等待目标模块加载 → 查本地偏移缓存 → 未命中时向宿主发出符号请求并异步等待 → 特征码兜底；返回地址或「找不到」 | 挂钩本身、联网、解析 PDB（R9） | base |
-| `engine/dwm` | `ACCENT_POLICY`、`DwmSetWindowAttribute`、背景材质等 DWM 未公开和公开接口的类型化封装 | 什么时候应用、用什么效果（由功能决定） | base |
-| `engine/shell` | 定位任务栏窗口（主屏和副屏）、开始菜单和搜索窗口；状态事件源（最大化、开始菜单、搜索、显示器、DPI 变化） | 状态变化后怎么处理 | base, contracts |
-| `engine/xaml` | 进程内 TAP、可视树跟踪、**元素规则引擎**（按 Build 匹配）、属性修改并记录原值、UI 线程调度、过渡动画工具 | 具体修改哪些元素（规则由功能提供） | safety, base |
+| `engine/symbols` | explorer 内的符号定位调度：等待目标模块加载 → 查本地偏移缓存 → 未命中时向宿主发出符号请求并异步等待 → 特征码兜底；返回地址或「找不到」 | 挂钩本身、联网、解析 PDB（R9） | safety, runtime, base, contracts |
+| `engine/dwm` | `ACCENT_POLICY`、`DwmSetWindowAttribute`、背景材质等 DWM 未公开和公开接口的类型化封装 | 什么时候应用、用什么效果（由功能决定） | base, contracts |
+| `engine/shell` | 定位任务栏窗口（主屏和副屏）、开始菜单和搜索窗口；状态事件源（最大化、开始菜单、搜索、显示器、DPI 变化） | 状态变化后怎么处理 | safety, runtime, base, contracts |
+| `engine/xaml` | 进程内 TAP、可视树跟踪、**元素规则引擎**（按 Build 匹配）、属性修改并记录原值、UI 线程调度、过渡动画工具 | 具体修改哪些元素（规则由功能提供） | safety, runtime, hook, base, contracts |
 | `engine/runtime` | 定义 `IFeature` 接口、功能注册表、生命周期（按依赖启停）、**功能互斥声明**（例如两个任务栏功能不能同时启用）、设置订阅分发、全局开关 | 任何具体功能 | safety, base, contracts |
 
 ### L2 services：只在用户进程内运行（宿主、设置中心、安装包）
