@@ -3,4 +3,5 @@
 add_subdirectory(core)
 add_subdirectory(os)
 add_subdirectory(log)
+add_subdirectory(ipc)
 add_subdirectory(config)
