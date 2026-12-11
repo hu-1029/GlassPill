@@ -42,6 +42,36 @@ jobs:
       - name: 编译 (${{ matrix.preset }})
         run: cmake --build --preset ${{ matrix.preset }}
 
+      - name: 检查二进制安全特性 (dumpbin)
+        run: |
+          $exe = "build/${{ matrix.preset }}/bin/gp_smoke.exe"
+          $out = dumpbin /headers $exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $inSection = $false
+          $hasGuardCf = $false
+          foreach ($line in $out) {
+            if ($line -match 'DLL characteristics') {
+              $inSection = $true
+              Write-Output $line
+              continue
+            }
+            if ($inSection) {
+              if ($line -match '^\s+[0-9A-Fa-f]+\s+') {
+                break
+              }
+              if ($line.Trim() -ne '') {
+                Write-Output $line
+                if ($line -match 'Guard CF') { $hasGuardCf = $true }
+              } else {
+                break
+              }
+            }
+          }
+          if (-not $hasGuardCf) {
+            Write-Error "$exe 缺少 Guard CF 安全标志"
+            exit 1
+          }
+
       - name: 运行冒烟验证
         if: matrix.run_smoke
         run: |
