@@ -170,9 +170,9 @@ struct LoggerState
         try
         {
             const std::wstring activePath = MakeLogFilePath(0U);
-            const HANDLE raw = ::CreateFileW(activePath.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                                             nullptr, creationDisposition,
-                                             FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+            const HANDLE raw =
+                ::CreateFileW(activePath.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                              creationDisposition, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
             if (raw == INVALID_HANDLE_VALUE)
             {
                 return false;
@@ -328,7 +328,11 @@ unsigned __stdcall WorkerThreadProc(void* rawParam) noexcept
             {
                 std::unique_lock<std::mutex> lock(state->queueMutex);
                 state->queueCv.wait(lock, [&]() noexcept {
-                    return state->queueSize > 0U || state->flushRequested || state->stopping;
+                    if (state->stopping || state->flushRequested)
+                    {
+                        return true;
+                    }
+                    return state->queueSize > 0U;
                 });
 
                 if (state->queueSize > 0U)
