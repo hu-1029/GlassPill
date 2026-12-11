@@ -10,6 +10,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint:
+    name: Lint (依赖铁律检查)
+    runs-on: windows-latest
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v4
+
+      - name: 配置 Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 运行依赖铁律检查
+        run: python tools/check_deps/check_deps.py
+
+      - name: 运行 check_deps 自测
+        run: python -m unittest discover tools/check_deps/tests -v
+
   build:
     name: Build (${{ matrix.preset }})
     runs-on: windows-latest

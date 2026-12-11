@@ -30,3 +30,5 @@ CMakeUserPresets.json
 *.log
 *.tmp
 Thumbs.db
+__pycache__/
+*.pyc
