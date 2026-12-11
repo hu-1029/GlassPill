@@ -1,2 +1,4 @@
 # L0 base 层模块列表
 # 新模块在此 add_subdirectory
+
+add_subdirectory(core)
