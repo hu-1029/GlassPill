@@ -25,40 +25,43 @@ constexpr const char* GetTargetArch() noexcept {
 }  // namespace
 
 int main() {
-    std::cout << "GlassPill toolchain OK\n";
-    std::cout << "Compiler: MSVC " << _MSC_FULL_VER << "\n";
-    std::cout << "Architecture: " << GetTargetArch() << "\n";
+    std::cout << "GlassPill toolchain OK" << std::endl;
+    std::cout << "Compiler: MSVC " << _MSC_FULL_VER << std::endl;
+    std::cout << "Architecture: " << GetTargetArch() << std::endl;
 
     // 验证 WIL RAII 句柄封装
     wil::unique_handle smokeEvent(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
     if (!smokeEvent.is_valid()) {
-        std::cerr << "WIL unique_handle creation failed: " << ::GetLastError() << "\n";
+        std::cerr << "WIL unique_handle creation failed: " << ::GetLastError() << std::endl;
         return 1;
     }
-    std::cout << "WIL: OK\n";
+    std::cout << "WIL: OK" << std::endl;
 
     // 验证 Microsoft Detours 静态链接与事务接口（立即中止，不挂钩任何函数）
     const LONG beginErr = DetourTransactionBegin();
     if (beginErr != NO_ERROR) {
-        std::cerr << "DetourTransactionBegin failed: " << beginErr << "\n";
+        std::cerr << "DetourTransactionBegin failed: " << beginErr << std::endl;
         return 1;
     }
     const LONG abortErr = DetourTransactionAbort();
     if (abortErr != NO_ERROR) {
-        std::cerr << "DetourTransactionAbort failed: " << abortErr << "\n";
+        std::cerr << "DetourTransactionAbort failed: " << abortErr << std::endl;
         return 1;
     }
-    std::cout << "Detours: OK\n";
+    std::cout << "Detours: OK" << std::endl;
 
-    // 验证 C++/WinRT 运行时初始化与基础类型投影
+    // 验证 C++/WinRT 运行时初始化与基础类型投影；
+    // 内层作用域确保 WinRT 对象在 uninit_apartment() 前完成释放。
     try {
         winrt::init_apartment();
-        const winrt::Windows::Foundation::Uri uri(L"https://example.com");
-        const std::string host = winrt::to_string(uri.Host());
-        std::cout << "C++/WinRT Uri Host: " << host << "\n";
+        {
+            const winrt::Windows::Foundation::Uri uri(L"https://example.com");
+            const std::string host = winrt::to_string(uri.Host());
+            std::cout << "C++/WinRT Uri Host: " << host << std::endl;
+        }
         winrt::uninit_apartment();
     } catch (const winrt::hresult_error& ex) {
-        std::cerr << "C++/WinRT failed: " << winrt::to_string(ex.message()) << "\n";
+        std::cerr << "C++/WinRT failed: " << winrt::to_string(ex.message()) << std::endl;
         return 1;
     }
 

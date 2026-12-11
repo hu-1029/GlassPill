@@ -96,10 +96,13 @@ jobs:
       - name: 运行冒烟验证
         if: matrix.run_smoke
         run: |
-          $smokeOut = & "build/${{ matrix.preset }}/bin/gp_smoke.exe"
+          $smokeOut = & "build/${{ matrix.preset }}/bin/gp_smoke.exe" 2>&1
           $exitCode = $LASTEXITCODE
           $smokeOut | ForEach-Object { Write-Output $_ }
-          if ($exitCode -ne 0) { exit $exitCode }
+          if ($exitCode -ne 0) {
+            Write-Error ("gp_smoke.exe 退出码异常: {0} (0x{1:X8})" -f $exitCode, ($exitCode -band 0xFFFFFFFF))
+            exit 1
+          }
           if (($smokeOut -join "`n") -notmatch 'example\.com') {
             Write-Error "冒烟输出未包含预期主机名 example.com"
             exit 1
