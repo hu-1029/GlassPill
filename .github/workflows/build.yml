@@ -61,7 +61,7 @@ jobs:
               }
               if ($line.Trim() -ne '') {
                 Write-Output $line
-                if ($line -match 'Guard CF') { $hasGuardCf = $true }
+                if ($line -match 'Guard CF|Control Flow Guard') { $hasGuardCf = $true }
               } else {
                 break
               }
