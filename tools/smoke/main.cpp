@@ -1,6 +1,8 @@
 // 工具链健康检查程序：用于验证云端 MSVC 编译器、C++20 标准、目标架构
 // 以及 vcpkg 提供的 WIL、Microsoft Detours、C++/WinRT 集成链路是否正常。
 
+#include <gp/version.h>
+
 #include <windows.h>
 
 #include <detours/detours.h>
@@ -26,6 +28,8 @@ constexpr const char* GetTargetArch() noexcept {
 
 int main() {
     std::cout << "GlassPill toolchain OK" << std::endl;
+    std::cout << "Version: " << GP_VERSION_STRING << " (" << GP_VERSION_LABEL << ")" << std::endl;
+    std::cout << "Git Commit: " << GP_GIT_COMMIT << std::endl;
     std::cout << "Compiler: MSVC " << _MSC_FULL_VER << std::endl;
     std::cout << "Architecture: " << GetTargetArch() << std::endl;
 

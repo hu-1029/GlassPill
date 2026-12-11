@@ -1,6 +1,13 @@
 cmake_minimum_required(VERSION 3.28)
 
-project(GlassPill VERSION 0.1.0 LANGUAGES CXX)
+# 预先加载版本号元信息，用于初始化 project(VERSION ...)
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
+include(GpVersion)
+
+project(GlassPill
+    VERSION "${GP_VERSION_MAJOR}.${GP_VERSION_MINOR}.${GP_VERSION_PATCH}"
+    LANGUAGES CXX RC
+)
 
 # 本项目仅面向 Windows MSVC 工具链构建
 if(NOT MSVC)
@@ -19,8 +26,8 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
-# 引入项目自定义 CMake 模块
-list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
+# 引入项目自定义 CMake 模块并生成版本头文件目标
+gp_setup_version_target()
 include(GpCompilerOptions)
 include(GpModule)
 

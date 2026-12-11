@@ -4,6 +4,7 @@
 include_guard(GLOBAL)
 
 include(GpCompilerOptions)
+include(GpVersion)
 include(GoogleTest)
 
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
@@ -97,10 +98,10 @@ function(gp_add_library)
 endfunction()
 
 # 创建可执行文件目标
-# 用法：gp_add_executable(NAME <名> [WIN32] SOURCES ... [DEPS ...] [OUTPUT_NAME <文件名>])
+# 用法：gp_add_executable(NAME <名> [WIN32] SOURCES ... [DEPS ...] [OUTPUT_NAME <文件名>] [VERSION_DESCRIPTION "<说明>"])
 function(gp_add_executable)
     set(_options WIN32)
-    set(_one_value_args NAME OUTPUT_NAME)
+    set(_one_value_args NAME OUTPUT_NAME VERSION_DESCRIPTION)
     set(_multi_value_args SOURCES DEPS)
     cmake_parse_arguments(ARG "${_options}" "${_one_value_args}" "${_multi_value_args}" ${ARGN})
 
@@ -134,6 +135,18 @@ function(gp_add_executable)
         set_target_properties("${_target}" PROPERTIES OUTPUT_NAME "${ARG_OUTPUT_NAME}")
     endif()
 
+    if(ARG_VERSION_DESCRIPTION)
+        if(ARG_OUTPUT_NAME)
+            set(_orig_filename "${ARG_OUTPUT_NAME}.exe")
+        else()
+            set(_orig_filename "${_target}.exe")
+        endif()
+        gp_add_version_resource("${_target}"
+            DESCRIPTION "${ARG_VERSION_DESCRIPTION}"
+            ORIGINAL_FILENAME "${_orig_filename}"
+        )
+    endif()
+
     gp_apply_compiler_options("${_target}")
 
     _gp_resolve_folder(_folder "${ARG_NAME}")
@@ -143,10 +156,10 @@ function(gp_add_executable)
 endfunction()
 
 # 创建动态链接库目标（DLL）
-# 用法：gp_add_shared_library(NAME <名> SOURCES ... [DEPS ...] [DEF_FILE <.def>] [OUTPUT_NAME <文件名>])
+# 用法：gp_add_shared_library(NAME <名> SOURCES ... [DEPS ...] [DEF_FILE <.def>] [OUTPUT_NAME <文件名>] [VERSION_DESCRIPTION "<说明>"])
 function(gp_add_shared_library)
     set(_options "")
-    set(_one_value_args NAME DEF_FILE OUTPUT_NAME)
+    set(_one_value_args NAME DEF_FILE OUTPUT_NAME VERSION_DESCRIPTION)
     set(_multi_value_args SOURCES DEPS)
     cmake_parse_arguments(ARG "${_options}" "${_one_value_args}" "${_multi_value_args}" ${ARGN})
 
@@ -181,6 +194,18 @@ function(gp_add_shared_library)
 
     if(ARG_OUTPUT_NAME)
         set_target_properties("${_target}" PROPERTIES OUTPUT_NAME "${ARG_OUTPUT_NAME}")
+    endif()
+
+    if(ARG_VERSION_DESCRIPTION)
+        if(ARG_OUTPUT_NAME)
+            set(_orig_filename "${ARG_OUTPUT_NAME}.dll")
+        else()
+            set(_orig_filename "${_target}.dll")
+        endif()
+        gp_add_version_resource("${_target}"
+            DESCRIPTION "${ARG_VERSION_DESCRIPTION}"
+            ORIGINAL_FILENAME "${_orig_filename}"
+        )
     endif()
 
     gp_apply_compiler_options("${_target}")

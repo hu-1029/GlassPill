@@ -1,0 +1,35 @@
+#pragma code_page(65001)
+#include <winver.h>
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION @GP_VERSION_MAJOR@,@GP_VERSION_MINOR@,@GP_VERSION_PATCH@,@GP_VERSION_BUILD@
+ PRODUCTVERSION @GP_VERSION_MAJOR@,@GP_VERSION_MINOR@,@GP_VERSION_PATCH@,@GP_VERSION_BUILD@
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+#ifdef _DEBUG
+ FILEFLAGS VS_FF_DEBUG
+#else
+ FILEFLAGS 0x0L
+#endif
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE @GP_RC_FILETYPE@
+ FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "080404B0"
+        BEGIN
+            VALUE "CompanyName", "@GP_COMPANY_NAME@\0"
+            VALUE "FileDescription", "@GP_RC_FILE_DESCRIPTION@\0"
+            VALUE "FileVersion", "@GP_VERSION_STRING@\0"
+            VALUE "InternalName", "@GP_RC_INTERNAL_NAME@\0"
+            VALUE "LegalCopyright", "@GP_COPYRIGHT@\0"
+            VALUE "OriginalFilename", "@GP_RC_ORIGINAL_FILENAME@\0"
+            VALUE "ProductName", "@GP_PRODUCT_NAME@\0"
+            VALUE "ProductVersion", "@GP_VERSION_STRING@\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0804, 1200
+    END
+END

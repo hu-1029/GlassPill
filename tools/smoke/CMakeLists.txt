@@ -9,10 +9,12 @@ gp_add_executable(
     SOURCES
         main.cpp
     DEPS
+        gp::build_version
         WIL::WIL
         Microsoft::CppWinRT
         ${DETOURS_LIBRARY}
         windowsapp
+    VERSION_DESCRIPTION "GlassPill 工具链验证程序"
 )
 
 target_include_directories(gp_smoke PRIVATE "${DETOURS_INCLUDE_DIRS}")

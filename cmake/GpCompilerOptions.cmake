@@ -33,7 +33,10 @@ function(gp_apply_compiler_options target)
         list(APPEND _compile_options /MP)
     endif()
 
-    target_compile_options("${target}" PRIVATE ${_compile_options})
+    # 仅对 C/C++ 编译生效，避免把 cl.exe 选项传递给 Windows 资源编译器 rc.exe
+    target_compile_options("${target}" PRIVATE
+        $<$<COMPILE_LANGUAGE:C,CXX>:${_compile_options}>
+    )
 
     # 统一目标平台与 Windows 头文件宏定义（最低面向 Windows 11 22H2 / Build 22621）
     target_compile_definitions("${target}" PRIVATE

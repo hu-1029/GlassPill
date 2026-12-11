@@ -96,6 +96,31 @@ jobs:
             exit 1
           }
 
+      - name: 检查文件版本资源 (VersionInfo)
+        run: |
+          $exe = "build/${{ matrix.preset }}/bin/gp_smoke.exe"
+          $vi = (Get-Item $exe).VersionInfo
+          Write-Output "FileVersion:      $($vi.FileVersion)"
+          Write-Output "ProductVersion:   $($vi.ProductVersion)"
+          Write-Output "ProductName:      $($vi.ProductName)"
+          Write-Output "CompanyName:      $($vi.CompanyName)"
+          Write-Output "LegalCopyright:   $($vi.LegalCopyright)"
+          Write-Output "FileDescription:  $($vi.FileDescription)"
+          Write-Output "OriginalFilename: $($vi.OriginalFilename)"
+          $expectedVersion = "0.1.0.${{ github.run_number }}"
+          if ($vi.FileVersion -ne $expectedVersion) {
+            Write-Error "FileVersion 不匹配：期望 $expectedVersion，实际 $($vi.FileVersion)"
+            exit 1
+          }
+          if ($vi.ProductName -ne "GlassPill") {
+            Write-Error "ProductName 不匹配：期望 GlassPill，实际 $($vi.ProductName)"
+            exit 1
+          }
+          if ([string]::IsNullOrWhiteSpace($vi.LegalCopyright)) {
+            Write-Error "LegalCopyright 不能为空"
+            exit 1
+          }
+
       - name: 运行冒烟验证
         if: matrix.run_smoke
         run: |
