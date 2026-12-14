@@ -84,6 +84,18 @@
           "label": "unit"
         }
       }
+    },
+    {
+      "name": "x64-release-integration",
+      "configurePreset": "x64-release",
+      "output": {
+        "outputOnFailure": true
+      },
+      "filter": {
+        "include": {
+          "label": "integration"
+        }
+      }
     }
   ]
 }

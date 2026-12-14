@@ -4,6 +4,12 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      run_integration:
+        description: "运行需联网的可选集成测试 (label: integration)"
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -262,3 +268,57 @@ jobs:
           name: GlassPill-${{ matrix.preset }}-symbols
           path: build/${{ matrix.preset }}/bin/**/*.pdb
           if-no-files-found: error
+
+  integration:
+    name: Integration (联网集成测试)
+    if: github.event_name == 'workflow_dispatch' && inputs.run_integration
+    runs-on: windows-latest
+    env:
+      VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/.vcpkg-cache,readwrite"
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v4
+
+      - name: 配置 MSVC 开发者环境
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+
+      - name: 缓存 vcpkg 二进制包
+        uses: actions/cache@v4
+        with:
+          path: .vcpkg-cache
+          key: vcpkg-${{ runner.os }}-x64-release-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          restore-keys: |
+            vcpkg-${{ runner.os }}-x64-release-
+
+      - name: 准备 vcpkg 环境与缓存目录
+        run: |
+          if (-not $env:VCPKG_INSTALLATION_ROOT) {
+            Write-Error "未检测到 VCPKG_INSTALLATION_ROOT 环境变量"
+            exit 1
+          }
+          "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          New-Item -ItemType Directory -Force -Path ".vcpkg-cache" | Out-Null
+
+      - name: 配置 CMake (x64-release)
+        run: cmake --preset x64-release
+
+      - name: 编译 (x64-release)
+        run: cmake --build --preset x64-release
+
+      - name: 运行联网集成测试 (label=integration)
+        run: |
+          $junitPath = Join-Path $PWD "integration-test-results.xml"
+          ctest --preset x64-release-integration --output-junit $junitPath --no-tests=error
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+      - name: 上传集成测试结果 (JUnit)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GlassPill-x64-release-integration-results
+          path: integration-test-results.xml
+          if-no-files-found: warn

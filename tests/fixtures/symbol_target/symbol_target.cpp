@@ -1,6 +1,7 @@
 #include <gp/base/core/win32.h>
 
 #include <cstdint>
+#include <cstring>
 
 // 定义独立的只读可执行节（IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_EXECUTE），放置跨架构恒定的已知特征字节序列。
 #pragma section(".gptext", read, execute)
@@ -19,6 +20,34 @@ extern "C" alignas(16) __declspec(allocate(".gptext")) const uint8_t g_gpKnownEx
     0xD0U, 0x66U, 0x77U, 0x88U, 0x99U, 0xAAU,               // [36..41] 重复序列 1
     0xD0U, 0x66U, 0x77U, 0x88U, 0x99U, 0xAAU,               // [42..47] 重复序列 2
 };
+
+// 未导出的文件作用域 static 函数，供 PdbParser 按未修饰名在完整 PDB 私有符号流中定位。
+static __declspec(noinline) int InternalStaticAdd(int lhs, int rhs) noexcept
+{
+    return (lhs * 11) + rhs + 29;
+}
+
+namespace gp::test_fixture
+{
+
+// 未导出的 C++ 类与非虚成员函数，供 PdbParser 按修饰名在公共符号表中精确匹配定位。
+class SampleCalculator
+{
+  public:
+    explicit SampleCalculator(int bias) noexcept : m_bias(bias) {}
+
+    __declspec(noinline) int MultiplyAndBias(int factor) const;
+
+  private:
+    int m_bias = 0;
+};
+
+__declspec(noinline) int SampleCalculator::MultiplyAndBias(int factor) const
+{
+    return (factor * 7) + m_bias + 41;
+}
+
+} // namespace gp::test_fixture
 
 namespace
 {
@@ -54,4 +83,29 @@ extern "C" __declspec(dllexport) const void* WINAPI GpGetNonExecutableDataAddres
 extern "C" __declspec(dllexport) int WINAPI GpInvokeSampleCompute(int input) noexcept
 {
     return InternalSampleCompute(input);
+}
+
+extern "C" __declspec(dllexport) const void* WINAPI GpGetStaticAddAddress() noexcept
+{
+    return reinterpret_cast<const void*>(&InternalStaticAdd);
+}
+
+extern "C" __declspec(dllexport) int WINAPI GpInvokeStaticAdd(int lhs, int rhs) noexcept
+{
+    return InternalStaticAdd(lhs, rhs);
+}
+
+extern "C" __declspec(dllexport) const void* WINAPI GpGetMemberFunctionAddress() noexcept
+{
+    const auto memberFn = &gp::test_fixture::SampleCalculator::MultiplyAndBias;
+    static_assert(sizeof(memberFn) == sizeof(const void*));
+    const void* rawAddress = nullptr;
+    std::memcpy(&rawAddress, &memberFn, sizeof(rawAddress));
+    return rawAddress;
+}
+
+extern "C" __declspec(dllexport) int WINAPI GpInvokeMemberCompute(int bias, int factor) noexcept
+{
+    const gp::test_fixture::SampleCalculator calculator(bias);
+    return calculator.MultiplyAndBias(factor);
 }
