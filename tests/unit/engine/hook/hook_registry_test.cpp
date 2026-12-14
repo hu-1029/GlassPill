@@ -1,7 +1,9 @@
 #include <gp/base/core/strings.h>
 #include <gp/base/log/log.h>
 #include <gp/base/os/module.h>
+#include <gp/engine/hook/call_guard.h>
 #include <gp/engine/hook/hook_registry.h>
+#include <gp/engine/hook/reentrancy.h>
 #include <gp/engine/runtime/service_registry.h>
 
 #include <gtest/gtest.h>
@@ -17,9 +19,11 @@
 
 namespace
 {
+using gp::engine::hook::CallGuard;
 using gp::engine::hook::HookRegistry;
 using gp::engine::hook::HookSpec;
 using gp::engine::hook::MakeHook;
+using gp::engine::hook::ReentrancyGuard;
 using Function = int(int) noexcept;
 
 template <class Fn>
@@ -256,6 +260,120 @@ TEST(HookRegistryTest, OtherThreadsKeepCallingDuringInstallation)
     }
     EXPECT_FALSE(invalid.load());
     ASSERT_EQ(registry.UninstallGroup("concurrent"), S_OK);
+    EXPECT_EQ(g_callAdd(3), 10);
+}
+
+template <class Predicate> bool WaitUntil(Predicate ready)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!ready() && std::chrono::steady_clock::now() < deadline)
+    {
+        ::Sleep(1);
+    }
+    return ready();
+}
+
+__declspec(noinline) int BusyHook(int value) noexcept
+{
+    GP_HOOK_GUARD("busy");
+    Function* volatile original = g_add;
+    ::Sleep(5);
+    return original(value) + 100;
+}
+
+TEST(HookRegistryTest, DetachDrainsEightConcurrentCallbacks)
+{
+    HookRegistry registry;
+    const std::array hooks{MakeHook("add", g_add, BusyHook)};
+    ASSERT_EQ(registry.InstallGroup("busy", hooks), S_OK);
+    std::atomic<bool> invalid{false};
+    std::atomic<unsigned> restored{0};
+    std::array<std::jthread, 8> workers;
+    for (auto& worker : workers)
+    {
+        worker = std::jthread([&](std::stop_token stop) {
+            bool observed = false;
+            while (!stop.stop_requested())
+            {
+                const int result = g_callAdd(3);
+                if (result == 10 && !observed)
+                {
+                    ++restored;
+                    observed = true;
+                }
+                if (result != 10 && result != 110)
+                {
+                    invalid = true;
+                }
+            }
+        });
+    }
+    ASSERT_TRUE(WaitUntil([] { return CallGuard::ActiveCount("busy") == 8; }));
+    ASSERT_EQ(registry.UninstallGroup("busy"), S_OK);
+    EXPECT_EQ(CallGuard::ActiveCount("busy"), 0U);
+    EXPECT_TRUE(WaitUntil([&] { return restored.load() == workers.size(); }));
+    EXPECT_FALSE(invalid.load());
+}
+
+std::atomic<bool> g_blocked{false};
+__declspec(noinline) int SlowHook(int value) noexcept
+{
+    GP_HOOK_GUARD("slow");
+    // 强制保留卸载前的跳板地址，验证超时后仍能安全返回。
+    Function* volatile original = g_add;
+    g_blocked = true;
+    ::Sleep(3000);
+    return original(value) + 100;
+}
+
+TEST_F(LoggedHookTest, TimeoutRestoresEntryButKeepsCachedTrampoline)
+{
+    HookRegistry registry;
+    g_blocked = false;
+    const std::array hooks{MakeHook("add", g_add, SlowHook)};
+    ASSERT_EQ(registry.InstallGroup("slow", hooks), S_OK);
+    int result = 0;
+    std::jthread worker([&] { result = g_callAdd(3); });
+    ASSERT_TRUE(WaitUntil([] { return g_blocked.load(); }));
+    const auto start = std::chrono::steady_clock::now();
+    const HRESULT hr = registry.UninstallGroup("slow");
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    EXPECT_EQ(hr, HRESULT_FROM_WIN32(ERROR_TIMEOUT));
+    EXPECT_TRUE(elapsed >= std::chrono::seconds(2));
+    EXPECT_TRUE(elapsed < std::chrono::milliseconds(2900));
+    EXPECT_FALSE(registry.IsInstalled("slow"));
+    EXPECT_EQ(CallGuard::ActiveCount("slow"), 1U);
+    EXPECT_EQ(g_callAdd(3), 10);
+    const auto logs = gp::base::log::SnapshotRecent();
+    EXPECT_TRUE(std::any_of(logs.begin(), logs.end(), [](const auto& line) {
+        return line.find("[WARN ") != std::string::npos &&
+               line.find("drain timeout for group 'slow'") != std::string::npos;
+    }));
+    worker.join();
+    EXPECT_EQ(result, 110);
+    EXPECT_EQ(CallGuard::ActiveCount("slow"), 0U);
+}
+
+__declspec(noinline) int RecursiveHook(int value) noexcept
+{
+    GP_HOOK_GUARD("recursive");
+    const ReentrancyGuard depth;
+    if (depth.IsReentrant())
+    {
+        return g_add(value);
+    }
+    return g_callAdd(value) + 100;
+}
+
+TEST(HookRegistryTest, ReentryCallsOriginalAndDepthResets)
+{
+    HookRegistry registry;
+    const std::array hooks{MakeHook("add", g_add, RecursiveHook)};
+    ASSERT_EQ(registry.InstallGroup("recursive", hooks), S_OK);
+    EXPECT_EQ(g_callAdd(3), 110);
+    EXPECT_EQ(g_callAdd(4), 111);
+    EXPECT_EQ(CallGuard::ActiveCount("recursive"), 0U);
+    ASSERT_EQ(registry.UninstallGroup("recursive"), S_OK);
     EXPECT_EQ(g_callAdd(3), 10);
 }
 } // namespace

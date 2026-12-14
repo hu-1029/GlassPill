@@ -1,7 +1,11 @@
 #pragma once
 
+#include <gp/base/core/win32.h>
+
+#include <cstddef>
 #include <string_view>
 #include <type_traits>
+#include <variant>
 
 namespace gp::engine::hook
 {
@@ -21,4 +25,26 @@ template <class Fn>
 {
     return {name, reinterpret_cast<void**>(&original), reinterpret_cast<void*>(detour)};
 }
+/// 指针槽挂钩的 replacement 须来自本模块中启用 CFG 的函数，并与原始签名匹配。
+/// outOriginal 在替换前写入，成功卸载后仍保留，供正在返回的回调使用。
+struct IatHookSpec
+{
+    std::string_view name;
+    HMODULE module;
+    std::string_view importDll;
+    std::string_view funcName;
+    void* replacement;
+    void** outOriginal = nullptr;
+};
+
+struct VtableHookSpec
+{
+    std::string_view name;
+    void* comInstanceOrVtable;
+    size_t methodIndex;
+    void* replacement;
+    void** outOriginal;
+};
+
+using HookDefinition = std::variant<HookSpec, IatHookSpec, VtableHookSpec>;
 } // namespace gp::engine::hook

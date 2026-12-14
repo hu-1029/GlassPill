@@ -1,0 +1,25 @@
+--- a/src/detours.cpp
++++ b/src/detours.cpp
+@@ -1760,3 +1760,15 @@
++extern "C" LONG WINAPI GpDetourCommit(PVOID **, BOOL);
++extern "C" void WINAPI GpDetourRelease(PVOID code)
++{
++    C_ASSERT(FIELD_OFFSET(DETOUR_TRAMPOLINE, rbCode) == 0);
++    detour_free_trampoline(static_cast<PDETOUR_TRAMPOLINE>(code));
++    detour_free_unused_trampoline_regions();
++}
++
+ LONG WINAPI DetourTransactionCommitEx(_Out_opt_ PVOID **pppFailedPointer)
++{
++    return GpDetourCommit(pppFailedPointer, FALSE);
++}
++extern "C" LONG WINAPI GpDetourCommit(PVOID **pppFailedPointer, BOOL defer)
+ {
+     if (pppFailedPointer != NULL) {
+@@ -1993,4 +2005,4 @@
+         FlushInstructionCache(hProcess, o->pbTarget, o->pTrampoline->cbRestore);
+-
++
+-        if (o->fIsRemove && o->pTrampoline) {
++        if (!defer && o->fIsRemove && o->pTrampoline) {
+             detour_free_trampoline(o->pTrampoline);

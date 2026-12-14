@@ -5,6 +5,8 @@
 #include <gp/base/log/log.h>
 #include <gp/engine/safety/guarded_call.h>
 
+#include "pointer_hook.h"
+
 #include <detours/detours.h>
 #include <wil/resource.h>
 #include <wil/result.h>
@@ -15,70 +17,83 @@
 #include <tlhelp32.h>
 #include <utility>
 
+// 本模块的静态库扩展仅延后回收，入口还原、指令指针修正与恢复线程仍由同一次提交完成。
+extern "C" LONG WINAPI GpDetourCommit(void*** failed, BOOL defer);
+extern "C" void WINAPI GpDetourRelease(void* code);
+
 namespace gp::engine::hook::detail
 {
 namespace
 {
-bool HasProtection(const void* address, DWORD allowed) noexcept
-{
-    MEMORY_BASIC_INFORMATION page{};
-    return address && ::VirtualQuery(address, &page, sizeof(page)) == sizeof(page) && page.State == MEM_COMMIT &&
-           !(page.Protect & PAGE_GUARD) && (page.Protect & allowed) != 0;
-}
-
-bool IsExecutable(const void* address) noexcept
-{
-    return HasProtection(address, PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY);
-}
-
 bool Conflicts(const Entry& entry, std::span<const Entry> others) noexcept
 {
     return std::any_of(others.begin(), others.end(), [&](const Entry& other) {
-        return entry.slot == other.slot || entry.target == other.target || entry.target == other.replacement ||
-               entry.replacement == other.target || entry.target == other.trampoline ||
-               entry.replacement == other.trampoline;
+        // 不同模块可各自替换同一导入函数，两个虚表也可共享原方法。
+        if (entry.slot == other.slot || entry.slot == other.output ||
+            (entry.output && (entry.output == other.slot || entry.output == other.output)))
+        {
+            return true;
+        }
+        if (entry.pointerHook && other.pointerHook)
+        {
+            return false;
+        }
+        return entry.target == other.target || entry.target == other.replacement || entry.replacement == other.target ||
+               entry.target == other.trampoline || entry.replacement == other.trampoline;
     });
 }
 
-HRESULT Stage(Entry& entry, Operation operation, std::span<const Entry> previous, std::span<const Group> installed)
+HRESULT Stage(Entry& entry, Operation operation, std::span<const Entry> previous, const std::list<Group>& installed)
 {
     if (entry.name.empty())
     {
         return E_INVALIDARG;
     }
-    // 提交会写回整个指针，先排除只读、未对齐及跨页的槽。
-    constexpr DWORD kWritable = PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
-    if (reinterpret_cast<uintptr_t>(entry.slot) % alignof(void*) != 0 || !HasProtection(entry.slot, kWritable))
+    if (entry.pointerHook)
     {
-        return E_POINTER;
-    }
-    if (operation == Operation::Uninstall)
-    {
-        if (*entry.slot != entry.trampoline || !IsExecutable(entry.trampoline) || !IsExecutable(entry.target))
+        const HRESULT hr = StagePointer(entry, operation);
+        if (FAILED(hr) || operation == Operation::Uninstall)
         {
-            return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+            return hr;
         }
-        const LONG error = ::DetourDetach(entry.slot, entry.detour);
-        return HRESULT_FROM_WIN32(error);
     }
-
-    entry.original = *entry.slot;
-    if (!IsExecutable(entry.original) || !IsExecutable(entry.detour))
+    else
     {
-        return HRESULT_FROM_WIN32(ERROR_INVALID_ADDRESS);
-    }
-    // 导入跳转桩与真实入口可能是同一目标，按库实际解析的地址校验和防重。
-    entry.target = ::DetourCodeFromPointer(entry.original, nullptr);
-    entry.replacement = ::DetourCodeFromPointer(entry.detour, nullptr);
-    if (!IsExecutable(entry.target) || !IsExecutable(entry.replacement))
-    {
-        return HRESULT_FROM_WIN32(ERROR_INVALID_ADDRESS);
+        if (!IsWritableSlot(entry.slot))
+        {
+            return E_POINTER;
+        }
+        if (operation == Operation::Uninstall)
+        {
+            if (*entry.slot != entry.trampoline || !IsExecutable(entry.trampoline) || !IsExecutable(entry.target))
+            {
+                return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+            }
+            const LONG error = ::DetourDetach(entry.slot, entry.detour);
+            return HRESULT_FROM_WIN32(error);
+        }
+        entry.original = *entry.slot;
+        if (!IsExecutable(entry.original) || !IsExecutable(entry.detour))
+        {
+            return HRESULT_FROM_WIN32(ERROR_INVALID_ADDRESS);
+        }
+        // 导入跳转桩与真实入口可能是同一目标，按库实际解析的地址校验和防重。
+        entry.target = ::DetourCodeFromPointer(entry.original, nullptr);
+        entry.replacement = ::DetourCodeFromPointer(entry.detour, nullptr);
+        if (!IsExecutable(entry.target) || !IsExecutable(entry.replacement))
+        {
+            return HRESULT_FROM_WIN32(ERROR_INVALID_ADDRESS);
+        }
     }
     if (entry.target == entry.replacement || Conflicts(entry, previous) ||
         std::any_of(installed.begin(), installed.end(),
                     [&](const Group& group) { return Conflicts(entry, group.entries); }))
     {
         return HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS);
+    }
+    if (entry.pointerHook)
+    {
+        return S_OK;
     }
     const LONG error = ::DetourAttach(entry.slot, entry.detour);
     return HRESULT_FROM_WIN32(error);
@@ -122,7 +137,7 @@ HRESULT CollectThreads(std::vector<wil::unique_handle>& threads)
     return error == ERROR_NO_MORE_FILES ? S_OK : HRESULT_FROM_WIN32(error);
 }
 
-HRESULT Run(Group& group, Operation operation, std::span<const Group> installed, std::string_view& failedHook)
+HRESULT Run(Group& group, Operation operation, const std::list<Group>& installed, std::string_view& failedHook)
 {
     // 句柄必须晚于事务守卫析构，回滚也需要用它们恢复线程。
     std::vector<wil::unique_handle> threads;
@@ -163,8 +178,28 @@ HRESULT Run(Group& group, Operation operation, std::span<const Group> installed,
             return HRESULT_FROM_WIN32(error);
         }
     }
+    // 所有校验和可能分配的操作已完成。槽位交换与内联修改共用同一挂起窗口。
+    auto undo = base::core::MakeScopeExit([&]() noexcept {
+        for (size_t i = 0; i < entries.size(); ++i)
+        {
+            RollbackPointer(entries[operation == Operation::Install ? entries.size() - 1 - i : i], operation);
+        }
+    });
+    for (size_t i = 0; i < entries.size(); ++i)
+    {
+        auto& entry = entries[operation == Operation::Install ? i : entries.size() - 1 - i];
+        if (entry.pointerHook)
+        {
+            const HRESULT hr = ExchangePointer(entry, operation);
+            if (FAILED(hr))
+            {
+                failedHook = entry.name;
+                return hr;
+            }
+        }
+    }
     void** failedSlot = nullptr;
-    const LONG error = ::DetourTransactionCommitEx(&failedSlot);
+    const LONG error = ::GpDetourCommit(&failedSlot, operation == Operation::Uninstall ? TRUE : FALSE);
     abort.Dismiss(); // CommitEx 与 Commit 一样，失败时已在库内终止事务。
     if (error != NO_ERROR)
     {
@@ -178,8 +213,14 @@ HRESULT Run(Group& group, Operation operation, std::span<const Group> installed,
         }
         return HRESULT_FROM_WIN32(error);
     }
+    undo.Dismiss();
     for (auto& entry : entries)
     {
+        if (entry.pointerHook)
+        {
+            entry.exchanged = false;
+            continue;
+        }
         if (operation == Operation::Install)
         {
             entry.trampoline = *entry.slot;
@@ -194,7 +235,35 @@ HRESULT Run(Group& group, Operation operation, std::span<const Group> installed,
 }
 } // namespace
 
-HRESULT ApplyTransaction(Group& group, Operation operation, std::span<const Group> installed) noexcept
+void ReleaseTrampolines(const Group& group) noexcept
+{
+    if (std::none_of(group.entries.begin(), group.entries.end(),
+                     [](const Entry& e) { return e.trampoline != nullptr; }))
+    {
+        return;
+    }
+    // 只有在库成功将跳板池切换为可写状态后才能归还。失败时宁可保留。
+    const LONG begin = ::DetourTransactionBegin();
+    if (begin != NO_ERROR)
+    {
+        if (begin != ERROR_INVALID_OPERATION)
+        {
+            ::DetourTransactionAbort();
+        }
+        GP_LOG_WARN("hook", "retain trampolines for '{}': begin failed ({})", group.name, begin);
+        return;
+    }
+    for (const auto& entry : group.entries)
+    {
+        if (entry.trampoline)
+        {
+            ::GpDetourRelease(entry.trampoline);
+        }
+    }
+    ::DetourTransactionCommit();
+}
+
+HRESULT ApplyTransaction(Group& group, Operation operation, const std::list<Group>& installed) noexcept
 try
 {
     std::string_view failedHook = "<transaction>";
