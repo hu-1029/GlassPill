@@ -9,6 +9,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace
 {
@@ -22,22 +23,22 @@ TEST(ContractIdsTest, KernelObjectNamesAreUniqueAndPrefixed)
 {
     constexpr std::wstring_view kLocalPrefix = L"Local\\GlassPill.";
 
-    constexpr std::array<std::wstring_view, 10> kKernelObjectNames = {
-        kSharedStateName,
-        kEngineCommandEvent,
-        kEngineStatusEvent,
-        kSymbolRequestEvent,
-        kSymbolResponseEvent,
-        kHostSingletonMutex,
-        kSettingsSingletonMutex,
-        kSymbolCacheMutex,
-        kSymbolRequestMutex,
-        kEngineInstanceMutexFormat,
+    constexpr std::array<std::wstring_view, 4> kEventNames = {
+        kEngineCommandEvent, kEngineStatusEvent, kSymbolRequestEvent, kSymbolResponseEvent,
     };
+    constexpr std::array<std::wstring_view, 4> kMutexNames = {
+        kHostSingletonMutex, kSettingsSingletonMutex, kSymbolCacheMutex, kSymbolRequestMutex,
+    };
+
+    std::vector<std::wstring_view> kernelObjectNames;
+    kernelObjectNames.push_back(kSharedStateName);
+    kernelObjectNames.insert(kernelObjectNames.end(), kEventNames.begin(), kEventNames.end());
+    kernelObjectNames.insert(kernelObjectNames.end(), kMutexNames.begin(), kMutexNames.end());
+    kernelObjectNames.push_back(kEngineInstanceMutexFormat);
 
     // Windows 内核对象命名空间大小写不敏感，必须同时校验精确唯一与忽略大小写唯一
     std::set<std::wstring> normalizedNames;
-    for (const std::wstring_view name : kKernelObjectNames)
+    for (const std::wstring_view name : kernelObjectNames)
     {
         EXPECT_TRUE(StartsWith(name, kLocalPrefix));
         EXPECT_GT(name.size(), kLocalPrefix.size());
@@ -47,7 +48,7 @@ TEST(ContractIdsTest, KernelObjectNamesAreUniqueAndPrefixed)
         EXPECT_TRUE(normalizedNames.insert(lower).second);
     }
 
-    EXPECT_EQ(normalizedNames.size(), kKernelObjectNames.size());
+    EXPECT_EQ(normalizedNames.size(), kernelObjectNames.size());
 
     // 命名管道使用 \\.\pipe\ 命名空间前缀，不与内核对象名冲突
     EXPECT_TRUE(StartsWith(kSettingsPipeName, L"\\\\.\\pipe\\GlassPill."));
@@ -82,11 +83,7 @@ TEST(ContractIdsTest, ProductFileWindowAndBuildConstantsAreValid)
     EXPECT_EQ(std::wstring_view(kAppDataFolder), L"GlassPill");
 
     constexpr std::array<std::wstring_view, 5> kSubFolders = {
-        kLogsFolder,
-        kCacheFolder,
-        kSymbolsFolder,
-        kCrashFolder,
-        kDumpsFolder,
+        kLogsFolder, kCacheFolder, kSymbolsFolder, kCrashFolder, kDumpsFolder,
     };
     std::set<std::wstring> folderSet;
     for (const std::wstring_view folder : kSubFolders)
@@ -96,11 +93,7 @@ TEST(ContractIdsTest, ProductFileWindowAndBuildConstantsAreValid)
     }
 
     constexpr std::array<std::wstring_view, 5> kFileNames = {
-        kLoaderDllName,
-        kHostExeName,
-        kSettingsExeName,
-        kSymbolCacheFile,
-        kSymbolRequestFile,
+        kLoaderDllName, kHostExeName, kSettingsExeName, kSymbolCacheFile, kSymbolRequestFile,
     };
     std::set<std::wstring> fileSet;
     for (const std::wstring_view file : kFileNames)
