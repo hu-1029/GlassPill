@@ -71,8 +71,7 @@ std::optional<uintptr_t> DecodeX64Rel32Site(const base::pe::PeImage& image, uint
 
 } // namespace
 
-void* TryMatchPatternFallbacks(const base::pe::PeImage& image,
-                               std::span<const OwnedPatternFallback> fallbacks) noexcept
+void* TryMatchPatternFallbacks(const base::pe::PeImage& image, std::span<const OwnedPatternFallback> fallbacks) noexcept
 {
     if (!image.IsValid() || fallbacks.empty())
     {
@@ -109,8 +108,7 @@ void* TryMatchPatternFallbacks(const base::pe::PeImage& image,
             continue;
         }
 
-        const int64_t candidateRvaSigned =
-            static_cast<int64_t>(hitAddr - baseAddr) + static_cast<int64_t>(fb.offset);
+        const int64_t candidateRvaSigned = static_cast<int64_t>(hitAddr - baseAddr) + static_cast<int64_t>(fb.offset);
         if (candidateRvaSigned < 0 || candidateRvaSigned >= static_cast<int64_t>(sizeOfImage))
         {
             continue;

@@ -371,7 +371,7 @@ struct SymbolResolver::Impl : public std::enable_shared_from_this<SymbolResolver
         // 空需求集直接投递至引擎线程完成回调
         if (job->items.empty())
         {
-            DispatchCompletedJobs({}, {std::move(job)}, false);
+            DispatchCompletedJobs({std::move(job)}, false);
             return;
         }
 
@@ -384,7 +384,7 @@ struct SymbolResolver::Impl : public std::enable_shared_from_this<SymbolResolver
                 item.address = nullptr;
                 item.source = ResolvedSymbol::Source::NotFound;
             }
-            DispatchCompletedJobs({}, {std::move(job)}, false);
+            DispatchCompletedJobs({std::move(job)}, false);
             return;
         }
 
@@ -411,7 +411,7 @@ struct SymbolResolver::Impl : public std::enable_shared_from_this<SymbolResolver
             return;
         }
 
-        // 在引擎线程当前轮次调用时，通过同线程下一拍 Post 实现零延迟攒批合并（同一轮 StartAll 的各功能自动合并）
+        // 在引擎线程当前轮次调用时，通过同线程下一拍 Post 实现零延迟攒批合并
         if (m_engineThread.IsCurrentThread())
         {
             std::weak_ptr<Impl> weakSelf = shared_from_this();
@@ -646,15 +646,14 @@ struct SymbolResolver::Impl : public std::enable_shared_from_this<SymbolResolver
         {
             return;
         }
-        const auto exists = std::any_of(m_pendingHostRequests.begin(), m_pendingHostRequests.end(),
-                                        [&req](const base::pe::SymbolRequest& existing) {
-                                            return existing.cacheKey == req.cacheKey &&
-                                                   existing.symbolName == req.symbolName;
-                                        });
-        if (!exists)
+        for (const auto& existing : m_pendingHostRequests)
         {
-            m_pendingHostRequests.push_back(std::move(req));
+            if (existing.cacheKey == req.cacheKey && existing.symbolName == req.symbolName)
+            {
+                return;
+            }
         }
+        m_pendingHostRequests.push_back(std::move(req));
     }
 
     [[nodiscard]] bool HasPendingInputs() noexcept
@@ -676,9 +675,7 @@ struct SymbolResolver::Impl : public std::enable_shared_from_this<SymbolResolver
         return false;
     }
 
-    void DispatchCompletedJobs([[maybe_unused]] std::string_view contextTag,
-                               std::vector<std::shared_ptr<ResolveJob>> completedJobs,
-                               bool recordHostOffline) noexcept
+    void DispatchCompletedJobs(std::vector<std::shared_ptr<ResolveJob>> completedJobs, bool recordHostOffline) noexcept
     {
         if (completedJobs.empty() && !recordHostOffline)
         {
@@ -690,65 +687,65 @@ struct SymbolResolver::Impl : public std::enable_shared_from_this<SymbolResolver
         }
 
         std::weak_ptr<Impl> weakSelf = shared_from_this();
-        const HRESULT postHr = m_engineThread.Post(
-            [weakSelf, jobs = std::move(completedJobs), recordHostOffline]() noexcept {
-                const auto self = weakSelf.lock();
-                if (!self || self->IsStopping())
+        auto deliveryTask = [weakSelf, jobs = std::move(completedJobs), recordHostOffline]() noexcept {
+            const auto self = weakSelf.lock();
+            if (!self || self->IsStopping())
+            {
+                return;
+            }
+
+            if (recordHostOffline)
+            {
+                self->RecordSharedStateReasonOnEngineThread(kHostOfflineHResult, kHostOfflineErrorSource);
+            }
+
+            for (const auto& job : jobs)
+            {
+                if (!job || !job->onDone || self->IsStopping())
                 {
-                    return;
+                    continue;
                 }
 
-                if (recordHostOffline)
+                std::vector<ResolvedSymbol> results;
+                try
                 {
-                    self->RecordSharedStateReasonOnEngineThread(kHostOfflineHResult, kHostOfflineErrorSource);
+                    results.reserve(job->items.size());
+                }
+                catch (...)
+                {
+                    continue;
                 }
 
-                for (const auto& job : jobs)
+                bool allRequiredFound = true;
+                size_t resolvedCount = 0U;
+                for (const auto& item : job->items)
                 {
-                    if (!job || !job->onDone || self->IsStopping())
+                    results.push_back({item.symbol, item.address, item.source});
+                    if (item.source != ResolvedSymbol::Source::NotFound && item.address != nullptr)
                     {
-                        continue;
+                        ++resolvedCount;
                     }
-
-                    std::vector<ResolvedSymbol> results;
-                    try
+                    else if (!item.optional)
                     {
-                        results.reserve(job->items.size());
+                        allRequiredFound = false;
                     }
-                    catch (...)
-                    {
-                        continue;
-                    }
-
-                    bool allRequiredFound = true;
-                    size_t resolvedCount = 0U;
-                    for (const auto& item : job->items)
-                    {
-                        results.push_back({item.symbol, item.address, item.source});
-                        if (item.source != ResolvedSymbol::Source::NotFound && item.address != nullptr)
-                        {
-                            ++resolvedCount;
-                        }
-                        else if (!item.optional)
-                        {
-                            allRequiredFound = false;
-                        }
-                    }
-
-                    if (allRequiredFound)
-                    {
-                        GP_LOG_INFO("symbols", "resolved '{}' ok ({}/{} symbols)", job->requester, resolvedCount,
-                                    job->items.size());
-                    }
-                    else
-                    {
-                        GP_LOG_WARN("symbols", "resolved '{}' incomplete ({}/{} symbols, missing required)",
-                                    job->requester, resolvedCount, job->items.size());
-                    }
-
-                    (void)safety::GuardedCall("symbols.callback", [&]() { job->onDone(results); });
                 }
-            });
+
+                if (allRequiredFound)
+                {
+                    GP_LOG_INFO("symbols", "resolved '{}' ok ({}/{} symbols)", job->requester, resolvedCount,
+                                job->items.size());
+                }
+                else
+                {
+                    GP_LOG_WARN("symbols", "resolved '{}' incomplete ({}/{} symbols, missing required)", job->requester,
+                                resolvedCount, job->items.size());
+                }
+
+                (void)safety::GuardedCall("symbols.callback", [&]() { job->onDone(results); });
+            }
+        };
+        const HRESULT postHr = m_engineThread.Post(std::move(deliveryTask));
 
         if (FAILED(postHr))
         {
@@ -953,7 +950,7 @@ struct SymbolResolver::Impl : public std::enable_shared_from_this<SymbolResolver
             }
         }
 
-        // 2. 收集所有处于 PendingLocalCheck 的项，按唯一 moduleKey 合并执行 PE 身份计算、缓存查询与特征码兜底
+        // 2. 收集 PendingLocalCheck 项，按唯一 moduleKey 合并执行身份计算、缓存查询与特征码兜底
         std::map<std::wstring, std::vector<OwnedRequirementItem*>> itemsByModule;
         for (auto& job : m_activeJobs)
         {
@@ -1044,7 +1041,7 @@ struct SymbolResolver::Impl : public std::enable_shared_from_this<SymbolResolver
                 continue;
             }
 
-            // 先校验该模块在缓存中的所有命中地址是否均位于可执行节内；任一非法则整块模块缓存判定失效并删除
+            // 先校验该模块缓存命中地址是否均位于可执行节内；任一非法则整块模块缓存判定失效并删除
             for (const auto* item : modItems)
             {
                 const auto rvaOpt = cache.Lookup(cacheKey, item->symbol);
@@ -1084,7 +1081,7 @@ struct SymbolResolver::Impl : public std::enable_shared_from_this<SymbolResolver
                     item->source = ResolvedSymbol::Source::Pattern;
                     item->state = ItemState::Done;
 
-                    // 先使用特征码结果不阻塞功能回调，同时在宿主在线时后台发出符号请求以便下次直接命中缓存
+                    // 先使用特征码结果不阻塞回调，同时在宿主在线时后台发出请求以便下次命中缓存
                     if (!isNegativeCached && getHostPresence() != HostPresence::OfflineWithSharedState)
                     {
                         AddPendingHostRequest({modulePath, cacheKey, item->symbol});
@@ -1100,7 +1097,7 @@ struct SymbolResolver::Impl : public std::enable_shared_from_this<SymbolResolver
                     continue;
                 }
 
-                // 无特征码兜底（或特征码未唯一命中）：若宿主不在线（共享状态 hostPid 为 0）则直接 NotFound 并记录原因
+                // 无特征码兜底：若宿主不在线（共享状态 hostPid 为 0）则直接 NotFound 并记录原因
                 if (getHostPresence() == HostPresence::OfflineWithSharedState)
                 {
                     GP_LOG_WARN("symbols", "host offline (hostPid=0) and no pattern fallback for '{}'", item->symbol);
@@ -1238,8 +1235,7 @@ struct SymbolResolver::Impl : public std::enable_shared_from_this<SymbolResolver
         const HRESULT signalHr = m_requestEvent.Set();
         if (FAILED(signalHr))
         {
-            GP_LOG_ERROR("symbols", "signal symbol request event failed: hr=0x{:08X}",
-                         static_cast<uint32_t>(signalHr));
+            GP_LOG_ERROR("symbols", "set request event failed: hr=0x{:08X}", static_cast<uint32_t>(signalHr));
             FailAllWaitingHostItemsLocked(outRecordHostOffline, false);
             return;
         }
@@ -1361,7 +1357,7 @@ struct SymbolResolver::Impl : public std::enable_shared_from_this<SymbolResolver
             if (waitOutcome != HostWaitOutcome::None)
             {
                 CompleteHostBatchLocked(waitOutcome);
-                // 若上一批等待期间积压了下一批尚未发出的 WaitingHost 项，先对其尝试重查最新缓存（转回 PendingLocalCheck）
+                // 若等待期间积压了下一批 WaitingHost 项，先回退到 PendingLocalCheck 重查最新缓存
                 if (!m_hostRequestInFlight)
                 {
                     for (auto& job : m_activeJobs)
@@ -1379,7 +1375,7 @@ struct SymbolResolver::Impl : public std::enable_shared_from_this<SymbolResolver
 
             ResolvePendingModulesAndLocalChecksLocked(recordHostOffline);
 
-            // 发送宿主请求前再检查一次在磁盘缓存读取期间是否到达了并发请求，将其一并吸收进同一批次合并请求
+            // 发送宿主请求前再检查一次缓存读取期间是否到达并发请求，一并合并进同一批次
             if (HasPendingInputs())
             {
                 continue;
@@ -1391,7 +1387,7 @@ struct SymbolResolver::Impl : public std::enable_shared_from_this<SymbolResolver
             if (!finished.empty() || recordHostOffline)
             {
                 const bool shouldRecord = std::exchange(recordHostOffline, false);
-                DispatchCompletedJobs("symbols.complete", std::move(finished), shouldRecord);
+                DispatchCompletedJobs(std::move(finished), shouldRecord);
             }
 
             if (!HasPendingInputs())

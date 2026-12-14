@@ -18,19 +18,9 @@ struct LdrDllLoadedNotificationData
     ULONG sizeOfImage;
 };
 
-struct LdrDllUnloadedNotificationData
-{
-    ULONG flags;
-    const UNICODE_STRING* fullDllName;
-    const UNICODE_STRING* baseDllName;
-    PVOID dllBase;
-    ULONG sizeOfImage;
-};
-
-union LdrDllNotificationData
+struct LdrDllNotificationData
 {
     LdrDllLoadedNotificationData loaded;
-    LdrDllUnloadedNotificationData unloaded;
 };
 
 using FnLdrDllNotificationCallback = VOID(CALLBACK*)(ULONG notificationReason,

@@ -64,6 +64,7 @@ using gp::engine::symbols::SymbolResolver;
 using gp::engine::symbols::SymbolResolverOptions;
 
 using FnGetTargetAddress = const void*(WINAPI*)() noexcept;
+using SharedStateMapping = SharedSection<ipc::SharedStateV1>;
 
 struct CapturedResolvedSymbol
 {
@@ -119,7 +120,7 @@ std::wstring ComputeLoadedModuleCacheKey(HMODULE moduleHandle)
     return idRes.Value().ToCacheKey();
 }
 
-// 模拟宿主进程符号解析服务的测试线程：等待请求事件 -> 读取请求文件 -> 写入预设缓存 -> 清空请求并发响应事件。
+// 模拟宿主符号解析服务线程：等待请求事件 -> 读请求文件 -> 写入预设缓存 -> 清空请求并发响应事件。
 class FakeSymbolHost
 {
   public:
@@ -314,11 +315,10 @@ class SymbolResolverTest : public ::testing::Test
         return opts;
     }
 
-    SharedSection<ipc::SharedStateV1> CreateSharedState(uint32_t hostPid) const
+    SharedStateMapping CreateSharedState(uint32_t hostPid) const
     {
-        auto secRes = SharedSection<ipc::SharedStateV1>::CreateOrOpen(
-            PrefixedObjectName(m_objectPrefix, ids::kSharedStateName), ipc::kSharedStateMagic,
-            ipc::kSharedStateVersion);
+        const std::wstring sectionName = PrefixedObjectName(m_objectPrefix, ids::kSharedStateName);
+        auto secRes = SharedStateMapping::CreateOrOpen(sectionName, ipc::kSharedStateMagic, ipc::kSharedStateVersion);
         EXPECT_TRUE(secRes.Ok());
         auto section = std::move(secRes).Value();
         if (section.IsValid())
@@ -331,6 +331,19 @@ class SymbolResolverTest : public ::testing::Test
             seq.store(2ULL, std::memory_order_release);
         }
         return section;
+    }
+
+    static auto MakeCaptureCallback(std::promise<CallbackCapture>& promise)
+    {
+        return [&promise](std::span<const ResolvedSymbol> resolved) {
+            CallbackCapture cap;
+            cap.callbackThreadId = ::GetCurrentThreadId();
+            for (const auto& item : resolved)
+            {
+                cap.symbols.push_back({std::string(item.symbol), item.address, item.source});
+            }
+            promise.set_value(std::move(cap));
+        };
     }
 
     static FnGetTargetAddress RequireExport(HMODULE dll, const char* exportName)
@@ -378,16 +391,7 @@ TEST_F(SymbolResolverTest, CacheHitResolvesOnEngineThreadWithCacheSource)
             SymbolRequirement{moduleName, symbolName, false, {}, false},
         };
 
-        resolver.ResolveAsync("test.cache_hit", reqs,
-                              [&donePromise](std::span<const ResolvedSymbol> resolved) {
-                                  CallbackCapture cap;
-                                  cap.callbackThreadId = ::GetCurrentThreadId();
-                                  for (const auto& item : resolved)
-                                  {
-                                      cap.symbols.push_back({std::string(item.symbol), item.address, item.source});
-                                  }
-                                  donePromise.set_value(std::move(cap));
-                              });
+        resolver.ResolveAsync("test.cache_hit", reqs, MakeCaptureCallback(donePromise));
     }
 
     ASSERT_EQ(doneFuture.wait_for(std::chrono::seconds(5)), std::future_status::ready);
@@ -412,21 +416,20 @@ TEST_F(SymbolResolverTest, CacheMissResolvedByFakeHostReturnsHostResolvedThenCac
 
     auto sharedState = CreateSharedState(::GetCurrentProcessId());
 
-    FakeSymbolHost fakeHost(
-        m_tempDir, m_objectPrefix,
-        [&](const pe::SymbolRequest& req) -> std::optional<uint32_t> {
-            EXPECT_EQ(req.cacheKey, expectedCacheKey);
-            EXPECT_FALSE(req.modulePath.empty());
-            if (req.symbolName == "InternalSampleCompute")
-            {
-                return funcRva;
-            }
-            if (req.symbolName == "?DecoratedTarget@@YAHH@Z")
-            {
-                return patternRva;
-            }
-            return std::nullopt;
-        });
+    auto hostResolver = [&](const pe::SymbolRequest& req) -> std::optional<uint32_t> {
+        EXPECT_EQ(req.cacheKey, expectedCacheKey);
+        EXPECT_FALSE(req.modulePath.empty());
+        if (req.symbolName == "InternalSampleCompute")
+        {
+            return funcRva;
+        }
+        if (req.symbolName == "?DecoratedTarget@@YAHH@Z")
+        {
+            return patternRva;
+        }
+        return std::nullopt;
+    };
+    FakeSymbolHost fakeHost(m_tempDir, m_objectPrefix, std::move(hostResolver));
 
     SymbolResolver resolver(m_engineThread, MakeOptions());
 
@@ -441,16 +444,7 @@ TEST_F(SymbolResolverTest, CacheMissResolvedByFakeHostReturnsHostResolvedThenCac
             SymbolRequirement{L"gp_symbol_target.dll", "OptionalAbsentSymbol", false, {}, true},
         };
 
-        resolver.ResolveAsync("test.host_resolved", reqs,
-                              [&donePromise](std::span<const ResolvedSymbol> resolved) {
-                                  CallbackCapture cap;
-                                  cap.callbackThreadId = ::GetCurrentThreadId();
-                                  for (const auto& item : resolved)
-                                  {
-                                      cap.symbols.push_back({std::string(item.symbol), item.address, item.source});
-                                  }
-                                  donePromise.set_value(std::move(cap));
-                              });
+        resolver.ResolveAsync("test.host_resolved", reqs, MakeCaptureCallback(donePromise));
 
         ASSERT_EQ(doneFuture.wait_for(std::chrono::seconds(5)), std::future_status::ready);
         const CallbackCapture capture = doneFuture.get();
@@ -483,16 +477,7 @@ TEST_F(SymbolResolverTest, CacheMissResolvedByFakeHostReturnsHostResolvedThenCac
             SymbolRequirement{L"gp_symbol_target.dll", "InternalSampleCompute", false, {}, false},
         };
 
-        resolver.ResolveAsync("test.second_hit", reqs,
-                              [&donePromise](std::span<const ResolvedSymbol> resolved) {
-                                  CallbackCapture cap;
-                                  cap.callbackThreadId = ::GetCurrentThreadId();
-                                  for (const auto& item : resolved)
-                                  {
-                                      cap.symbols.push_back({std::string(item.symbol), item.address, item.source});
-                                  }
-                                  donePromise.set_value(std::move(cap));
-                              });
+        resolver.ResolveAsync("test.second_hit", reqs, MakeCaptureCallback(donePromise));
 
         ASSERT_EQ(doneFuture.wait_for(std::chrono::seconds(5)), std::future_status::ready);
         const CallbackCapture capture = doneFuture.get();
@@ -522,16 +507,7 @@ TEST_F(SymbolResolverTest, HostTimeoutProducesNotFound)
         SymbolRequirement{L"gp_symbol_target.dll", "UnresolvedTimeoutSymbol", false, {}, false},
     };
 
-    resolver.ResolveAsync("test.timeout", reqs,
-                          [&donePromise](std::span<const ResolvedSymbol> resolved) {
-                              CallbackCapture cap;
-                              cap.callbackThreadId = ::GetCurrentThreadId();
-                              for (const auto& item : resolved)
-                              {
-                                  cap.symbols.push_back({std::string(item.symbol), item.address, item.source});
-                              }
-                              donePromise.set_value(std::move(cap));
-                          });
+    resolver.ResolveAsync("test.timeout", reqs, MakeCaptureCallback(donePromise));
 
     ASSERT_EQ(doneFuture.wait_for(std::chrono::seconds(5)), std::future_status::ready);
     const auto elapsedMs =
@@ -562,11 +538,11 @@ TEST_F(SymbolResolverTest, PatternFallbackResolvesKnownSequenceAndStillRequestsH
 
     auto sharedState = CreateSharedState(::GetCurrentProcessId());
 
-    // 假宿主带 120ms 延迟写回缓存，验证特征码命中时先立即回调而不阻塞等待宿主，且后台仍向宿主发请求以便下次走缓存
-    FakeSymbolHost delayedHost(
-        m_tempDir, m_objectPrefix,
-        [patternTargetRva](const pe::SymbolRequest&) -> std::optional<uint32_t> { return patternTargetRva; }, true,
-        120U);
+    // 假宿主带 120ms 延迟写回缓存，验证特征码命中时立即回调且后台仍发请求以便下次命中缓存
+    auto delayedResolver = [patternTargetRva](const pe::SymbolRequest&) -> std::optional<uint32_t> {
+        return patternTargetRva;
+    };
+    FakeSymbolHost delayedHost(m_tempDir, m_objectPrefix, std::move(delayedResolver), true, 120U);
 
     SymbolResolver resolver(m_engineThread, MakeOptions());
 
@@ -591,16 +567,7 @@ TEST_F(SymbolResolverTest, PatternFallbackResolvesKnownSequenceAndStillRequestsH
         SymbolRequirement{L"gp_symbol_target.dll", "PatternBranchSymbol", false, branchFallbacks, false},
     };
 
-    resolver.ResolveAsync("test.pattern", reqs,
-                          [&donePromise](std::span<const ResolvedSymbol> resolved) {
-                              CallbackCapture cap;
-                              cap.callbackThreadId = ::GetCurrentThreadId();
-                              for (const auto& item : resolved)
-                              {
-                                  cap.symbols.push_back({std::string(item.symbol), item.address, item.source});
-                              }
-                              donePromise.set_value(std::move(cap));
-                          });
+    resolver.ResolveAsync("test.pattern", reqs, MakeCaptureCallback(donePromise));
 
     ASSERT_EQ(doneFuture.wait_for(std::chrono::seconds(5)), std::future_status::ready);
     const CallbackCapture capture = doneFuture.get();
@@ -619,16 +586,7 @@ TEST_F(SymbolResolverTest, PatternFallbackResolvesKnownSequenceAndStillRequestsH
 
     std::promise<CallbackCapture> cachedPromise;
     auto cachedFuture = cachedPromise.get_future();
-    resolver.ResolveAsync("test.pattern_cached", reqs,
-                          [&cachedPromise](std::span<const ResolvedSymbol> resolved) {
-                              CallbackCapture cap;
-                              cap.callbackThreadId = ::GetCurrentThreadId();
-                              for (const auto& item : resolved)
-                              {
-                                  cap.symbols.push_back({std::string(item.symbol), item.address, item.source});
-                              }
-                              cachedPromise.set_value(std::move(cap));
-                          });
+    resolver.ResolveAsync("test.pattern_cached", reqs, MakeCaptureCallback(cachedPromise));
 
     ASSERT_EQ(cachedFuture.wait_for(std::chrono::seconds(5)), std::future_status::ready);
     const CallbackCapture cachedCapture = cachedFuture.get();
@@ -662,7 +620,7 @@ TEST_F(SymbolResolverTest, CachedAddressOutsideExecutableSectionIsInvalidatedAnd
     ASSERT_EQ(poisonedCache.Insert(unrelatedKey, "UnrelatedSymbol", 0x1000U), S_OK);
     ASSERT_EQ(poisonedCache.Save(cacheFilePath), S_OK);
 
-    // 令宿主离线（hostPid = 0），验证脏缓存被拒绝并从磁盘删除该模块的缓存项（不被宿主重新写入掩盖）
+    // 令宿主离线（hostPid = 0），验证脏缓存被拒绝并从磁盘删除该模块的缓存项
     auto sharedState = CreateSharedState(0U);
     SymbolResolver resolver(m_engineThread, MakeOptions());
 
@@ -673,16 +631,7 @@ TEST_F(SymbolResolverTest, CachedAddressOutsideExecutableSectionIsInvalidatedAnd
         SymbolRequirement{L"gp_symbol_target.dll", "PoisonedDataSymbol", false, {}, false},
     };
 
-    resolver.ResolveAsync("test.invalid_cache", reqs,
-                          [&donePromise](std::span<const ResolvedSymbol> resolved) {
-                              CallbackCapture cap;
-                              cap.callbackThreadId = ::GetCurrentThreadId();
-                              for (const auto& item : resolved)
-                              {
-                                  cap.symbols.push_back({std::string(item.symbol), item.address, item.source});
-                              }
-                              donePromise.set_value(std::move(cap));
-                          });
+    resolver.ResolveAsync("test.invalid_cache", reqs, MakeCaptureCallback(donePromise));
 
     ASSERT_EQ(doneFuture.wait_for(std::chrono::seconds(5)), std::future_status::ready);
     const CallbackCapture capture = doneFuture.get();
@@ -708,18 +657,17 @@ TEST_F(SymbolResolverTest, DelayedDllLoadTriggersLdrNotificationAndResolvesCorre
 
     auto sharedState = CreateSharedState(::GetCurrentProcessId());
 
-    FakeSymbolHost fakeHost(
-        m_tempDir, m_objectPrefix,
-        [&delayedDllName](const pe::SymbolRequest& req) -> std::optional<uint32_t> {
-            const HMODULE loadedMod = ::GetModuleHandleW(delayedDllName.c_str());
-            EXPECT_NE(loadedMod, nullptr);
-            if (loadedMod != nullptr && req.symbolName == "DelayedSampleFunction")
-            {
-                const void* funcAddr = RequireExport(loadedMod, "GpGetRealFunctionAddress")();
-                return ComputeRva(loadedMod, funcAddr);
-            }
-            return std::nullopt;
-        });
+    auto delayedHostResolver = [&delayedDllName](const pe::SymbolRequest& req) -> std::optional<uint32_t> {
+        const HMODULE loadedMod = ::GetModuleHandleW(delayedDllName.c_str());
+        EXPECT_NE(loadedMod, nullptr);
+        if (loadedMod != nullptr && req.symbolName == "DelayedSampleFunction")
+        {
+            const void* funcAddr = RequireExport(loadedMod, "GpGetRealFunctionAddress")();
+            return ComputeRva(loadedMod, funcAddr);
+        }
+        return std::nullopt;
+    };
+    FakeSymbolHost fakeHost(m_tempDir, m_objectPrefix, std::move(delayedHostResolver));
 
     SymbolResolver resolver(m_engineThread, MakeOptions());
 
@@ -731,21 +679,12 @@ TEST_F(SymbolResolverTest, DelayedDllLoadTriggersLdrNotificationAndResolvesCorre
         SymbolRequirement{delayedDllName, "DelayedSampleFunction", false, {}, false},
     };
 
-    resolver.ResolveAsync("test.delayed_load", reqs,
-                          [&donePromise](std::span<const ResolvedSymbol> resolved) {
-                              CallbackCapture cap;
-                              cap.callbackThreadId = ::GetCurrentThreadId();
-                              for (const auto& item : resolved)
-                              {
-                                  cap.symbols.push_back({std::string(item.symbol), item.address, item.source});
-                              }
-                              donePromise.set_value(std::move(cap));
-                          });
+    resolver.ResolveAsync("test.delayed_load", reqs, MakeCaptureCallback(donePromise));
 
     // 模块尚未加载前回调不应提前完成
     EXPECT_EQ(doneFuture.wait_for(std::chrono::milliseconds(80)), std::future_status::timeout);
 
-    // 2. 动态加载目标测试 DLL，验证 LdrRegisterDllNotification 监听唤醒并完成后续解析与引擎线程回调
+    // 2. 动态加载目标测试 DLL，验证 LdrRegisterDllNotification 监听唤醒并完成后续解析
     wil::unique_hmodule loadedDll(::LoadLibraryW(delayedDllPath.c_str()));
     ASSERT_NE(loadedDll.get(), nullptr);
     const void* expectedFuncAddr = RequireExport(loadedDll.get(), "GpGetRealFunctionAddress")();
@@ -764,7 +703,7 @@ TEST_F(SymbolResolverTest, HostOfflineWithoutFallbackFailsFastAndRecordsSharedSt
     wil::unique_hmodule dll(::LoadLibraryW(m_fixtureDllPath.c_str()));
     ASSERT_NE(dll.get(), nullptr);
 
-    // 共享状态中 hostPid 为 0 表示宿主未运行；将超时设为 5000ms 以验证不会进入超时等待而是立即返回 NotFound
+    // 共享状态中 hostPid 为 0 表示宿主未运行；超时设为 5000ms 以验证不会等待超时而是立即返回 NotFound
     auto sharedState = CreateSharedState(0U);
     SymbolResolver resolver(m_engineThread, MakeOptions(5000U));
 
@@ -776,16 +715,7 @@ TEST_F(SymbolResolverTest, HostOfflineWithoutFallbackFailsFastAndRecordsSharedSt
         SymbolRequirement{L"gp_symbol_target.dll", "OfflineRequiredSymbol", false, {}, false},
     };
 
-    resolver.ResolveAsync("test.host_offline", reqs,
-                          [&donePromise](std::span<const ResolvedSymbol> resolved) {
-                              CallbackCapture cap;
-                              cap.callbackThreadId = ::GetCurrentThreadId();
-                              for (const auto& item : resolved)
-                              {
-                                  cap.symbols.push_back({std::string(item.symbol), item.address, item.source});
-                              }
-                              donePromise.set_value(std::move(cap));
-                          });
+    resolver.ResolveAsync("test.host_offline", reqs, MakeCaptureCallback(donePromise));
 
     ASSERT_EQ(doneFuture.wait_for(std::chrono::seconds(5)), std::future_status::ready);
     const auto elapsedMs =
@@ -798,7 +728,7 @@ TEST_F(SymbolResolverTest, HostOfflineWithoutFallbackFailsFastAndRecordsSharedSt
     EXPECT_EQ(capture.symbols[0].address, nullptr);
     EXPECT_EQ(capture.symbols[0].source, ResolvedSymbol::Source::NotFound);
 
-    const auto& engineSec = sharedState.Get()->engine;
+    auto& engineSec = sharedState.Get()->engine;
     const uint64_t seq = std::atomic_ref<uint64_t>(engineSec.statusSeq).load(std::memory_order_acquire);
     EXPECT_GT(seq, 0ULL);
     EXPECT_FALSE(ipc::IsSeqWriteInProgress(seq));
@@ -818,19 +748,18 @@ TEST_F(SymbolResolverTest, MultipleRequestersForSameModuleCoalesceIntoSingleHost
 
     auto sharedState = CreateSharedState(::GetCurrentProcessId());
 
-    FakeSymbolHost fakeHost(
-        m_tempDir, m_objectPrefix,
-        [funcRva, patternRva](const pe::SymbolRequest& req) -> std::optional<uint32_t> {
-            if (req.symbolName == "SharedSymAlpha")
-            {
-                return funcRva;
-            }
-            if (req.symbolName == "SharedSymBeta")
-            {
-                return patternRva;
-            }
-            return std::nullopt;
-        });
+    auto batchHostResolver = [funcRva, patternRva](const pe::SymbolRequest& req) -> std::optional<uint32_t> {
+        if (req.symbolName == "SharedSymAlpha")
+        {
+            return funcRva;
+        }
+        if (req.symbolName == "SharedSymBeta")
+        {
+            return patternRva;
+        }
+        return std::nullopt;
+    };
+    FakeSymbolHost fakeHost(m_tempDir, m_objectPrefix, std::move(batchHostResolver));
 
     SymbolResolver resolver(m_engineThread, MakeOptions());
 
@@ -840,39 +769,19 @@ TEST_F(SymbolResolverTest, MultipleRequestersForSameModuleCoalesceIntoSingleHost
     auto betaFuture = betaPromise.get_future();
 
     // 模拟多个功能在引擎线程同一启动轮次中同时请求同一模块（包含重叠符号 SharedSymAlpha）
-    ASSERT_EQ(
-        m_engineThread.Post([&]() {
-            const std::array<SymbolRequirement, 2> alphaReqs = {
-                SymbolRequirement{L"gp_symbol_target.dll", "SharedSymAlpha", false, {}, false},
-                SymbolRequirement{L"gp_symbol_target.dll", "SharedSymBeta", false, {}, false},
-            };
-            const std::array<SymbolRequirement, 1> betaReqs = {
-                SymbolRequirement{L"gp_symbol_target.dll", "SharedSymAlpha", false, {}, false},
-            };
+    auto postBatchTask = [&]() {
+        const std::array<SymbolRequirement, 2> alphaReqs = {
+            SymbolRequirement{L"gp_symbol_target.dll", "SharedSymAlpha", false, {}, false},
+            SymbolRequirement{L"gp_symbol_target.dll", "SharedSymBeta", false, {}, false},
+        };
+        const std::array<SymbolRequirement, 1> betaReqs = {
+            SymbolRequirement{L"gp_symbol_target.dll", "SharedSymAlpha", false, {}, false},
+        };
 
-            resolver.ResolveAsync("feature.alpha", alphaReqs,
-                                  [&alphaPromise](std::span<const ResolvedSymbol> resolved) {
-                                      CallbackCapture cap;
-                                      cap.callbackThreadId = ::GetCurrentThreadId();
-                                      for (const auto& item : resolved)
-                                      {
-                                          cap.symbols.push_back({std::string(item.symbol), item.address, item.source});
-                                      }
-                                      alphaPromise.set_value(std::move(cap));
-                                  });
-
-            resolver.ResolveAsync("feature.beta", betaReqs,
-                                  [&betaPromise](std::span<const ResolvedSymbol> resolved) {
-                                      CallbackCapture cap;
-                                      cap.callbackThreadId = ::GetCurrentThreadId();
-                                      for (const auto& item : resolved)
-                                      {
-                                          cap.symbols.push_back({std::string(item.symbol), item.address, item.source});
-                                      }
-                                      betaPromise.set_value(std::move(cap));
-                                  });
-        }),
-        S_OK);
+        resolver.ResolveAsync("feature.alpha", alphaReqs, MakeCaptureCallback(alphaPromise));
+        resolver.ResolveAsync("feature.beta", betaReqs, MakeCaptureCallback(betaPromise));
+    };
+    ASSERT_EQ(m_engineThread.Post(std::move(postBatchTask)), S_OK);
 
     ASSERT_EQ(alphaFuture.wait_for(std::chrono::seconds(5)), std::future_status::ready);
     ASSERT_EQ(betaFuture.wait_for(std::chrono::seconds(5)), std::future_status::ready);
