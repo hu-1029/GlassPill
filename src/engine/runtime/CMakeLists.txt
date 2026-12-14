@@ -1,6 +1,8 @@
 gp_add_library(
     NAME engine_runtime
     SOURCES
+        src/coalescer.cpp
+        src/engine_thread.cpp
         src/feature_context.cpp
         src/feature_manager.cpp
         src/service_registry.cpp
@@ -13,4 +15,6 @@ gp_add_library(
     PRIVATE_DEPS
         gp::contracts_settings
         gp::engine_safety
+        ole32
+        user32
 )
