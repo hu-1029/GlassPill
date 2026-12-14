@@ -294,12 +294,9 @@ TEST_F(FeatureManagerTest, IsolatesStartFailureCppExceptionAndAccessViolation)
     auto okLast = BindSlot(5U, "ok_last", L"OkLast");
 
     const FeatureRegistration registrations[] = {
-        {"ok_first", &CreateSlotFeature<0U>},
-        {"fail_hr", &CreateSlotFeature<1U>},
-        {"throw_cpp", &CreateSlotFeature<2U>},
-        {"throw_wil", &CreateSlotFeature<3U>},
-        {"crash_av", &CreateSlotFeature<4U>},
-        {"ok_last", &CreateSlotFeature<5U>},
+        {"ok_first", &CreateSlotFeature<0U>},  {"fail_hr", &CreateSlotFeature<1U>},
+        {"throw_cpp", &CreateSlotFeature<2U>}, {"throw_wil", &CreateSlotFeature<3U>},
+        {"crash_av", &CreateSlotFeature<4U>},  {"ok_last", &CreateSlotFeature<5U>},
     };
 
     FeatureManager manager(m_services, m_config, m_osInfo);
