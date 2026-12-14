@@ -3,3 +3,4 @@
 
 add_subdirectory(ids)
 add_subdirectory(settings)
+add_subdirectory(ipc)

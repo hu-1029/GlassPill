@@ -1,0 +1,9 @@
+# contracts/ipc 单元测试
+
+gp_add_test(
+    NAME contracts_ipc
+    SOURCES
+        ipc_test.cpp
+    DEPS
+        gp::contracts_ipc
+)
