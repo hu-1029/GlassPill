@@ -5,6 +5,8 @@ gp_add_library(
         src/engine_thread.cpp
         src/feature_context.cpp
         src/feature_manager.cpp
+        src/runtime.cpp
+        src/runtime_ipc.cpp
         src/service_registry.cpp
     PUBLIC_DEPS
         gp::base_config
@@ -13,6 +15,9 @@ gp_add_library(
         gp::base_os
         gp::contracts_ipc
     PRIVATE_DEPS
+        gp::base_ipc
+        gp::build_version
+        gp::contracts_ids
         gp::contracts_settings
         gp::engine_safety
         ole32
