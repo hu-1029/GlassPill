@@ -1,0 +1,61 @@
+#include <gp/base/core/win32.h>
+
+#include <cstdint>
+
+// 定义独立的只读可执行节（IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_EXECUTE），用于放置跨优化级别与跨架构恒定的已知特征字节序列。
+#pragma section(".gptext", read, execute)
+
+// 布局设计（共 48 字节，16 字节对齐）：
+// - [0..15]：目标入口点（唯一 16 字节特征序列，供 Resolve::None 与偏移寻址测试）；
+// - [16..27]：x64 E8 CALL rel32（rel32 = -21 = 0xFFFFFFEB，(16 + 5) - 21 == 0，指向偏移 0）+ 7 字节唯一锚点；
+// - [28..35]：ARM64 BL -28（0x97FFFFF9，28 - 28 == 0，指向偏移 0）+ 4 字节唯一锚点；
+// - [36..47]：两组故意重复的 6 字节序列（用于验证特征码命中不唯一时被安全拒绝）。
+extern "C" alignas(16) __declspec(allocate(".gptext")) const uint8_t g_gpKnownExecutableBytes[48] = {
+    // [0..15] 目标入口点
+    0xB8U, 0x47U, 0x50U, 0x53U, 0x59U, 0xC3U, 0x13U, 0x37U,
+    0x42U, 0x89U, 0xABU, 0xCDU, 0xEFU, 0x5AU, 0xA5U, 0x7EU,
+    // [16..27] x64 E8 rel32 (-21 -> offset 0) + 7 字节锚点
+    0xE8U, 0xEBU, 0xFFU, 0xFFU, 0xFFU, 0x9DU, 0xE4U, 0x6BU,
+    0x2CU, 0x81U, 0xF3U, 0x3AU,
+    // [28..35] ARM64 BL -28 (0x97FFFFF9 -> offset 0) + 4 字节锚点
+    0xF9U, 0xFFU, 0xFFU, 0x97U, 0x74U, 0xC1U, 0x38U, 0xD2U,
+    // [36..47] 重复出现的非唯一特征序列
+    0xD0U, 0x66U, 0x77U, 0x88U, 0x99U, 0xAAU,
+    0xD0U, 0x66U, 0x77U, 0x88U, 0x99U, 0xAAU,
+};
+
+namespace
+{
+
+// 位于只读数据节（.rdata，无 IMAGE_SCN_MEM_EXECUTE 属性）的常量数据块，用于验证非可执行节缓存 RVA 失效剔除。
+alignas(16) constexpr uint8_t kReadOnlyNonExecutableData[16] = {
+    0x52U, 0x44U, 0x41U, 0x54U, 0x41U, 0x00U, 0x11U, 0x22U,
+    0x33U, 0x44U, 0x55U, 0x66U, 0x77U, 0x88U, 0x99U, 0xAAU,
+};
+
+__declspec(noinline) int WINAPI InternalSampleCompute(int input) noexcept
+{
+    return (input * 3) + 17;
+}
+
+} // namespace
+
+extern "C" __declspec(dllexport) const void* WINAPI GpGetPatternTargetAddress() noexcept
+{
+    return static_cast<const void*>(g_gpKnownExecutableBytes);
+}
+
+extern "C" __declspec(dllexport) const void* WINAPI GpGetRealFunctionAddress() noexcept
+{
+    return reinterpret_cast<const void*>(&InternalSampleCompute);
+}
+
+extern "C" __declspec(dllexport) const void* WINAPI GpGetNonExecutableDataAddress() noexcept
+{
+    return static_cast<const void*>(kReadOnlyNonExecutableData);
+}
+
+extern "C" __declspec(dllexport) int WINAPI GpInvokeSampleCompute(int input) noexcept
+{
+    return InternalSampleCompute(input);
+}
