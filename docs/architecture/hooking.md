@@ -56,6 +56,8 @@ sequenceDiagram
 
 测试声明 `InternalAdd` 和 `?Compute@Calculator@test_fixture@gp@@QEBAHH@Z`。后者是测试 DLL 中非虚成员函数的 MSVC x64 修饰名。两个地址都须位于模块的可执行节，且与缓存的 RVA 对应。挂钩前先核对函数原型、调用约定和异常规范，解析出地址本身无法证明签名正确。
 
+还要确认原函数可作为 CFG 间接调用目标。拆除时原函数槽会从跳板恢复为入口，尚在运行的 detour 可能读到恢复后的指针。测试 DLL 通过函数指针调用 `InternalAdd`，让编译器保留合法的间接调用入口，同时保持函数未导出。对于只被直接调用的私有函数，不能单凭 PDB 命中就认定可安全回调，未确认前应停用对应挂钩。
+
 ```cpp
 using Add = int(int, int) noexcept;
 Add* g_original = nullptr;

@@ -19,7 +19,10 @@ class Calculator
 
 int Calculator::Compute(int value) const noexcept
 {
-    return InternalAdd(value, m_bias);
+    // 拆除期间仍在返回的回调可能通过原函数槽间接调用已恢复的入口。
+    // 让编译器将未导出的 InternalAdd 登记为合法 CFG 调用目标。
+    static auto* volatile add = &InternalAdd;
+    return add(value, m_bias);
 }
 } // namespace gp::test_fixture
 
