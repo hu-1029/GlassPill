@@ -11,7 +11,7 @@ namespace gp::engine::safety
 {
 namespace detail
 {
-using Callback = HRESULT (*)(void*);
+using Callback = void (*)(void*, HRESULT&);
 HRESULT InvokeGuarded(std::string_view tag, Callback callback, void* context) noexcept;
 } // namespace detail
 
@@ -19,18 +19,17 @@ HRESULT InvokeGuarded(std::string_view tag, Callback callback, void* context) no
 /// 仅隔离可恢复的结构化异常，不保证 SEH 异常点以下的 C++ 局部对象得到析构。
 template <class F> HRESULT GuardedCall(std::string_view tag, F&& fn) noexcept
 {
-    auto invoke = [&fn]() -> HRESULT {
+    auto invoke = [&fn]([[maybe_unused]] HRESULT& result) {
         if constexpr (std::is_void_v<std::invoke_result_t<F&&>>)
         {
             std::invoke(std::forward<F>(fn));
-            return S_OK;
         }
         else
         {
-            return std::invoke(std::forward<F>(fn));
+            result = std::invoke(std::forward<F>(fn));
         }
     };
     return detail::InvokeGuarded(
-        tag, [](void* context) -> HRESULT { return (*static_cast<decltype(invoke)*>(context))(); }, &invoke);
+        tag, [](void* context, HRESULT& result) { (*static_cast<decltype(invoke)*>(context))(result); }, &invoke);
 }
 } // namespace gp::engine::safety

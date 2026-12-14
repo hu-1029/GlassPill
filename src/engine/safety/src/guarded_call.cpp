@@ -24,7 +24,9 @@ __declspec(noinline) HRESULT InvokeObserved(Callback callback, void* context, Ex
 {
     __try
     {
-        return callback(context);
+        HRESULT result = S_OK;
+        callback(context, result);
+        return result;
     }
     __except (Observe(GetExceptionInformation(), info))
     {
