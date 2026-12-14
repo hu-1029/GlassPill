@@ -2,6 +2,7 @@
 enable_testing()
 
 find_package(GTest CONFIG REQUIRED)
+add_subdirectory(fixtures/hook_target)
 add_subdirectory(fixtures/iat_target)
 add_subdirectory(fixtures/symbol_target)
 

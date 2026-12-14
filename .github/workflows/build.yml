@@ -198,6 +198,7 @@ jobs:
 
       - name: 运行单元测试 (${{ matrix.preset }})
         if: matrix.run_tests
+        timeout-minutes: 10
         run: |
           $junitPath = Join-Path $PWD "test-results.xml"
           ctest --preset ${{ matrix.preset }} --output-junit $junitPath --no-tests=error
@@ -248,6 +249,10 @@ jobs:
           if ($testExitCode -ne 0) {
             exit $testExitCode
           }
+
+      - name: 连续重跑离线挂钩链路三次
+        if: matrix.run_tests
+        run: ctest --preset ${{ matrix.preset }} -R '^HookChain\.' --repeat until-fail:3 --timeout 45 --no-tests=error
 
       - name: 上传测试结果 (JUnit)
         if: always() && matrix.run_tests
