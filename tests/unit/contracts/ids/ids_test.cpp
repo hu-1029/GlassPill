@@ -24,10 +24,16 @@ TEST(ContractIdsTest, KernelObjectNamesAreUniqueAndPrefixed)
     constexpr std::wstring_view kLocalPrefix = L"Local\\GlassPill.";
 
     constexpr std::array<std::wstring_view, 4> kEventNames = {
-        kEngineCommandEvent, kEngineStatusEvent, kSymbolRequestEvent, kSymbolResponseEvent,
+        kEngineCommandEvent,
+        kEngineStatusEvent,
+        kSymbolRequestEvent,
+        kSymbolResponseEvent,
     };
     constexpr std::array<std::wstring_view, 4> kMutexNames = {
-        kHostSingletonMutex, kSettingsSingletonMutex, kSymbolCacheMutex, kSymbolRequestMutex,
+        kHostSingletonMutex,
+        kSettingsSingletonMutex,
+        kSymbolCacheMutex,
+        kSymbolRequestMutex,
     };
 
     std::vector<std::wstring_view> kernelObjectNames;
