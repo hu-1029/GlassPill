@@ -207,8 +207,8 @@ HRESULT PdbParser::Open(std::wstring_view pdbPath, const base::pe::ModuleIdentit
     {
         const std::lock_guard lock(GetDbghelpMutex());
         auto& session = nextImpl->undecoratedSession;
-        const HRESULT loadHr = session.EnsureLoadedLocked(nextImpl->pdbPath, nextImpl->sizeOfImage,
-                                                          kUndecoratedSymOptions);
+        const HRESULT loadHr =
+            session.EnsureLoadedLocked(nextImpl->pdbPath, nextImpl->sizeOfImage, kUndecoratedSymOptions);
         if (FAILED(loadHr))
         {
             GP_LOG_WARN("symbol_resolver", "SymLoadModuleExW failed for '{}': hr=0x{:08X}", nextImpl->pdbPath,

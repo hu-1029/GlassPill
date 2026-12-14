@@ -590,7 +590,7 @@ gp::Result<std::wstring> DownloadPdb(const base::pe::ModuleIdentity& identity, c
     constexpr DWORD kCallbackMask = WINHTTP_CALLBACK_FLAG_SENDREQUEST_COMPLETE |
                                     WINHTTP_CALLBACK_FLAG_HEADERS_AVAILABLE | WINHTTP_CALLBACK_FLAG_DATA_AVAILABLE |
                                     WINHTTP_CALLBACK_FLAG_READ_COMPLETE | WINHTTP_CALLBACK_FLAG_REQUEST_ERROR |
-                                    WINHTTP_CALLBACK_FLAG_HANDLE_CLOSING;
+                                    WINHTTP_CALLBACK_FLAG_HANDLES;
     if (::WinHttpSetStatusCallback(rawRequest, &OnWinHttpStatusCallback, kCallbackMask, 0U) ==
         WINHTTP_INVALID_STATUS_CALLBACK)
     {
@@ -640,8 +640,8 @@ gp::Result<std::wstring> DownloadPdb(const base::pe::ModuleIdentity& identity, c
         return gp::Fail(HRESULT_FROM_WIN32(ERROR_WINHTTP_INVALID_SERVER_RESPONSE));
     }
 
-    wil::unique_hfile partialFile(::CreateFileW(partialPath.c_str(), GENERIC_WRITE, 0U, nullptr, CREATE_ALWAYS,
-                                                FILE_ATTRIBUTE_NORMAL, nullptr));
+    wil::unique_hfile partialFile(
+        ::CreateFileW(partialPath.c_str(), GENERIC_WRITE, 0U, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
     if (!partialFile)
     {
         return gp::Fail(base::core::HResultFromLastError());

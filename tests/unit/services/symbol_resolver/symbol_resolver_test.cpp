@@ -598,9 +598,8 @@ TEST(PdbDownloaderHttpTest, Http404MapsToErrorFileNotFoundAndInvalidBodyIsReject
     const pe::ModuleIdentity id = MakeSampleIdentity();
 
     {
-        LoopbackHttpServer server404([](std::string_view, std::string_view) {
-            return HttpResponseSpec{404, "Not Found", {}, {}, false};
-        });
+        LoopbackHttpServer server404(
+            [](std::string_view, std::string_view) { return HttpResponseSpec{404, "Not Found", {}, {}, false}; });
 
         sr::DownloadOptions opts{};
         opts.symbolServer = server404.BaseUrl();
