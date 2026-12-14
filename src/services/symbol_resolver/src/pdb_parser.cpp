@@ -124,16 +124,32 @@ struct DecoratedEnumContext
     bool found = false;
 };
 
+std::wstring_view ExtractSymbolNameView(const SYMBOL_INFOW& symInfo) noexcept
+{
+    if (symInfo.NameLen == 0U)
+    {
+        return std::wstring_view(symInfo.Name);
+    }
+
+    // SymEnumSymbolsW 在部分 Windows 版本的 dbghelp.dll 中会将末尾 L'\0' 计入 NameLen，此处统一剥离
+    std::wstring_view view(symInfo.Name, symInfo.NameLen);
+    while (!view.empty() && view.back() == L'\0')
+    {
+        view.remove_suffix(1U);
+    }
+    return view;
+}
+
 BOOL CALLBACK EnumDecoratedSymbolsCallback(PSYMBOL_INFOW symInfo, ULONG, PVOID userContext) noexcept
 {
     auto* ctx = static_cast<DecoratedEnumContext*>(userContext);
-    if (ctx == nullptr || symInfo == nullptr || symInfo->NameLen == 0U)
+    if (ctx == nullptr || symInfo == nullptr)
     {
         return TRUE;
     }
 
-    const std::wstring_view currentName(symInfo->Name, symInfo->NameLen);
-    if (currentName == ctx->targetName)
+    const std::wstring_view currentName = ExtractSymbolNameView(*symInfo);
+    if (!currentName.empty() && currentName == ctx->targetName)
     {
         ctx->matchedAddress = symInfo->Address;
         ctx->found = true;
@@ -296,8 +312,7 @@ gp::Result<uint32_t> PdbParser::FindRva(std::string_view symbol, bool decorated)
                 return gp::Fail(HRESULT_FROM_WIN32(ERROR_NOT_FOUND));
             }
 
-            const std::wstring_view matchedName(symInfo->Name, symInfo->NameLen);
-            if (matchedName != wideSymbol)
+            if (ExtractSymbolNameView(*symInfo) != wideSymbol)
             {
                 return gp::Fail(HRESULT_FROM_WIN32(ERROR_NOT_FOUND));
             }
