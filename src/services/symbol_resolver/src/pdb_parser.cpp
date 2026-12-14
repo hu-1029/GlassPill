@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <dbghelp.h>
 #include <mutex>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -156,6 +157,51 @@ BOOL CALLBACK EnumDecoratedSymbolsCallback(PSYMBOL_INFOW symInfo, ULONG, PVOID u
         return FALSE;
     }
     return TRUE;
+}
+
+struct SymbolList
+{
+    uint32_t imageSize = 0U;
+    HRESULT error = S_OK;
+    std::set<std::pair<uint32_t, std::wstring>> names;
+};
+
+BOOL CALLBACK CollectSymbols(PSYMBOL_INFOW info, ULONG, PVOID context) noexcept
+{
+    auto& list = *static_cast<SymbolList*>(context);
+    if (!info || info->Address < kPdbFakeBaseAddress || info->Address - kPdbFakeBaseAddress >= list.imageSize)
+    {
+        return TRUE;
+    }
+    const auto name = ExtractSymbolNameView(*info);
+    if (!name.empty())
+    {
+        try
+        {
+            list.names.emplace(static_cast<uint32_t>(info->Address - kPdbFakeBaseAddress), name);
+        }
+        catch (...)
+        {
+            list.error = E_OUTOFMEMORY;
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+HRESULT CollectSessionLocked(DbghelpSession& session, const std::wstring& path, DWORD options, SymbolList& list)
+{
+    const HRESULT hr = session.EnsureLoadedLocked(path, list.imageSize, options);
+    if (FAILED(hr))
+    {
+        return hr;
+    }
+    ::SetLastError(ERROR_SUCCESS);
+    if (!::SymEnumSymbolsW(session.processHandle, kPdbFakeBaseAddress, L"*", &CollectSymbols, &list))
+    {
+        return FAILED(list.error) ? list.error : base::core::HResultFromLastError();
+    }
+    return list.error;
 }
 
 } // namespace
@@ -332,6 +378,76 @@ gp::Result<uint32_t> PdbParser::FindRva(std::string_view symbol, bool decorated)
     }
 
     return gp::Ok(static_cast<uint32_t>(rva64));
+}
+
+gp::Result<std::vector<PdbSymbol>> PdbParser::EnumerateSymbols(std::string_view filter) const noexcept
+{
+    if (!IsOpen())
+    {
+        return gp::Fail(E_HANDLE);
+    }
+    const auto keyword = base::core::Utf8ToWide(filter);
+    if ((!filter.empty() && keyword.empty()) || filter.find('\0') != std::string_view::npos)
+    {
+        return gp::Fail(E_INVALIDARG);
+    }
+
+    try
+    {
+        // 仅查公共表会漏掉文件内 static 函数，仅查完整调试信息又可能丢失修饰名。
+        SymbolList publics;
+        SymbolList globals;
+        publics.imageSize = globals.imageSize = m_impl->sizeOfImage;
+        std::vector<PdbSymbol> matches;
+        const auto append = [&](uint32_t rva, std::wstring_view raw, std::wstring_view plain) {
+            if (raw.find(keyword) != std::wstring_view::npos || plain.find(keyword) != std::wstring_view::npos)
+            {
+                matches.push_back({base::core::WideToUtf8(raw), base::core::WideToUtf8(plain), rva});
+            }
+        };
+        {
+            const std::lock_guard lock(GetDbghelpMutex());
+            HRESULT hr = CollectSessionLocked(m_impl->decoratedPublicSession, m_impl->pdbPath,
+                                              kDecoratedPublicSymOptions, publics);
+            if (FAILED(hr))
+            {
+                return gp::Fail(hr);
+            }
+            hr = CollectSessionLocked(m_impl->undecoratedSession, m_impl->pdbPath, kUndecoratedSymOptions, globals);
+            if (FAILED(hr))
+            {
+                return gp::Fail(hr);
+            }
+
+            // 回调结束后再调用 dbghelp 解名，避免重入。按地址和名称同时去重，保留同址别名。
+            std::array<wchar_t, kMaxSymbolNameChars> buffer{};
+            for (const auto& [rva, raw] : publics.names)
+            {
+                std::wstring_view plain = raw;
+                if (raw.front() == L'?' &&
+                    ::UnDecorateSymbolNameW(raw.c_str(), buffer.data(), static_cast<DWORD>(buffer.size()),
+                                            UNDNAME_NAME_ONLY) != 0U)
+                {
+                    plain = buffer.data();
+                }
+                append(rva, raw, plain);
+                globals.names.erase({rva, raw});
+                if (plain != raw)
+                {
+                    globals.names.erase({rva, std::wstring(plain)});
+                }
+            }
+        }
+        for (const auto& [rva, name] : globals.names)
+        {
+            append(rva, name, name);
+        }
+        return gp::Ok(std::move(matches));
+    }
+    catch (...)
+    {
+        return gp::Fail(E_OUTOFMEMORY);
+    }
 }
 
 } // namespace gp::services::symbol_resolver

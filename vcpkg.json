@@ -6,6 +6,7 @@
     "wil",
     "detours",
     "gtest",
+    "nlohmann-json",
     "cppwinrt"
   ]
 }

@@ -64,6 +64,26 @@ class SymbolCache
     /// 返回当前缓存中的符号总条数；永不失败。
     [[nodiscard]] size_t Size() const noexcept;
 
+    /// 按缓存键、符号名顺序只读遍历已校验的记录。回调抛异常时停止并返回 E_FAIL。
+    template <class Visitor> [[nodiscard]] HRESULT ForEachEntry(Visitor&& visit) const noexcept
+    {
+        try
+        {
+            for (const auto& [key, symbols] : m_entries)
+            {
+                for (const auto& [name, rva] : symbols)
+                {
+                    visit(std::wstring_view(key), std::string_view(name), rva);
+                }
+            }
+            return S_OK;
+        }
+        catch (...)
+        {
+            return E_FAIL;
+        }
+    }
+
     /// 判断当前缓存是否为空；永不失败。
     [[nodiscard]] bool Empty() const noexcept
     {

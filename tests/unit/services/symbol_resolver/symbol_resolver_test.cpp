@@ -16,6 +16,7 @@
 #include <gtest/gtest.h>
 #include <wil/resource.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -706,6 +707,32 @@ TEST(PdbParserTest, FindsUnexportedStaticFunctionAndDecoratedMemberFunction)
 
     parser.Close();
     EXPECT_FALSE(parser.IsOpen());
+}
+
+TEST(PdbParserTest, EnumeratesBothNameFormsAndPrivateFunctions)
+{
+    const auto fixture = LoadSymbolTargetFixture();
+    sr::PdbParser parser;
+    EXPECT_EQ(parser.EnumerateSymbols().Error(), E_HANDLE);
+    ASSERT_EQ(parser.Open(fixture.pdbPath, fixture.identity), S_OK);
+    EXPECT_EQ(parser.EnumerateSymbols(std::string_view("x\0y", 3)).Error(), E_INVALIDARG);
+    const auto member = parser.EnumerateSymbols("SampleCalculator::MultiplyAndBias");
+    ASSERT_TRUE(member.Ok()) << std::hex << member.Error();
+    EXPECT_TRUE(std::any_of(member.Value().begin(), member.Value().end(), [&](const auto& item) {
+        return item.decorated == kDecoratedMemberName && item.rva == fixture.expectedMemberRva &&
+               item.undecorated.find("SampleCalculator::MultiplyAndBias") != std::string::npos;
+    }));
+    const auto local = parser.EnumerateSymbols(kStaticFunctionName);
+    ASSERT_TRUE(local.Ok());
+    EXPECT_TRUE(std::any_of(local.Value().begin(), local.Value().end(), [&](const auto& item) {
+        return item.undecorated == kStaticFunctionName && item.rva == fixture.expectedStaticRva;
+    }));
+    const auto missing = parser.EnumerateSymbols("NonExistentInternalFunction_GP");
+    ASSERT_TRUE(missing.Ok());
+    EXPECT_TRUE(missing.Value().empty());
+    const auto exact = parser.FindRva(kDecoratedMemberName, true);
+    ASSERT_TRUE(exact.Ok());
+    EXPECT_EQ(exact.Value(), fixture.expectedMemberRva);
 }
 
 TEST(PdbParserTest, SerializesConcurrentDbghelpQueriesAcrossThreads)

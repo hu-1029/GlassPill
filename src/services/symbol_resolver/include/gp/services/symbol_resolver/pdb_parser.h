@@ -10,13 +10,23 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace gp::services::symbol_resolver
 {
 
 /// SymLoadModuleExW 加载独立本地 PDB 文件时统一使用的固定伪基址。
 inline constexpr uint64_t kPdbFakeBaseAddress = 0x10000000ULL;
+
+/// 名称均为 UTF-8。没有独立修饰名的符号在两列中保留同一名称。
+struct PdbSymbol
+{
+    std::string decorated;
+    std::string undecorated;
+    uint32_t rva = 0U;
+};
 
 /// 本地 PDB 符号 RVA 解析器（内部持有一组串行化的 dbghelp 伪进程会话，析构时自动卸载清理）。
 class PdbParser final : private base::core::NonCopyable
@@ -46,6 +56,10 @@ class PdbParser final : private base::core::NonCopyable
     /// 失败行为：未调用 Open 返回 E_HANDLE；symbol 为空返回 E_INVALIDARG；
     /// 未找到目标符号返回 HRESULT_FROM_WIN32(ERROR_NOT_FOUND)；永不抛异常。
     [[nodiscard]] gp::Result<uint32_t> FindRva(std::string_view symbol, bool decorated) const noexcept;
+
+    /// 按区分大小写的 UTF-8 子串匹配任一名称，空串枚举全部具有有效 RVA 的符号。
+    /// 未打开返回 E_HANDLE；过滤串非法返回 E_INVALIDARG；无匹配返回空向量。
+    [[nodiscard]] gp::Result<std::vector<PdbSymbol>> EnumerateSymbols(std::string_view filter = {}) const noexcept;
 
   private:
     struct Impl;

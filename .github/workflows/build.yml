@@ -192,6 +192,10 @@ jobs:
             exit 1
           }
 
+      - name: 离线验证 sym_probe 命令行
+        if: matrix.run_tests
+        run: python tests/unit/tools/sym_probe/test_cli.py "build/${{ matrix.preset }}/bin"
+
       - name: 运行单元测试 (${{ matrix.preset }})
         if: matrix.run_tests
         run: |
@@ -314,6 +318,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
           }
+
+      - name: 验证 sym_probe 读取 kernel32.dll 并解析 CreateFileW
+        run: |
+          $probe = "build/x64-release/bin/sym_probe.exe"
+          $dll = "C:\Windows\System32\kernel32.dll"
+          $info = & $probe info $dll --json | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or !$info.cacheKey -or !$info.url -or $info.pdbName -ne "kernel32.pdb") {
+            throw "sym_probe info failed"
+          }
+          $result = & $probe resolve $dll CreateFileW --json | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $result.symbol -ne "CreateFileW" -or
+              $result.rva -le 0 -or $result.rva -ge $info.sizeOfImage) {
+            throw "sym_probe resolve failed"
+          }
+          Write-Output "$($info.cacheKey) $($info.url)"
+          Write-Output ("CreateFileW RVA = 0x{0:X8}" -f $result.rva)
 
       - name: 上传集成测试结果 (JUnit)
         if: always()
