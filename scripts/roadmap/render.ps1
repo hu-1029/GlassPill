@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 param(
     [switch]$Strict
 )
@@ -130,7 +130,7 @@ foreach ($file in $boardFiles) {
                     $curStep.modelReason = ''
                 }
 
-                if ($curStep.modelShort -match 'Opus') {
+                if ($curStep.modelShort -match 'Astra|GPT\s*6') {
                     $curStep.modelTier = 'opus'
                 } elseif ($curStep.modelShort -match 'Carbon') {
                     $curStep.modelTier = 'carbon'
