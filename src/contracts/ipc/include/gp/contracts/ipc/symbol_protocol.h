@@ -5,7 +5,8 @@
 // ===========================================================================
 // 符号请求与响应交互时序
 // ===========================================================================
-// 共享文件位置（均位于 %LOCALAPPDATA%\GlassPill\symbols\ 目录下，见 contracts/ids）：
+// 共享文件均位于 %LOCALAPPDATA%\GlassPill\cache\（对应 contracts::ids::kCacheFolder）。
+// symbols 目录专用于宿主存放下载的原始 PDB 文件。
 // - 偏移缓存文件：contracts::ids::kSymbolCacheFile（symbols-v1.cache），由 kSymbolCacheMutex 保护；
 // - 请求队列文件：contracts::ids::kSymbolRequestFile（symbol-requests-v1.txt），由 kSymbolRequestMutex 保护。
 //

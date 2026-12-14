@@ -56,6 +56,7 @@ enum class FeatureStatus : uint32_t
     Running = 3U,
     Faulted = 4U,
     Conflicted = 5U,
+    Degraded = 6U,
 };
 
 /// 宿主下发给引擎的控制命令（底层数值冻结，禁止在中间插入或重排）。

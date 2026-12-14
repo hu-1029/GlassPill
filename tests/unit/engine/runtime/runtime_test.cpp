@@ -38,6 +38,7 @@ constexpr config::Setting<uint32_t> kFailures{L"Runtime", L"ConsecutiveFailures"
 
 struct Probe
 {
+    std::atomic<bool> degraded{false};
     std::atomic<int> starts{0};
     std::atomic<int> stops{0};
     std::atomic<int> reloads{0};
@@ -72,9 +73,14 @@ class MockFeature final : public IFeature
 
     HRESULT Start(FeatureContext& context) override
     {
+        m_context = &context;
         m_probe = &context.Services().Require<Probe>();
         EXPECT_EQ(m_probe->threadId.load(), ::GetCurrentThreadId());
         ++m_probe->starts;
+        if (m_probe->degraded.load())
+        {
+            context.ReportStatus(FeatureStatus::Degraded, E_NOINTERFACE);
+        }
         return S_OK;
     }
 
@@ -92,10 +98,19 @@ class MockFeature final : public IFeature
     {
         EXPECT_EQ(m_probe->threadId.load(), ::GetCurrentThreadId());
         ++m_probe->reloads;
+        if (m_probe->degraded.load())
+        {
+            m_context->ReportStatus(FeatureStatus::Degraded, E_NOINTERFACE);
+        }
+        else
+        {
+            m_context->ReportStatus(FeatureStatus::Running);
+        }
     }
 
   private:
     Probe* m_probe = nullptr;
+    FeatureContext* m_context = nullptr;
 };
 
 std::unique_ptr<IFeature> MakeMock()
@@ -246,6 +261,14 @@ class RuntimeTest : public testing::Test
         return m_command.Set() == S_OK && WaitFor([&] { return m_state.commandAckSeq == next; });
     }
 
+    void ExpectInstanceReleased() const
+    {
+        const auto name = Name(std::format(ids::kEngineInstanceMutexFormat, ::GetCurrentProcessId()));
+        auto mutex = gp::base::ipc::NamedMutex::Create(name);
+        ASSERT_TRUE(mutex.Ok());
+        EXPECT_FALSE(mutex.Value().AlreadyExisted());
+    }
+
     Runtime& m_runtime = Runtime::Instance();
     RuntimeOptions m_options;
     std::array<FeatureRegistration, 1> m_features{{{"mock", MakeMock}}};
@@ -393,6 +416,63 @@ TEST_F(RuntimeTest, ReportsFaultedFeatureAndRetainsHealthyFeature)
     EXPECT_EQ(E_POINTER, m_state.features[1].lastError);
 }
 
+TEST_F(RuntimeTest, DegradedStartReceivesUpdatesAndCanRecoverOrBeDisabled)
+{
+    m_probe->degraded = true;
+    ASSERT_TRUE(Start(EngineStatus::Degraded));
+    EXPECT_EQ(EngineStatus::Degraded, m_runtime.Status());
+    EXPECT_EQ(FeatureStatus::Degraded, m_state.features[0].status);
+    EXPECT_EQ(E_NOINTERFACE, m_state.features[0].lastError);
+    m_probe->degraded = false;
+    ASSERT_TRUE(Send(ipc::HostCommand::ReloadSettings));
+    EXPECT_EQ(EngineStatus::Running, m_state.status);
+    EXPECT_EQ(FeatureStatus::Running, m_state.features[0].status);
+    EXPECT_EQ(S_OK, m_state.features[0].lastError);
+    m_probe->degraded = true;
+    ASSERT_TRUE(Send(ipc::HostCommand::ReloadSettings));
+    EXPECT_EQ(EngineStatus::Degraded, m_state.status);
+    EXPECT_EQ(FeatureStatus::Degraded, m_state.features[0].status);
+    EXPECT_EQ(2, m_probe->reloads.load());
+    EXPECT_EQ(1, m_probe->starts.load());
+    ASSERT_EQ(S_OK, m_config.Set(kEnabled, false));
+    ASSERT_TRUE(WaitFor([&] { return m_state.features[0].status == FeatureStatus::Disabled; }));
+    EXPECT_EQ(EngineStatus::Running, m_state.status);
+    EXPECT_EQ(1, m_probe->stops.load());
+}
+
+TEST_F(RuntimeTest, DegradedUnloadReleasesInstanceBeforeRestart)
+{
+    m_probe->degraded = true;
+    for (int cycle = 1; cycle <= 3; ++cycle)
+    {
+        ASSERT_TRUE(Start(EngineStatus::Degraded));
+        ASSERT_TRUE(Send(ipc::HostCommand::UnloadEngine));
+        EXPECT_EQ(FeatureStatus::Disabled, m_state.features[0].status);
+        EXPECT_EQ(EngineStatus::NotLoaded, m_state.status);
+        m_runtime.Shutdown(ShutdownReason::Normal);
+        EXPECT_EQ(cycle, m_probe->stops.load());
+        ExpectInstanceReleased();
+    }
+}
+
+TEST_F(RuntimeTest, UnexpectedMessageLoopExitDrainsCallbacksAndAllowsRestart)
+{
+    ASSERT_TRUE(Start());
+    // 绕过正常 Shutdown，让消息循环先退出。仍须在原 STA 上逆序撤销活跃功能和服务。
+    ASSERT_TRUE(::PostThreadMessageW(m_probe->threadId.load(), WM_QUIT, 0, 0));
+    ASSERT_TRUE(WaitFor([&] { return m_state.status == EngineStatus::NotLoaded; }));
+    m_runtime.Shutdown(ShutdownReason::Normal);
+    ExpectInstanceReleased();
+    EXPECT_EQ((std::vector<int>{0, 2, 1}), m_probe->shutdownOrder);
+    EXPECT_EQ(1U, m_config.Get(kFailures));
+    ASSERT_TRUE(Start());
+    ASSERT_TRUE(Send(ipc::HostCommand::ReloadSettings));
+    EXPECT_EQ(1, m_probe->reloads.load());
+    m_runtime.Shutdown(ShutdownReason::Normal);
+    ExpectInstanceReleased();
+    EXPECT_EQ(0U, m_config.Get(kFailures));
+}
+
 TEST_F(RuntimeTest, FailedRegistrationRollsBackAndRetainsCrashCount)
 {
     m_options.registerServices = [probe = m_probe](ServiceRegistry& services, EngineThread&) {
@@ -403,6 +483,7 @@ TEST_F(RuntimeTest, FailedRegistrationRollsBackAndRetainsCrashCount)
     ASSERT_TRUE(Start(EngineStatus::Faulted));
     EXPECT_EQ(E_UNEXPECTED, m_state.lastError);
     m_runtime.Shutdown(ShutdownReason::Normal);
+    ExpectInstanceReleased();
     EXPECT_EQ(1U, m_config.Get(kFailures));
     EXPECT_EQ((std::vector<int>{1}), m_probe->shutdownOrder);
 }

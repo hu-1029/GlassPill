@@ -10,6 +10,14 @@
 
 namespace gp::engine::runtime
 {
+namespace
+{
+// 降级只影响能力和健康状态，已生效的修改仍需维护互斥并在停用时撤销。
+constexpr bool IsActive(FeatureStatus status) noexcept
+{
+    return status == FeatureStatus::Running || status == FeatureStatus::Degraded;
+}
+} // namespace
 
 FeatureManager::FeatureManager(const ServiceRegistry& services, const base::config::ConfigStore& config,
                                base::os::OsInfo osInfo, StatusChangedCallback onStatusChanged)
@@ -154,7 +162,7 @@ void FeatureManager::StartAll() noexcept
 
         if (!IsBuildSupported(entry))
         {
-            if (m_snapshots[i].status == FeatureStatus::Running)
+            if (IsActive(m_snapshots[i].status))
             {
                 (void)InvokeStopGuarded(entry);
             }
@@ -172,7 +180,7 @@ void FeatureManager::StartAll() noexcept
         const HRESULT evalHr = EvaluateEnabled(entry, *m_config, globalEnabled, enabled);
         if (FAILED(evalHr))
         {
-            if (m_snapshots[i].status == FeatureStatus::Running)
+            if (IsActive(m_snapshots[i].status))
             {
                 (void)InvokeStopGuarded(entry);
             }
@@ -182,7 +190,7 @@ void FeatureManager::StartAll() noexcept
 
         if (!enabled)
         {
-            if (m_snapshots[i].status == FeatureStatus::Running)
+            if (IsActive(m_snapshots[i].status))
             {
                 const HRESULT stopHr = InvokeStopGuarded(entry);
                 if (FAILED(stopHr))
@@ -197,7 +205,7 @@ void FeatureManager::StartAll() noexcept
 
         if (HasRunningConflictBefore(i))
         {
-            if (m_snapshots[i].status == FeatureStatus::Running)
+            if (IsActive(m_snapshots[i].status))
             {
                 const HRESULT stopHr = InvokeStopGuarded(entry);
                 if (FAILED(stopHr))
@@ -211,7 +219,7 @@ void FeatureManager::StartAll() noexcept
             continue;
         }
 
-        if (m_snapshots[i].status == FeatureStatus::Running)
+        if (IsActive(m_snapshots[i].status))
         {
             continue;
         }
@@ -226,7 +234,7 @@ void FeatureManager::StopAll() noexcept
     for (size_t i = m_entries.size(); i-- > 0U;)
     {
         const FeatureStatus current = m_snapshots[i].status;
-        if (current == FeatureStatus::Running)
+        if (IsActive(current))
         {
             const HRESULT stopHr = InvokeStopGuarded(m_entries[i]);
             if (FAILED(stopHr))
@@ -320,7 +328,7 @@ void FeatureManager::ApplySettings(const base::config::ConfigStore& config) noex
             continue;
         }
 
-        if (m_snapshots[i].status == FeatureStatus::Running)
+        if (IsActive(m_snapshots[i].status))
         {
             const HRESULT stopHr = InvokeStopGuarded(m_entries[i]);
             if (evals[i].targetStatus == FeatureStatus::Faulted)
@@ -353,7 +361,7 @@ void FeatureManager::ApplySettings(const base::config::ConfigStore& config) noex
 
         if (HasRunningConflictBefore(i))
         {
-            if (m_snapshots[i].status == FeatureStatus::Running)
+            if (IsActive(m_snapshots[i].status))
             {
                 const HRESULT stopHr = InvokeStopGuarded(m_entries[i]);
                 if (FAILED(stopHr))
@@ -366,12 +374,13 @@ void FeatureManager::ApplySettings(const base::config::ConfigStore& config) noex
             continue;
         }
 
-        if (m_snapshots[i].status == FeatureStatus::Running)
+        if (IsActive(m_snapshots[i].status))
         {
             ManagedFeature& entry = m_entries[i];
             IFeature& fn = *entry.instance;
             const HRESULT changeHr = safety::GuardedCall(entry.settingsGuardTag, [&] { fn.OnSettingsChanged(config); });
-            if (FAILED(changeHr))
+            // 回调可能先主动上报 Faulted 并完成清理，随后又抛出异常。
+            if (FAILED(changeHr) && IsActive(m_snapshots[i].status))
             {
                 GP_LOG_ERROR("runtime",
                              "feature '{}' OnSettingsChanged faulted (hr=0x{:08X}), calling Stop() to isolate",
@@ -410,6 +419,13 @@ bool FeatureManager::HasFaultedFeatures() const noexcept
                        [](const FeatureSnapshot& item) { return item.status == FeatureStatus::Faulted; });
 }
 
+bool FeatureManager::HasDegradedOrFaultedFeatures() const noexcept
+{
+    return std::any_of(m_snapshots.begin(), m_snapshots.end(), [](const FeatureSnapshot& item) {
+        return item.status == FeatureStatus::Degraded || item.status == FeatureStatus::Faulted;
+    });
+}
+
 bool FeatureManager::IsBuildSupported(const ManagedFeature& entry) const noexcept
 {
     if (entry.minBuild > 0U && m_osInfo.build < entry.minBuild)
@@ -438,7 +454,7 @@ bool FeatureManager::HasRunningConflictBefore(size_t index) const noexcept
 {
     for (size_t j = 0U; j < index; ++j)
     {
-        if (m_snapshots[j].status == FeatureStatus::Running && AreConflicting(m_entries[index], m_entries[j]))
+        if (IsActive(m_snapshots[j].status) && AreConflicting(m_entries[index], m_entries[j]))
         {
             return true;
         }
@@ -450,7 +466,7 @@ void FeatureManager::PreemptLowerPriorityConflicts(size_t index) noexcept
 {
     for (size_t k = m_entries.size(); k-- > index + 1U;)
     {
-        if (m_snapshots[k].status == FeatureStatus::Running && AreConflicting(m_entries[index], m_entries[k]))
+        if (IsActive(m_snapshots[k].status) && AreConflicting(m_entries[index], m_entries[k]))
         {
             GP_LOG_INFO("runtime", "preempting lower-priority feature '{}' for higher-priority '{}'", m_entries[k].id,
                         m_entries[index].id);
@@ -541,7 +557,9 @@ HRESULT FeatureManager::InvokeStopGuarded(ManagedFeature& entry) noexcept
         return S_OK;
     }
 
+    entry.inStop = true;
     const HRESULT stopHr = safety::GuardedCall(entry.stopGuardTag, [&] { entry.instance->Stop(); });
+    entry.inStop = false;
     if (FAILED(stopHr))
     {
         GP_LOG_ERROR("runtime", "feature '{}' Stop() faulted (hr=0x{:08X})", entry.id, static_cast<uint32_t>(stopHr));
@@ -570,6 +588,11 @@ void FeatureManager::OnFeatureReportedStatus(size_t index, FeatureStatus status,
     }
 
     ManagedFeature& entry = m_entries[index];
+    // Stop 本身也可能上报故障，避免递归清理或覆盖触发隔离的原始错误。
+    if (entry.inStop)
+    {
+        return;
+    }
     if (entry.inStart)
     {
         entry.reportedDuringStart = true;
@@ -578,12 +601,17 @@ void FeatureManager::OnFeatureReportedStatus(size_t index, FeatureStatus status,
         return;
     }
 
-    if (m_snapshots[index].status != FeatureStatus::Running)
+    if (!IsActive(m_snapshots[index].status))
     {
         GP_LOG_WARN("runtime", "ignored status report from inactive feature '{}'", entry.id);
         return;
     }
 
+    if (status == FeatureStatus::Faulted)
+    {
+        (void)InvokeStopGuarded(entry);
+        hr = FAILED(hr) ? hr : E_FAIL;
+    }
     UpdateSnapshot(index, status, hr);
 }
 

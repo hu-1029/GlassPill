@@ -71,6 +71,7 @@ struct EngineThread::State
     wil::unique_handle thread;
     wil::unique_handle ready{::CreateEventW(nullptr, TRUE, FALSE, nullptr)};
     HRESULT startup = E_PENDING;
+    Task onPumpExit;
 
     std::mutex mutex;
     HWND window = nullptr;
@@ -247,6 +248,11 @@ struct EngineThread::State
         }
         ::SetEvent(ready.get());
         Pump();
+        if (onPumpExit)
+        {
+            (void)safety::GuardedCall("runtime.pump.exit", onPumpExit);
+            onPumpExit = nullptr;
+        }
 
         std::unique_ptr<Queue> abandoned;
         std::unique_ptr<Timers> pending;
@@ -285,6 +291,11 @@ std::shared_ptr<EngineThread::State> EngineThread::Current() const noexcept
 }
 
 HRESULT EngineThread::Start() noexcept
+{
+    return StartWithExitHandler({});
+}
+
+HRESULT EngineThread::StartWithExitHandler(Task handler) noexcept
 try
 {
     const std::lock_guard lock(m_mutex);
@@ -294,6 +305,7 @@ try
         return m_state->stopping ? kStopped : S_FALSE;
     }
     auto state = std::make_shared<State>();
+    state->onPumpExit = std::move(handler);
     if (!state->ready)
     {
         return base::core::HResultFromLastError();

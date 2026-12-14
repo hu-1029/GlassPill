@@ -41,6 +41,9 @@ class EngineThread final : private base::core::NonMovable
     HRESULT Stop(DWORD timeoutMs) noexcept;
 
   private:
+    friend class Runtime;
+    // 让运行时在消息循环意外结束时仍能在原 STA 上撤销订阅和服务。
+    HRESULT StartWithExitHandler(Task handler) noexcept;
     struct State;
     [[nodiscard]] std::shared_ptr<State> Current() const noexcept;
 

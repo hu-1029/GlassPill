@@ -69,6 +69,8 @@ struct MockFeatureSpec
     StartMode startMode = StartMode::ReturnHr;
     HRESULT startHr = S_OK;
     bool throwOnSettingsChanged = false;
+    bool reportFaultOnSettingsChanged = false;
+    bool reportFaultOnStop = false;
     std::function<void(FeatureContext&)> onStart;
 
     uint32_t startCount = 0U;
@@ -152,6 +154,10 @@ class MockFeature final : public IFeature
     void Stop() noexcept override
     {
         ++m_spec->stopCount;
+        if (m_spec->reportFaultOnStop && m_spec->stopCount == 1U)
+        {
+            m_spec->lastContext->ReportStatus(FeatureStatus::Faulted, E_FAIL);
+        }
         if (m_spec->events != nullptr)
         {
             m_spec->events->push_back("stop:" + m_spec->id);
@@ -164,6 +170,10 @@ class MockFeature final : public IFeature
         if (m_spec->events != nullptr)
         {
             m_spec->events->push_back("settings:" + m_spec->id);
+        }
+        if (m_spec->reportFaultOnSettingsChanged)
+        {
+            m_spec->lastContext->ReportStatus(FeatureStatus::Faulted, E_ACCESSDENIED);
         }
         if (m_spec->throwOnSettingsChanged)
         {
@@ -536,6 +546,89 @@ TEST_F(FeatureManagerTest, ProvidesFeatureContextAndNotifiesStatusChanges)
     EXPECT_EQ(FeatureStatus::Running, observedHistory[2].status);
     EXPECT_EQ(S_FALSE, observedHistory[2].lastError);
     EXPECT_EQ(S_FALSE, manager.FindSnapshot("start_menu")->lastError);
+}
+
+TEST_F(FeatureManagerTest, DegradedStartRemainsActiveUntilDisabledOrStopped)
+{
+    auto spec = BindSlot(0U, "partial", L"Partial");
+    spec->onStart = [](FeatureContext& ctx) { ctx.ReportStatus(FeatureStatus::Degraded, E_NOINTERFACE); };
+    const FeatureRegistration registrations[] = {{"partial", &CreateSlotFeature<0U>}};
+    FeatureManager manager(m_services, m_config, m_osInfo);
+    manager.Register(registrations);
+    manager.StartAll();
+    EXPECT_TRUE(manager.HasDegradedOrFaultedFeatures());
+    EXPECT_FALSE(manager.HasFaultedFeatures());
+    manager.StartAll();
+    manager.ApplySettings(m_config);
+    EXPECT_EQ(1U, spec->startCount);
+    EXPECT_EQ(1U, spec->settingsChangedCount);
+    EXPECT_EQ(FeatureStatus::Degraded, manager.FindSnapshot("partial")->status);
+    EXPECT_EQ(E_NOINTERFACE, manager.FindSnapshot("partial")->lastError);
+
+    ASSERT_EQ(S_OK, m_config.Set(spec->EnabledSetting(), false));
+    manager.ApplySettings(m_config);
+    EXPECT_EQ(1U, spec->stopCount);
+    EXPECT_EQ(FeatureStatus::Disabled, manager.FindSnapshot("partial")->status);
+    EXPECT_FALSE(manager.HasDegradedOrFaultedFeatures());
+
+    ASSERT_EQ(S_OK, m_config.Set(spec->EnabledSetting(), true));
+    manager.StartAll();
+    manager.StopAll();
+    manager.StopAll();
+    EXPECT_EQ(2U, spec->stopCount);
+    EXPECT_EQ(FeatureStatus::Disabled, manager.FindSnapshot("partial")->status);
+}
+
+TEST_F(FeatureManagerTest, DegradedFeaturesRetainConflictPriorityAndCanBePreempted)
+{
+    auto first = BindSlot(0U, "first", L"First", false);
+    auto second = BindSlot(1U, "second", L"Second");
+    first->SetConflicts({"second"});
+    first->onStart = [](FeatureContext& ctx) { ctx.ReportStatus(FeatureStatus::Degraded); };
+    const FeatureRegistration registrations[] = {{"first", &CreateSlotFeature<0U>}, {"second", &CreateSlotFeature<1U>}};
+    FeatureManager manager(m_services, m_config, m_osInfo);
+    manager.Register(registrations);
+    manager.StartAll();
+    ASSERT_NE(nullptr, second->lastContext);
+    second->lastContext->ReportStatus(FeatureStatus::Degraded);
+    m_events.clear();
+    ASSERT_EQ(S_OK, m_config.Set(first->EnabledSetting(), true));
+    manager.ApplySettings(m_config);
+    EXPECT_EQ((std::vector<std::string>{"stop:second", "start:first"}), m_events);
+    EXPECT_EQ(FeatureStatus::Conflicted, manager.FindSnapshot("second")->status);
+    manager.StartAll();
+    EXPECT_EQ(1U, first->startCount);
+    EXPECT_EQ(1U, second->startCount);
+
+    ASSERT_EQ(S_OK, m_config.Set(first->EnabledSetting(), false));
+    manager.StartAll();
+    EXPECT_EQ(1U, first->stopCount);
+    EXPECT_EQ(2U, second->startCount);
+}
+
+TEST_F(FeatureManagerTest, ActiveFaultReportStopsExactlyOnceEvenWhenCleanupReportsAnotherFault)
+{
+    auto spec = BindSlot(0U, "partial", L"Partial");
+    spec->reportFaultOnSettingsChanged = true;
+    spec->throwOnSettingsChanged = true;
+    spec->reportFaultOnStop = true;
+    const FeatureRegistration registrations[] = {{"partial", &CreateSlotFeature<0U>}};
+    FeatureManager manager(m_services, m_config, m_osInfo);
+    manager.Register(registrations);
+    manager.StartAll();
+    ASSERT_NE(nullptr, spec->lastContext);
+    spec->lastContext->ReportStatus(FeatureStatus::Degraded, S_FALSE);
+    EXPECT_TRUE(manager.HasDegradedOrFaultedFeatures());
+    spec->lastContext->ReportStatus(FeatureStatus::Running);
+    EXPECT_FALSE(manager.HasDegradedOrFaultedFeatures());
+    spec->lastContext->ReportStatus(FeatureStatus::Degraded);
+    manager.ApplySettings(m_config);
+    EXPECT_TRUE(manager.HasFaultedFeatures());
+    EXPECT_EQ(E_ACCESSDENIED, manager.FindSnapshot("partial")->lastError);
+    spec->lastContext->ReportStatus(FeatureStatus::Running);
+    manager.StopAll();
+    EXPECT_EQ(FeatureStatus::Faulted, manager.FindSnapshot("partial")->status);
+    EXPECT_EQ(1U, spec->stopCount);
 }
 
 TEST_F(FeatureManagerTest, IsolatesExceptionThrownDuringOnSettingsChanged)

@@ -59,6 +59,7 @@ static_assert(static_cast<uint32_t>(FeatureStatus::Starting) == 2U);
 static_assert(static_cast<uint32_t>(FeatureStatus::Running) == 3U);
 static_assert(static_cast<uint32_t>(FeatureStatus::Faulted) == 4U);
 static_assert(static_cast<uint32_t>(FeatureStatus::Conflicted) == 5U);
+static_assert(static_cast<uint32_t>(FeatureStatus::Degraded) == 6U);
 
 static_assert(static_cast<uint32_t>(HostCommand::None) == 0U);
 static_assert(static_cast<uint32_t>(HostCommand::ReloadSettings) == 1U);

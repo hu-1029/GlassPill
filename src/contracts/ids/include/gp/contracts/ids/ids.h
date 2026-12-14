@@ -44,10 +44,12 @@ inline constexpr wchar_t kHostExeName[] = L"GlassPill.exe";
 /// 设置中心可执行文件名。
 inline constexpr wchar_t kSettingsExeName[] = L"GlassPillSettings.exe";
 
-/// 本地符号偏移缓存文件名（位于 symbols 目录下）。
+/// 本地符号偏移缓存文件名，位于 cache 目录下（即 %LOCALAPPDATA%\GlassPill\cache\）。
+/// symbols 目录专用于宿主存放下载的原始 PDB 文件。
 inline constexpr wchar_t kSymbolCacheFile[] = L"symbols-v1.cache";
 
-/// 引擎发往宿主的符号请求队列文件名（位于 symbols 目录下）。
+/// 引擎发往宿主的符号请求队列文件名，位于 cache 目录下（即 %LOCALAPPDATA%\GlassPill\cache\）。
+/// symbols 目录专用于宿主存放下载的原始 PDB 文件。
 inline constexpr wchar_t kSymbolRequestFile[] = L"symbol-requests-v1.txt";
 
 // ---------------------------------------------------------------------------

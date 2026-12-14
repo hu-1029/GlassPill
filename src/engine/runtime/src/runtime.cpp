@@ -52,8 +52,12 @@ struct Runtime::Session
     {
         if (exitWait)
         {
+            ::SetThreadpoolWait(exitWait, nullptr, nullptr);
+            ::WaitForThreadpoolWaitCallbacks(exitWait, TRUE);
             ::CloseThreadpoolWait(exitWait);
         }
+        // 启动中断可能取消尚未运行的 OnExit，排空回调后才能兜底释放互斥体。
+        ipc.ReleaseInstance();
     }
 
     std::vector<std::string> ids;
@@ -94,6 +98,7 @@ struct Runtime::Session
     // 从宿主命令发起关闭时，STA 不能等待自己。线程句柄有信号后再关闭日志并释放单实例。
     static void CALLBACK OnExit(PTP_CALLBACK_INSTANCE instance, void* context, PTP_WAIT, TP_WAIT_RESULT) noexcept
     {
+        // 仅借用上下文，不能在等待回调中释放 Session 的最后一个引用并等待自身。
         auto& self = *static_cast<Session*>(context);
         base::log::ShutdownLogging();
         self.ipc.ReleaseInstance();
@@ -113,7 +118,12 @@ struct Runtime::Session
             return base::core::HResultFromLastError();
         }
         exitWait = ::CreateThreadpoolWait(OnExit, this, nullptr);
-        return exitWait ? S_OK : base::core::HResultFromLastError();
+        if (!exitWait)
+        {
+            return base::core::HResultFromLastError();
+        }
+        ::SetThreadpoolWait(exitWait, worker.get(), nullptr);
+        return S_OK;
     }
 
     void Publish(EngineStatus next) noexcept
@@ -136,8 +146,8 @@ struct Runtime::Session
 
     EngineStatus Health() const noexcept
     {
-        return FAILED(ipcError) || (manager && manager->HasFaultedFeatures()) ? EngineStatus::Degraded
-                                                                              : EngineStatus::Running;
+        return FAILED(ipcError) || (manager && manager->HasDegradedOrFaultedFeatures()) ? EngineStatus::Degraded
+                                                                                        : EngineStatus::Running;
     }
 
     void OnFeatures(std::span<const FeatureSnapshot> features) noexcept
@@ -409,7 +419,6 @@ struct Runtime::Session
         {
             safety::UninstallExceptionRecorder();
         }
-        ::SetThreadpoolWait(exitWait, worker.get(), nullptr);
         (void)thread.Stop(0);
     }
 };
@@ -439,7 +448,13 @@ try
     {
         return base::core::HResultFromLastError();
     }
-    RETURN_IF_FAILED(session->thread.Start());
+    RETURN_IF_FAILED(session->thread.StartWithExitHandler([weak = std::weak_ptr<Session>(session)] {
+        // WM_QUIT 或 GetMessage 失败会跳过队列里的关闭请求。此时窗口和 COM 仍然可用。
+        if (auto active = weak.lock(); active && active->admission == S_OK && !active->finishing)
+        {
+            active->Finish(ShutdownReason::Abnormal);
+        }
+    }));
     // 只等待互斥体判定。磁盘、注册表和所有外部回调都在返回后异步处理。
     RETURN_IF_FAILED(session->thread.InvokeSync(
         [session] { session->admission = safety::GuardedCall("runtime.admit", [&] { return session->Admit(); }); },

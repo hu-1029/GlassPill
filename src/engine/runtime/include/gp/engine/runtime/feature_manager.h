@@ -47,7 +47,7 @@ class FeatureManager final : private base::core::NonMovable
     FeatureManager(const ServiceRegistry&, const base::config::ConfigStore&&, base::os::OsInfo,
                    StatusChangedCallback = {}) = delete;
 
-    /// 析构时若仍有处于 Running 的功能，将自动静默执行逆序 StopAll() 并按注册逆序销毁功能实例。
+    /// 析构时逆序停止活跃功能（Running 和 Degraded），再按注册逆序销毁功能实例。
     ~FeatureManager() noexcept;
 
     /// 设置或替换状态变化通知回调（供运行时连接共享状态同步器）。
@@ -59,16 +59,16 @@ class FeatureManager final : private base::core::NonMovable
     /// 按注册顺序评估并启动所有符合条件的功能：
     /// - Build 不满足 [minBuild, maxBuild] -> Unsupported；
     /// - 全局开关或功能设置未启用 -> Disabled；
-    /// - 与已处于 Running 的先注册功能互斥 -> Conflicted；
+    /// - 与已活跃的先注册功能互斥 -> Conflicted；
     /// - 每个 Start 均由 GuardedCall 包裹，失败或崩溃时调用其 Stop 清理并标记为 Faulted，不影响其余功能继续启动。
     void StartAll() noexcept;
 
-    /// 按注册逆序停止所有当前处于 Running 的功能（每个 Stop 均由 GuardedCall 包裹），并将其状态置回 Disabled。
+    /// 按注册逆序停止所有活跃功能（每个 Stop 均由 GuardedCall 包裹），并将其状态置回 Disabled。
     void StopAll() noexcept;
 
     /// 应用最新设置存储：
     /// - 比较各功能「设置是否启用」与当前状态，按需停止（逆序）或启动（正序），严格维护「冲突时先注册者优先」不变量；
-    /// - 对继续保持 Running 的功能在 GuardedCall 保护下调用 OnSettingsChanged。
+    /// - 对继续活跃的功能在 GuardedCall 保护下调用 OnSettingsChanged。
     void ApplySettings(const base::config::ConfigStore& config) noexcept;
 
     /// 获取全部已注册功能当前的状态快照副本（顺序与注册顺序一致）。
@@ -77,8 +77,11 @@ class FeatureManager final : private base::core::NonMovable
     /// 按功能 ID 查找单个功能的当前状态快照；未注册时返回 std::nullopt。
     [[nodiscard]] std::optional<FeatureSnapshot> FindSnapshot(std::string_view id) const;
 
-    /// 判断当前是否存在至少一个处于 Faulted 状态的功能（供运行时判定 Degraded 状态）；永不失败。
+    /// 只统计已隔离的故障功能。
     [[nodiscard]] bool HasFaultedFeatures() const noexcept;
+
+    /// 运行时整体健康状态同时反映降级运行和已隔离的故障。
+    [[nodiscard]] bool HasDegradedOrFaultedFeatures() const noexcept;
 
     /// 返回当前已登记的功能总数；永不失败。
     [[nodiscard]] size_t Count() const noexcept
@@ -100,6 +103,7 @@ class FeatureManager final : private base::core::NonMovable
         std::unique_ptr<FeatureContext> context;
         std::unique_ptr<IFeature> instance;
         bool inStart = false;
+        bool inStop = false;
         bool reportedDuringStart = false;
         FeatureStatus reportedStatus = FeatureStatus::Running;
         HRESULT reportedHr = S_OK;
