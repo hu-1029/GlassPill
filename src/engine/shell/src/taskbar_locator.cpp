@@ -219,9 +219,4 @@ HWND FindXamlHostChild(HWND taskbar) noexcept
     return ctx.bestHwnd;
 }
 
-[[nodiscard]] bool TaskbarPrimaryFirst(const TaskbarWindow& lhs, const TaskbarWindow& rhs) noexcept
-{
-    return lhs.primary && !rhs.primary;
-}
-
 } // namespace gp::engine::shell

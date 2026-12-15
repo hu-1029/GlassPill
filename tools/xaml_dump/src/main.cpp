@@ -12,6 +12,7 @@
 
 #include <wil/resource.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <exception>
 #include <format>
@@ -26,11 +27,32 @@ namespace ipc = gp::base::ipc;
 namespace os = gp::base::os;
 namespace xd = gp::tools::xaml_dump;
 
+// 管道和文件直接写 UTF-8，控制台走宽字符接口，避免更改调用者的代码页。
 void WriteStream(FILE* stream, std::string_view text)
 {
-    if (!text.empty())
+    if (text.empty())
     {
-        std::fwrite(text.data(), 1, text.size(), stream);
+        return;
+    }
+    const HANDLE handle = ::GetStdHandle(stream == stdout ? STD_OUTPUT_HANDLE : STD_ERROR_HANDLE);
+    DWORD mode = 0;
+    if (handle == nullptr || handle == INVALID_HANDLE_VALUE || !::GetConsoleMode(handle, &mode))
+    {
+        (void)std::fwrite(text.data(), 1, text.size(), stream);
+        (void)std::fflush(stream);
+        return;
+    }
+    const std::wstring wide = core::Utf8ToWide(text);
+    size_t offset = 0;
+    while (offset < wide.size())
+    {
+        const auto chunk = static_cast<DWORD>(std::min<size_t>(16384U, wide.size() - offset));
+        DWORD written = 0;
+        if (!::WriteConsoleW(handle, wide.data() + offset, chunk, &written, nullptr) || written == 0U)
+        {
+            break;
+        }
+        offset += written;
     }
 }
 
@@ -293,7 +315,6 @@ int RunDump(const xd::CliOptions& options)
 
 int wmain(int argc, wchar_t** argv)
 {
-    ::SetConsoleOutputCP(CP_UTF8);
     try
     {
         const xd::CliParseResult parsed = xd::ParseCliOptions(argc, argv);
