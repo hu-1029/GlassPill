@@ -66,6 +66,7 @@ HRESULT RemoveGroup(std::list<Group>::iterator it, std::unique_lock<std::mutex>&
         group.owner = nullptr;
         return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
     }
+    detail::RestoreOriginalSlots(group);
     detail::ReleaseTrampolines(group);
     GP_LOG_INFO("hook", "uninstall group '{}' ok", group.name);
     g_groups.erase(it);
@@ -111,9 +112,15 @@ try
         return HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS);
     }
 
-    // 超时后即使最终排空也不再回收旧跳板，只移除防重记录，允许以后重新安装。
-    g_groups.remove_if(
-        [](const Group& item) { return !item.owner && item.detached && CallGuard::ActiveCount(item.name) == 0; });
+    // 超时后即使最终排空也不再回收旧跳板，仅恢复原函数槽并移除防重记录，允许以后重新安装。
+    g_groups.remove_if([](const Group& item) {
+        if (!item.owner && item.detached && CallGuard::ActiveCount(item.name) == 0)
+        {
+            detail::RestoreOriginalSlots(item);
+            return true;
+        }
+        return false;
+    });
 
     // 提交前完成所有登记所需的分配，成功后只移动已构造好的记录。
     std::list<Group> staged;

@@ -273,16 +273,23 @@ template <class Predicate> bool WaitUntil(Predicate ready)
     return ready();
 }
 
+std::atomic<bool> g_sawRestoredSlotDuringDrain{false};
 __declspec(noinline) int BusyHook(int value) noexcept
 {
     GP_HOOK_GUARD("busy");
-    Function* volatile original = g_add;
     ::Sleep(5);
+    // 排空等待期间读取原函数槽，仍须指向跳板而非已恢复的目标入口。
+    Function* volatile original = g_add;
+    if (original == Add || original == nullptr)
+    {
+        g_sawRestoredSlotDuringDrain.store(true, std::memory_order_relaxed);
+    }
     return original(value) + 100;
 }
 
 TEST(HookRegistryTest, DetachDrainsEightConcurrentCallbacks)
 {
+    g_sawRestoredSlotDuringDrain.store(false);
     HookRegistry registry;
     const std::array hooks{MakeHook("add", g_add, BusyHook)};
     ASSERT_EQ(registry.InstallGroup("busy", hooks), S_OK);
@@ -311,6 +318,8 @@ TEST(HookRegistryTest, DetachDrainsEightConcurrentCallbacks)
     ASSERT_TRUE(WaitUntil([] { return CallGuard::ActiveCount("busy") == 8; }));
     ASSERT_EQ(registry.UninstallGroup("busy"), S_OK);
     EXPECT_EQ(CallGuard::ActiveCount("busy"), 0U);
+    EXPECT_FALSE(g_sawRestoredSlotDuringDrain.load());
+    EXPECT_TRUE(g_add == Add);
     EXPECT_TRUE(WaitUntil([&] { return restored.load() == workers.size(); }));
     EXPECT_FALSE(invalid.load());
 }

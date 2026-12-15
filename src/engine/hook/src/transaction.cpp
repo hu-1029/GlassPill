@@ -69,7 +69,9 @@ HRESULT Stage(Entry& entry, Operation operation, std::span<const Entry> previous
             {
                 return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
             }
-            const LONG error = ::DetourDetach(entry.slot, entry.detour);
+            // 拆除时先由内部副本承接库写回的入口，保持调用方原指针槽指向跳板直至活动回调排空。
+            entry.detachTarget = entry.trampoline;
+            const LONG error = ::DetourDetach(&entry.detachTarget, entry.detour);
             return HRESULT_FROM_WIN32(error);
         }
         entry.original = *entry.slot;
@@ -205,7 +207,7 @@ HRESULT Run(Group& group, Operation operation, const std::list<Group>& installed
     {
         for (const auto& entry : entries)
         {
-            if (entry.slot == failedSlot)
+            if (entry.slot == failedSlot || &entry.detachTarget == failedSlot)
             {
                 failedHook = entry.name;
                 break;
@@ -225,15 +227,21 @@ HRESULT Run(Group& group, Operation operation, const std::list<Group>& installed
         {
             entry.trampoline = *entry.slot;
         }
-        else if (entry.original != entry.target)
-        {
-            // 库恢复的是实际入口，调用方可能保存的是跳转桩。
-            *entry.slot = entry.original;
-        }
     }
     return S_OK;
 }
 } // namespace
+
+void RestoreOriginalSlots(const Group& group) noexcept
+{
+    for (const auto& entry : group.entries)
+    {
+        if (!entry.pointerHook && entry.trampoline && IsWritableSlot(entry.slot))
+        {
+            ::InterlockedCompareExchangePointer(entry.slot, entry.original, entry.trampoline);
+        }
+    }
+}
 
 void ReleaseTrampolines(const Group& group) noexcept
 {

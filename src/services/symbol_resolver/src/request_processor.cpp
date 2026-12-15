@@ -386,6 +386,82 @@ struct RequestProcessor::Impl
         return cache.Save(paths.cacheFilePath);
     }
 
+    void FinalizeRequestQueue(const std::vector<base::pe::SymbolRequest>& batch, bool& outHasRemaining) noexcept
+    {
+        outHasRemaining = false;
+
+        base::ipc::NamedMutex requestMutex;
+        bool mutexLocked = false;
+        if (!events.requestMutexName.empty())
+        {
+            auto mutexRes = base::ipc::NamedMutex::Create(events.requestMutexName);
+            if (mutexRes.Ok())
+            {
+                requestMutex = std::move(mutexRes).Value();
+                const auto waitRes = requestMutex.Lock(kCacheLockTimeoutMs);
+                if (waitRes == base::ipc::WaitResult::Signaled || waitRes == base::ipc::WaitResult::Abandoned)
+                {
+                    mutexLocked = true;
+                }
+                else
+                {
+                    GP_LOG_WARN("symbol_resolver", "lock request mutex timed out");
+                }
+            }
+            else
+            {
+                GP_LOG_WARN("symbol_resolver", "open request mutex failed: hr=0x{:08X}",
+                            static_cast<uint32_t>(mutexRes.Error()));
+            }
+        }
+
+        const auto unlockGuard = base::core::MakeScopeExit([&]() noexcept {
+            if (mutexLocked)
+            {
+                (void)requestMutex.Unlock();
+            }
+        });
+
+        std::wstring_view innerMutex = events.requestMutexName;
+        if (mutexLocked)
+        {
+            innerMutex = {};
+        }
+
+        std::vector<base::pe::SymbolRequest> newlyArrived;
+        auto latestReqRes = base::pe::ReadRequests(paths.requestFilePath, innerMutex);
+        if (latestReqRes.Ok())
+        {
+            for (const auto& item : latestReqRes.Value())
+            {
+                if (!ContainsRequest(batch, item))
+                {
+                    try
+                    {
+                        newlyArrived.push_back(item);
+                    }
+                    catch (...)
+                    {
+                    }
+                }
+            }
+        }
+
+        const HRESULT clearHr = base::pe::ClearRequests(paths.requestFilePath, innerMutex);
+        if (FAILED(clearHr))
+        {
+            GP_LOG_WARN("symbol_resolver", "ClearRequests failed: hr=0x{:08X}", static_cast<uint32_t>(clearHr));
+        }
+
+        if (!newlyArrived.empty())
+        {
+            if (SUCCEEDED(base::pe::AppendRequests(paths.requestFilePath, newlyArrived, innerMutex)))
+            {
+                outHasRemaining = true;
+            }
+        }
+    }
+
     void ProcessPendingRequests() noexcept
     {
         const std::lock_guard workerLock(workerMutex);
@@ -521,36 +597,9 @@ struct RequestProcessor::Impl
                              static_cast<uint32_t>(saveHr));
             }
 
-            // 清空前检查处理期间是否有新追加的未处理请求；如有则在清空后回写保留并在下一轮继续处理
-            std::vector<base::pe::SymbolRequest> newlyArrived;
-            auto latestReqRes = base::pe::ReadRequests(paths.requestFilePath, events.requestMutexName);
-            if (latestReqRes.Ok())
-            {
-                for (const auto& item : latestReqRes.Value())
-                {
-                    if (!ContainsRequest(batch, item))
-                    {
-                        try
-                        {
-                            newlyArrived.push_back(item);
-                        }
-                        catch (...)
-                        {
-                        }
-                    }
-                }
-            }
-
-            const HRESULT clearHr = base::pe::ClearRequests(paths.requestFilePath, events.requestMutexName);
-            if (FAILED(clearHr))
-            {
-                GP_LOG_WARN("symbol_resolver", "ClearRequests failed: hr=0x{:08X}", static_cast<uint32_t>(clearHr));
-            }
-
-            if (!newlyArrived.empty())
-            {
-                (void)base::pe::AppendRequests(paths.requestFilePath, newlyArrived, events.requestMutexName);
-            }
+            // 在同一把跨进程请求互斥体保护下检查新追加请求、清空已处理项并回写增量
+            bool hasRemainingRequests = false;
+            FinalizeRequestQueue(batch, hasRemainingRequests);
 
             const HRESULT signalHr = responseEvent.Set();
             if (FAILED(signalHr))
@@ -559,7 +608,7 @@ struct RequestProcessor::Impl
                             static_cast<uint32_t>(signalHr));
             }
 
-            if (newlyArrived.empty())
+            if (!hasRemainingRequests)
             {
                 return;
             }
