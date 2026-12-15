@@ -1,0 +1,63 @@
+#include <gp/base/config/value.h>
+#include <gp/engine/dwm/color.h>
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <cstdint>
+
+namespace
+{
+
+using gp::base::config::Color;
+using gp::engine::dwm::AbgrToRgba;
+using gp::engine::dwm::NormalizeAcrylicColor;
+using gp::engine::dwm::RgbaToAbgr;
+
+// 编译期验证 constexpr 颜色转换与亚克力归一化语义。
+static_assert(RgbaToAbgr(Color{0x12U, 0x34U, 0x56U, 0x78U}) == 0x78563412U);
+static_assert(AbgrToRgba(0x78563412U) == Color{0x12U, 0x34U, 0x56U, 0x78U});
+static_assert(NormalizeAcrylicColor(Color{0x10U, 0x20U, 0x30U, 0x00U}) == Color{0x10U, 0x20U, 0x30U, 0x01U});
+static_assert(NormalizeAcrylicColor(Color{0x10U, 0x20U, 0x30U, 0x80U}) == Color{0x10U, 0x20U, 0x30U, 0x80U});
+
+TEST(DwmColorTest, RgbaToAbgrMatchesChannelLayout)
+{
+    EXPECT_EQ(0x00000000U, RgbaToAbgr(Color{0x00U, 0x00U, 0x00U, 0x00U}));
+    EXPECT_EQ(0xFFFFFFFFU, RgbaToAbgr(Color{0xFFU, 0xFFU, 0xFFU, 0xFFU}));
+    EXPECT_EQ(0xFF0000FFU, RgbaToAbgr(Color{0xFFU, 0x00U, 0x00U, 0xFFU}));
+    EXPECT_EQ(0xFF00FF00U, RgbaToAbgr(Color{0x00U, 0xFFU, 0x00U, 0xFFU}));
+    EXPECT_EQ(0xFFFF0000U, RgbaToAbgr(Color{0x00U, 0x00U, 0xFFU, 0xFFU}));
+    EXPECT_EQ(0x78563412U, RgbaToAbgr(Color{0x12U, 0x34U, 0x56U, 0x78U}));
+}
+
+TEST(DwmColorTest, RoundTripConversionIsLossless)
+{
+    constexpr std::array<Color, 8> kSamples = {{
+        Color{0x00U, 0x00U, 0x00U, 0x00U},
+        Color{0xFFU, 0xFFU, 0xFFU, 0xFFU},
+        Color{0xFFU, 0x00U, 0x00U, 0x80U},
+        Color{0x00U, 0xFFU, 0x00U, 0x40U},
+        Color{0x00U, 0x00U, 0xFFU, 0x20U},
+        Color{0x12U, 0x34U, 0x56U, 0x78U},
+        Color{0x20U, 0x20U, 0x20U, 0xCCU},
+        Color{0xAAU, 0xBBU, 0xCCU, 0x01U},
+    }};
+
+    for (const Color sample : kSamples)
+    {
+        const uint32_t abgr = RgbaToAbgr(sample);
+        EXPECT_EQ(sample, AbgrToRgba(abgr));
+        EXPECT_EQ(abgr, RgbaToAbgr(AbgrToRgba(abgr)));
+    }
+}
+
+TEST(DwmColorTest, NormalizeAcrylicColorClampsZeroAlphaToOne)
+{
+    EXPECT_EQ((Color{0x00U, 0x00U, 0x00U, 0x01U}), NormalizeAcrylicColor(Color{0x00U, 0x00U, 0x00U, 0x00U}));
+    EXPECT_EQ((Color{0x11U, 0x22U, 0x33U, 0x01U}), NormalizeAcrylicColor(Color{0x11U, 0x22U, 0x33U, 0x00U}));
+    EXPECT_EQ((Color{0x11U, 0x22U, 0x33U, 0x01U}), NormalizeAcrylicColor(Color{0x11U, 0x22U, 0x33U, 0x01U}));
+    EXPECT_EQ((Color{0x11U, 0x22U, 0x33U, 0x80U}), NormalizeAcrylicColor(Color{0x11U, 0x22U, 0x33U, 0x80U}));
+    EXPECT_EQ((Color{0x11U, 0x22U, 0x33U, 0xFFU}), NormalizeAcrylicColor(Color{0x11U, 0x22U, 0x33U, 0xFFU}));
+}
+
+} // namespace

@@ -2,6 +2,7 @@ add_subdirectory(safety)
 add_subdirectory(runtime)
 add_subdirectory(hook)
 add_subdirectory(symbols)
+add_subdirectory(dwm)
 
 gp_add_test(
     NAME engine_hook_chain
