@@ -1,0 +1,25 @@
+find_package(cppwinrt CONFIG REQUIRED)
+
+gp_add_shared_library(
+    NAME loader
+    OUTPUT_NAME GlassLoader
+    DEF_FILE src/loader.def
+    VERSION_DESCRIPTION "GlassPill Loader"
+    SOURCES
+        src/bootstrap.cpp
+        src/class_factory.cpp
+        src/dll_main.cpp
+        src/gate.cpp
+        src/shell_service_object.cpp
+    DEPS
+        gp::base_core
+        gp::base_os
+        gp::contracts_ids
+        gp::engine_runtime
+        gp::engine_safety
+        gp::engine_xaml
+        Microsoft::CppWinRT
+        shell32
+        user32
+        uuid
+)

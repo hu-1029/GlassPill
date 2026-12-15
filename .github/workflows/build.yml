@@ -122,6 +122,20 @@ jobs:
       - name: 编译 (${{ matrix.preset }})
         run: cmake --build --preset ${{ matrix.preset }}
 
+      - name: 检查 GlassLoader.dll 的四个 COM 导出
+        run: |
+          $dll = "build/${{ matrix.preset }}/bin/GlassLoader.dll"
+          $out = dumpbin /exports $dll
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $out | Write-Output
+          $names = @(foreach ($line in $out) {
+            if ($line -match '^\s*\d+\s+[0-9A-F]+\s+[0-9A-F]+\s+(\S+)') { $Matches[1] }
+          })
+          $expected = @('DllGetClassObject', 'DllCanUnloadNow', 'DllRegisterServer', 'DllUnregisterServer')
+          if ($names.Count -ne 4 -or (Compare-Object $expected $names -CaseSensitive)) {
+            throw "GlassLoader.dll 导出不匹配，实际为 $($names -join ', ')"
+          }
+
       - name: 检查二进制安全特性 (dumpbin)
         run: |
           $exe = "build/${{ matrix.preset }}/bin/gp_smoke.exe"

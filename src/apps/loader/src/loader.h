@@ -1,0 +1,15 @@
+#pragma once
+
+#include <gp/base/core/win32.h>
+
+#include <unknwn.h>
+
+namespace gp::apps::loader
+{
+extern HMODULE g_module;
+
+HRESULT CreateShellService(REFIID iid, void** result);
+void StartFromShellService();
+void StartFromInjection();
+void Shutdown() noexcept;
+} // namespace gp::apps::loader
