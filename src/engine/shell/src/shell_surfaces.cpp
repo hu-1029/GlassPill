@@ -3,6 +3,7 @@
 #include <gp/engine/shell/shell_surfaces.h>
 
 #include "process_name_cache.h"
+#include "window_query.h"
 
 #include <array>
 #include <dwmapi.h>
@@ -25,13 +26,6 @@ constexpr std::array<SurfaceWindowRule, 8> kDefaultRules = {{
     SurfaceWindowRule{ShellSurface::Widgets, L"Widgets.exe", L"Windows.UI.Core.CoreWindow", L""},
     SurfaceWindowRule{ShellSurface::Widgets, L"Widgets.exe", L"ApplicationFrameWindow", L""},
 }};
-
-[[nodiscard]] bool IsWindowCloaked(HWND hwnd) noexcept
-{
-    DWORD cloaked = 0U;
-    const HRESULT hr = ::DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));
-    return SUCCEEDED(hr) && cloaked != 0U;
-}
 
 struct SurfaceVisibilityQuery
 {
@@ -58,7 +52,7 @@ BOOL CALLBACK EnumSurfaceVisibilityProc(HWND hwnd, LPARAM lParam) noexcept
         return TRUE;
     }
 
-    if (IsWindowCloaked(hwnd))
+    if (detail::IsWindowCloaked(hwnd))
     {
         return TRUE;
     }
@@ -68,6 +62,13 @@ BOOL CALLBACK EnumSurfaceVisibilityProc(HWND hwnd, LPARAM lParam) noexcept
 }
 
 } // namespace
+
+bool detail::IsWindowCloaked(HWND hwnd) noexcept
+{
+    DWORD cloaked = 0U;
+    const HRESULT hr = ::DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));
+    return SUCCEEDED(hr) && cloaked != 0U;
+}
 
 std::span<const SurfaceWindowRule> DefaultSurfaceWindowRules() noexcept
 {
@@ -134,7 +135,12 @@ bool IsSurfaceWindow(HWND hwnd, ShellSurface surface) noexcept
         return false;
     }
     const std::wstring_view className(classBuf, static_cast<size_t>(classLen));
+    return detail::QuerySurface(hwnd, className, surface).has_value();
+}
 
+std::optional<ShellSurface> detail::QuerySurface(HWND hwnd, std::wstring_view className,
+                                                 std::optional<ShellSurface> filter) noexcept
+{
     const auto rules = DefaultSurfaceWindowRules();
 
     // 极早期按类名短路过滤，避免对大量无关窗口查询进程名或标题。
@@ -142,7 +148,7 @@ bool IsSurfaceWindow(HWND hwnd, ShellSurface surface) noexcept
     bool needTitle = false;
     for (const SurfaceWindowRule& rule : rules)
     {
-        if (rule.surface != surface)
+        if (filter && rule.surface != *filter)
         {
             continue;
         }
@@ -158,7 +164,7 @@ bool IsSurfaceWindow(HWND hwnd, ShellSurface surface) noexcept
 
     if (!classCandidate)
     {
-        return false;
+        return std::nullopt;
     }
 
     const DWORD pid = base::os::GetWindowProcessId(hwnd);
@@ -175,7 +181,12 @@ bool IsSurfaceWindow(HWND hwnd, ShellSurface surface) noexcept
         }
     }
 
-    return MatchesSurface(WindowIdentity{processName, className, windowTitle}, surface, rules);
+    const WindowIdentity window{processName, className, windowTitle};
+    if (filter)
+    {
+        return MatchesSurface(window, *filter, rules) ? filter : std::nullopt;
+    }
+    return IdentifySurface(window, rules);
 }
 
 bool IsSurfaceVisible(ShellSurface surface) noexcept

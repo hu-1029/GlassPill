@@ -1,0 +1,300 @@
+#include <gp/base/core/assert.h>
+#include <gp/base/core/error.h>
+#include <gp/engine/runtime/engine_thread.h>
+#include <gp/engine/safety/guarded_call.h>
+#include <gp/engine/shell/shell_state.h>
+
+#include "shell_aggregator.h"
+#include "shell_frame.h"
+#include "window_query.h"
+
+#include <wil/result.h>
+
+#include <algorithm>
+#include <array>
+#include <commctrl.h>
+#include <iterator>
+#include <string_view>
+#include <utility>
+
+namespace gp::engine::shell
+{
+namespace
+{
+// 任务视图可能与引擎同进程，不能使用 WINEVENT_SKIPOWNPROCESS。
+constexpr std::array<std::pair<DWORD, DWORD>, 5> kEventRanges{{
+    {EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND},
+    {EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND},
+    {EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE},
+    {EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE},
+    {EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED},
+}};
+
+detail::WindowSnapshot ReadWindow(HWND hwnd) noexcept
+{
+    detail::WindowSnapshot window;
+    window.visible = ::IsWindowVisible(hwnd) != FALSE;
+    window.child = ::GetAncestor(hwnd, GA_ROOT) != hwnd;
+    window.minimized = ::IsIconic(hwnd) != FALSE;
+    if (window.Excluded())
+    {
+        return window;
+    }
+
+    wchar_t buffer[256]{};
+    const int length = ::GetClassNameW(hwnd, buffer, static_cast<int>(std::size(buffer)));
+    if (length <= 0)
+    {
+        return {};
+    }
+    const std::wstring_view className(buffer, static_cast<size_t>(length));
+    window.shellWindow = detail::IsShellWindow(className);
+    window.cloaked = detail::IsWindowCloaked(hwnd);
+    if (window.Excluded())
+    {
+        return window;
+    }
+
+    window.monitor = ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    window.surface = detail::QuerySurface(hwnd, className);
+    window.tool = (::GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0;
+    window.zoomed = ::IsZoomed(hwnd) != FALSE;
+    (void)::GetWindowRect(hwnd, &window.rect);
+    return window;
+}
+
+BOOL CALLBACK CollectWindow(HWND hwnd, LPARAM context) noexcept
+{
+    try
+    {
+        auto& aggregate = *reinterpret_cast<detail::ShellAggregator*>(context);
+        aggregate.Update(hwnd, ReadWindow(hwnd));
+        return TRUE;
+    }
+    catch (...)
+    {
+        ::SetLastError(ERROR_OUTOFMEMORY);
+        return FALSE;
+    }
+}
+} // namespace
+
+struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
+{
+    // OUTOFCONTEXT 回到注册线程。每个 STA 独立路由，无需进程级锁。
+    static inline thread_local Impl* active = nullptr;
+    runtime::EngineThread& engine;
+    detail::ShellAggregator aggregate;
+    detail::ShellFrame frame;
+    std::array<HWINEVENTHOOK, kEventRanges.size()> hooks{};
+    HWND receiver = nullptr;
+    std::vector<std::weak_ptr<Callback>> subscribers;
+
+    explicit Impl(runtime::EngineThread& thread)
+        : engine(thread), frame(thread, [this] { shared_from_this()->Flush(); })
+    {
+    }
+
+    ~Impl() noexcept
+    {
+        Close();
+    }
+
+    static void CALLBACK OnEvent(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG object, LONG child, DWORD, DWORD) noexcept
+    {
+        if (object != OBJID_WINDOW || child != CHILDID_SELF || !hwnd || !active || hwnd == active->receiver)
+        {
+            return;
+        }
+        // 销毁事件到达时句柄可能已失效，仍要撤回旧贡献。位置噪声在分配和查询 DWM 前丢弃。
+        if (event != EVENT_OBJECT_DESTROY && ::GetAncestor(hwnd, GA_ROOT) != hwnd)
+        {
+            return;
+        }
+        (void)active->frame.Queue(hwnd);
+    }
+
+    static LRESULT CALLBACK OnMessage(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR,
+                                      DWORD_PTR) noexcept
+    {
+        if (active && active->receiver == hwnd)
+        {
+            if (message == WM_DISPLAYCHANGE || message == WM_SETTINGCHANGE || message == WM_DPICHANGED)
+            {
+                (void)active->frame.Queue(nullptr);
+            }
+            if (message == WM_CLOSE)
+            {
+                return 0;
+            }
+            if (message == WM_NCDESTROY)
+            {
+                active->receiver = nullptr;
+            }
+        }
+        return ::DefSubclassProc(hwnd, message, wParam, lParam);
+    }
+
+    HRESULT Open()
+    {
+        if (active)
+        {
+            return HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS);
+        }
+        active = this;
+        // HWND_MESSAGE 不接收广播。只在本 STA 创建一个永不显示的顶层消息接收窗口。
+        receiver = ::CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"", WS_POPUP, 0, 0, 0, 0, nullptr,
+                                     nullptr, nullptr, nullptr);
+        if (!receiver || !::SetWindowSubclass(receiver, OnMessage, 1, 0))
+        {
+            return base::core::HResultFromLastError();
+        }
+        for (size_t i = 0; i < hooks.size(); ++i)
+        {
+            const auto [first, last] = kEventRanges[i];
+            hooks[i] = ::SetWinEventHook(first, last, nullptr, OnEvent, 0, 0, WINEVENT_OUTOFCONTEXT);
+            if (!hooks[i])
+            {
+                return base::core::HResultFromLastError();
+            }
+        }
+        // 先挂钩再枚举，枚举过程中发生的变化留给下一帧校正。
+        RETURN_IF_FAILED(RefreshLayout());
+        (void)aggregate.Commit();
+        return S_OK;
+    }
+
+    void Close() noexcept
+    {
+        if (active != this)
+        {
+            return;
+        }
+        active = nullptr;
+        frame.Cancel();
+        for (const auto hook : hooks)
+        {
+            if (hook)
+            {
+                ::UnhookWinEvent(hook);
+            }
+        }
+        if (receiver)
+        {
+            ::RemoveWindowSubclass(receiver, OnMessage, 1);
+            ::DestroyWindow(receiver);
+            receiver = nullptr;
+        }
+        subscribers.clear();
+    }
+
+    HRESULT RefreshLayout()
+    {
+        auto monitors = EnumerateMonitors();
+        if (monitors.empty())
+        {
+            return E_FAIL;
+        }
+        if (aggregate.SameLayout(monitors))
+        {
+            return S_FALSE;
+        }
+
+        detail::ShellAggregator fresh;
+        fresh.Reset(std::move(monitors));
+        if (!::EnumWindows(CollectWindow, reinterpret_cast<LPARAM>(&fresh)))
+        {
+            return base::core::HResultFromLastError();
+        }
+        aggregate.ReplaceWindows(std::move(fresh));
+        return S_OK;
+    }
+
+    void Flush()
+    {
+        const auto changes = frame.Take();
+        if (!changes.layout || RefreshLayout() != S_OK)
+        {
+            for (const HWND hwnd : changes.windows)
+            {
+                // 读帧末的实际状态，覆盖同帧 hide/show、销毁后句柄复用等情况。
+                aggregate.Update(hwnd, ReadWindow(hwnd));
+            }
+        }
+        const auto diff = aggregate.Commit();
+        if (diff.monitors.empty())
+        {
+            return;
+        }
+
+        // 回调可退订、追加订阅或停止服务；本轮只访问起始时的订阅。
+        std::erase_if(subscribers, [](const auto& entry) { return entry.expired(); });
+        const auto listeners = subscribers;
+        for (const auto& entry : listeners)
+        {
+            if (active != this)
+            {
+                break;
+            }
+            if (const auto callback = entry.lock())
+            {
+                (void)safety::GuardedCall("shell.subscriber", [&] { (*callback)(aggregate.Current(), diff); });
+            }
+        }
+    }
+};
+
+ShellStateSource::~ShellStateSource() noexcept
+{
+    Stop();
+}
+
+HRESULT ShellStateSource::Start(runtime::EngineThread& engine) noexcept
+try
+{
+    RETURN_HR_IF(RPC_E_WRONG_THREAD, !engine.IsCurrentThread());
+    if (m_impl)
+    {
+        return S_FALSE;
+    }
+    auto impl = std::make_shared<Impl>(engine);
+    RETURN_IF_FAILED(impl->Open());
+    m_impl = std::move(impl);
+    return S_OK;
+}
+CATCH_RETURN()
+
+void ShellStateSource::Stop() noexcept
+{
+    if (m_impl)
+    {
+        GP_ASSERT(m_impl->engine.IsCurrentThread());
+        m_impl->Close();
+        m_impl.reset();
+    }
+}
+
+const ShellState& ShellStateSource::Current() const noexcept
+{
+    GP_ASSERT(m_impl && m_impl->engine.IsCurrentThread());
+    return m_impl->aggregate.Current();
+}
+
+ShellStateSource::Subscription ShellStateSource::Subscribe(Callback callback) noexcept
+try
+{
+    if (!m_impl || !m_impl->engine.IsCurrentThread() || !callback)
+    {
+        return {};
+    }
+    auto listener = std::make_shared<Callback>(std::move(callback));
+    auto& subscribers = m_impl->subscribers;
+    std::erase_if(subscribers, [](const auto& entry) { return entry.expired(); });
+    subscribers.emplace_back(listener);
+    return listener;
+}
+catch (...)
+{
+    return {};
+}
+} // namespace gp::engine::shell
