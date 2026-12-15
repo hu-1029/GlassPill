@@ -2,6 +2,7 @@
 #include <gp/engine/xaml/rule_engine.h>
 
 #include "rule_store.h"
+#include "tree_session.h"
 
 #include <gtest/gtest.h>
 
@@ -101,6 +102,37 @@ struct FakeWriter final : detail::IPropertyWriter
         return std::get<double>(*values.at({handle, property}));
     }
 };
+
+TEST(EarlyRulesTest, AddWritesOnOwningThreadBeforeReturningAndPreservesOriginal)
+{
+    gp::engine::runtime::EngineThread engine;
+    auto tree = std::make_shared<detail::TreeState>();
+    auto session = std::make_shared<detail::TreeSession>(engine, tree, true);
+    FakeWriter writer;
+    writer.defer = true;
+    const Key key{2, Id::Opacity};
+    const auto original = std::make_shared<PropertyValue>(0.9);
+    writer.values[key] = original;
+    RuleStore store(tree->mirror, 22621, writer);
+    tree->stores.push_back(&store);
+    const PropertyAction actions[]{{Id::Opacity, 0.25}};
+    const ElementRule rules[]{{L"current", L"Grid > Border", 0, 0, actions}};
+    ASSERT_EQ(S_OK, store.Apply("test", rules));
+
+    // 引擎线程故意不启动，普通 Run 也只入队。只有同步路径能在返回时观测到结果。
+    const auto ui = ::GetCurrentThreadId();
+    ASSERT_EQ(S_OK, session->Post(TreeChange::Kind::Add, {1, L"Grid", L"", 0, {}, ui}, {}));
+    ASSERT_EQ(S_OK, session->Post(TreeChange::Kind::Add, {2, L"Border", L"", 1, {}, ui}, 0));
+    EXPECT_TRUE(writer.queue.empty());
+    EXPECT_EQ(0.25, writer.Number(2, Id::Opacity));
+    EXPECT_EQ(1U, writer.reads[key]);
+    ASSERT_EQ(S_OK, store.Remove("test"));
+    ASSERT_EQ(1U, writer.queue.size());
+    writer.queue.front()();
+    EXPECT_EQ(original, writer.values.at(key));
+    tree->stores.clear();
+    session->Close();
+}
 
 class RuleEngineTest : public testing::Test
 {

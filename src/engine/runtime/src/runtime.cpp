@@ -352,6 +352,7 @@ struct Runtime::Session
         Publish(EngineStatus::Starting);
         if (options.registerServices)
         {
+            services.Register(std::make_shared<StartupContext>(StartupContext{config, options.loadPath}));
             options.registerServices(services, thread);
         }
         manager = std::make_unique<FeatureManager>(

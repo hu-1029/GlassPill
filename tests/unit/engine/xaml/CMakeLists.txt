@@ -4,12 +4,15 @@ gp_add_test(
     NAME engine_xaml
     SOURCES
         animation_test.cpp
+        early_attach_test.cpp
         element_mirror_test.cpp
         rule_engine_test.cpp
         selector_test.cpp
         xaml_host_test.cpp
     DEPS
         gp::engine_xaml
+        gp::engine_hook
+        windowsapp
         gp::engine_runtime
         nlohmann_json::nlohmann_json
         ole32

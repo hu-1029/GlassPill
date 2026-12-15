@@ -2,6 +2,7 @@
 
 #include <gp/base/log/log.h>
 #include <gp/base/os/os_info.h>
+#include <gp/contracts/settings/general.h>
 #include <gp/engine/hook/hook_registry.h>
 #include <gp/engine/runtime/runtime.h>
 #include <gp/engine/shell/shell_state.h>
@@ -41,14 +42,20 @@ void RegisterEngineServices(engine::runtime::ServiceRegistry& services, engine::
         // 规则引擎借用宿主的镜像，须先于挂入订阅变更，并在宿主之前销毁。
         services.Register(std::make_shared<xaml::RuleEngine>(*host, os.Value().build));
     }
-    const HRESULT hr = host->AttachWhenReady([&](std::function<void()> retry) {
-        return source->Subscribe([retry = std::move(retry)](const auto&, const shell::ShellStateDiff& diff) {
-            if (diff.taskbarCreated)
-            {
-                retry();
-            }
-        });
-    });
+    const auto* startup = services.Get<runtime::StartupContext>();
+    const bool early = os && startup && startup->loadPath == runtime::LoadPath::ShellServiceObject &&
+                       startup->config.Get(contracts::settings::general::kEarlyAttachMode) ==
+                           contracts::settings::EarlyAttachMode::XamlHostHook;
+    const HRESULT hr = host->AttachWhenReady(
+        [&](std::function<void()> retry) {
+            return source->Subscribe([retry = std::move(retry)](const auto&, const shell::ShellStateDiff& diff) {
+                if (diff.taskbarCreated)
+                {
+                    retry();
+                }
+            });
+        },
+        early ? services.Get<hook::HookRegistry>() : nullptr);
     if (FAILED(hr) && hr != E_NOT_VALID_STATE)
     {
         GP_LOG_WARN("loader", "XAML attach deferred: 0x{:08X}", static_cast<DWORD>(hr));

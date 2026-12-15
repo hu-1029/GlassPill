@@ -5,6 +5,11 @@
 #include <functional>
 #include <memory>
 
+namespace gp::engine::hook
+{
+class HookRegistry;
+}
+
 namespace gp::engine::runtime
 {
 class EngineThread;
@@ -12,6 +17,11 @@ class EngineThread;
 
 namespace gp::engine::xaml
 {
+namespace detail
+{
+struct TreeState;
+}
+
 struct TreeChange
 {
     enum class Kind
@@ -40,7 +50,8 @@ class XamlHost final : private base::core::NonMovable
     /// 在引擎 STA 立即尝试挂入。未就绪时通过模块加载和装配方提供的任务栏事件重试。
     /// subscribe 同步返回订阅令牌，事件须在同一 STA 分发。Detach 同时撤销等待。
     using SubscribeTaskbar = std::function<Subscription(std::function<void()>)>;
-    HRESULT AttachWhenReady(const SubscribeTaskbar& subscribe) noexcept;
+    /// 传入生命周期覆盖宿主的注册表时，优先在 XAML 宿主激活点挂入。默认走普通路径。
+    HRESULT AttachWhenReady(const SubscribeTaskbar& subscribe, hook::HookRegistry* earlyHooks = nullptr) noexcept;
     /// 发布被动会话以承接外部通过 InitializeXamlDiagnosticsEx 注入的 TAP（不主动调用诊断初始化）。
     /// 已有连接时返回 S_FALSE。
     HRESULT AttachExternal() noexcept;
@@ -53,6 +64,11 @@ class XamlHost final : private base::core::NonMovable
     [[nodiscard]] Subscription Subscribe(Callback callback) noexcept;
 
   private:
+    friend class RuleEngine;
+    detail::TreeState& State() noexcept;
+    struct AttachRequest;
+    static HRESULT Attach(const AttachRequest& request) noexcept;
+    HRESULT Retry(bool expired = false) noexcept;
     struct Impl;
     std::unique_ptr<Impl> m_impl;
 };

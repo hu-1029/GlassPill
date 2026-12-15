@@ -17,6 +17,7 @@ gp_add_shared_library(
         gp::base_core
         gp::base_os
         gp::contracts_ids
+        gp::contracts_settings
         gp::engine_hook
         gp::engine_runtime
         gp::engine_safety

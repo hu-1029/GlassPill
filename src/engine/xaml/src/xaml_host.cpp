@@ -6,6 +6,8 @@
 #include <gp/engine/safety/guarded_call.h>
 #include <gp/engine/xaml/xaml_host.h>
 
+#include "../rules/early_attach.h"
+#include "early_attach.h"
 #include "tree_session.h"
 
 #include <wil/resource.h>
@@ -31,6 +33,9 @@ struct AttachRetry
     XamlHost::Subscription taskbar;
     runtime::DllLoadNotification modules;
     PTP_WORK work = nullptr;
+    hook::HookRegistry* hooks = nullptr;
+    std::shared_ptr<detail::EarlyAttach> early;
+    runtime::EngineThread::TimerId timer = 0;
 
     AttachRetry(runtime::EngineThread& thread, std::function<void()> callback)
         : engine(thread), retry(std::make_shared<std::function<void()>>(std::move(callback)))
@@ -39,6 +44,14 @@ struct AttachRetry
 
     ~AttachRetry() noexcept
     {
+        if (early)
+        {
+            early->Stop();
+        }
+        if (timer)
+        {
+            (void)engine.Cancel(timer);
+        }
         modules.Unregister();
         if (work)
         {
@@ -49,7 +62,7 @@ struct AttachRetry
 
     static void Loaded(void* context, std::wstring_view name, std::wstring_view) noexcept
     {
-        constexpr std::wstring_view expected = L"windows.ui.xaml.dll";
+        constexpr std::wstring_view expected = rules::kXamlModule;
         if (name.size() != expected.size())
         {
             return;
@@ -89,6 +102,27 @@ struct AttachRetry
 };
 } // namespace
 
+// 两条路径共用一次性请求。模块查询、路径和连接名分配都在激活钩子之外完成。
+struct XamlHost::AttachRequest
+{
+    std::shared_ptr<detail::TreeSession> session;
+    decltype(&::InitializeXamlDiagnosticsEx) initialize;
+    DWORD pid = ::GetCurrentProcessId();
+    std::wstring path;
+    std::wstring name;
+
+    AttachRequest(std::shared_ptr<detail::TreeSession> connection, HMODULE xaml)
+        : session(std::move(connection)),
+          initialize(reinterpret_cast<decltype(initialize)>(::GetProcAddress(xaml, "InitializeXamlDiagnosticsEx")))
+    {
+        THROW_HR_IF(HRESULT_FROM_WIN32(ERROR_PROC_NOT_FOUND), !initialize);
+        auto module = base::os::GetModulePath(base::os::GetCurrentModule());
+        THROW_IF_FAILED(module.Error());
+        path = std::move(module).Value();
+        name = L"GlassPill.Tap." + std::to_wstring(pid) + L"." + std::to_wstring(g_nextConnection.fetch_add(1));
+    }
+};
+
 struct XamlHost::Impl
 {
     explicit Impl(runtime::EngineThread& thread) : engine(thread) {}
@@ -105,7 +139,7 @@ XamlHost::~XamlHost() noexcept
     Detach();
 }
 
-HRESULT XamlHost::AttachWhenReady(const SubscribeTaskbar& subscribe) noexcept
+HRESULT XamlHost::AttachWhenReady(const SubscribeTaskbar& subscribe, hook::HookRegistry* earlyHooks) noexcept
 try
 {
     RETURN_HR_IF(RPC_E_WRONG_THREAD, !m_impl->engine.IsCurrentThread());
@@ -115,7 +149,11 @@ try
     }
     // 先订阅再检查，避免在检查模块与安装通知之间漏掉唯一一次加载。
     auto pending = std::make_unique<AttachRetry>(m_impl->engine, [this] {
-        const HRESULT hr = Attach();
+        if (!m_impl->pending)
+        {
+            return;
+        }
+        const HRESULT hr = Retry();
         if (FAILED(hr) && hr != E_NOT_VALID_STATE)
         {
             GP_LOG_WARN("xaml", "attach retry failed: 0x{:08X}", static_cast<DWORD>(hr));
@@ -131,10 +169,73 @@ try
         GP_LOG_WARN("xaml", "limited attach notifications: module=0x{:08X} taskbar={}", static_cast<DWORD>(watch),
                     static_cast<bool>(pending->taskbar));
     }
+    pending->hooks = SUCCEEDED(watch) ? earlyHooks : nullptr;
     m_impl->pending = std::move(pending);
-    return Attach();
+    return Retry();
 }
 CATCH_RETURN()
+
+HRESULT XamlHost::Retry(bool expired) noexcept
+{
+    auto& pending = *m_impl->pending;
+    if (!pending.hooks)
+    {
+        return Attach();
+    }
+
+    using detail::EarlyAttach;
+    const auto result = safety::GuardedCall("xaml.early.retry", [&]() -> HRESULT {
+        if (pending.early)
+        {
+            return pending.early->Poll(expired);
+        }
+        wil::unique_hmodule module;
+        if (!::GetModuleHandleExW(0, rules::kXamlModule, module.put()))
+        {
+            return E_NOT_VALID_STATE;
+        }
+
+        // 在 STA 预建会话。回调只持有会话和模块，不借用宿主，排空超时也不会访问已析构的宿主。
+        auto session = std::make_shared<detail::TreeSession>(m_impl->engine, m_impl->tree, true);
+        pending.early = std::make_shared<EarlyAttach>(
+            [hooks = pending.hooks](const hook::IatHookSpec& spec) {
+                const hook::HookDefinition group[]{spec};
+                return hooks->InstallGroup(EarlyAttach::kGroup, group);
+            },
+            [hooks = pending.hooks] { return hooks->UninstallGroup(EarlyAttach::kGroup); },
+            [request = AttachRequest(session, module.get())] { return Attach(request); },
+            [work = pending.work] { ::SubmitThreadpoolWork(work); });
+        m_impl->session = std::move(session);
+        pending.timer = pending.engine.PostDelayed(
+            [this, weak = std::weak_ptr(pending.retry)] {
+                if (const auto token = weak.lock(); token && m_impl->pending && m_impl->pending->retry == token)
+                {
+                    (void)Retry(true);
+                }
+            },
+            rules::kActivationTimeoutMs);
+        RETURN_HR_IF(E_FAIL, !pending.timer);
+        return pending.early->OnModule(std::move(module));
+    });
+    if (result == E_PENDING || (result == E_NOT_VALID_STATE && !pending.early))
+    {
+        return E_NOT_VALID_STATE;
+    }
+    if (result == S_OK && !m_impl->session->Closed())
+    {
+        m_impl->pending.reset();
+        return S_OK;
+    }
+    GP_LOG_WARN("xaml", "early attach unavailable, reverting to normal attach: 0x{:08X}", static_cast<DWORD>(result));
+    pending.hooks = nullptr;
+    if (pending.early)
+    {
+        pending.early->Stop();
+        pending.early.reset();
+        m_impl->session->Close();
+    }
+    return Attach();
+}
 
 HRESULT XamlHost::Attach() noexcept
 try
@@ -146,28 +247,16 @@ try
 
     // 只借用已加载的 XAML，临时引用覆盖初始化调用，不主动改变 Explorer 的加载时机。
     wil::unique_hmodule xaml;
-    if (!::GetModuleHandleExW(0, L"Windows.UI.Xaml.dll", xaml.put()))
+    if (!::GetModuleHandleExW(0, rules::kXamlModule, xaml.put()))
     {
         return E_NOT_VALID_STATE;
     }
-    const auto initialize = reinterpret_cast<decltype(&::InitializeXamlDiagnosticsEx)>(
-        ::GetProcAddress(xaml.get(), "InitializeXamlDiagnosticsEx"));
-    RETURN_HR_IF(HRESULT_FROM_WIN32(ERROR_PROC_NOT_FOUND), !initialize);
-
-    const auto path = base::os::GetModulePath(base::os::GetCurrentModule());
-    RETURN_IF_FAILED(path.Error());
-    const DWORD pid = ::GetCurrentProcessId();
-    const auto name = L"GlassPill.Tap." + std::to_wstring(pid) + L"." + std::to_wstring(g_nextConnection.fetch_add(1));
-    auto session = std::make_shared<detail::TreeSession>(m_impl->engine, m_impl->tree);
-    // 初始化可能同步触发类工厂。发布会话后再调用系统，期间不能持有任何宿主锁。
-    RETURN_IF_FAILED(detail::PublishSession(session));
-    m_impl->session = session;
-    const HRESULT hr = safety::GuardedCall("xaml.attach", [&] {
-        return initialize(name.c_str(), pid, L"", path.Value().c_str(), contracts::ids::CLSID_GlassXamlTap, nullptr);
-    });
+    const AttachRequest request(std::make_shared<detail::TreeSession>(m_impl->engine, m_impl->tree), xaml.get());
+    m_impl->session = request.session;
+    const HRESULT hr = Attach(request);
     if (FAILED(hr))
     {
-        session->Close();
+        m_impl->session->Close();
     }
     else
     {
@@ -176,6 +265,17 @@ try
     return hr;
 }
 CATCH_RETURN()
+
+HRESULT XamlHost::Attach(const AttachRequest& request) noexcept
+{
+    // 初始化可能同步触发类工厂。发布会话后再调用系统，期间不能持有任何宿主锁。
+    RETURN_HR_IF(E_ABORT, request.session->Closed());
+    RETURN_IF_FAILED(detail::PublishSession(request.session));
+    return safety::GuardedCall("xaml.attach", [&] {
+        return request.initialize(request.name.c_str(), request.pid, L"", request.path.c_str(),
+                                  contracts::ids::CLSID_GlassXamlTap, nullptr);
+    });
+}
 
 HRESULT XamlHost::AttachExternal() noexcept
 try
@@ -224,6 +324,11 @@ void XamlHost::Detach() noexcept
     {
         m_impl->tree->mirror.Clear();
     }
+}
+
+detail::TreeState& XamlHost::State() noexcept
+{
+    return *m_impl->tree;
 }
 
 ElementMirror& XamlHost::Mirror() noexcept

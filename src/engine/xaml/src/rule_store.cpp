@@ -56,10 +56,10 @@ bool Compatible(const PropertyAction& action) noexcept
 }
 } // namespace
 
-HRESULT PropertyBinding::Write(const PropertyValue& value, TransitionSpec transition) noexcept
+HRESULT PropertyBinding::Write(const PropertyValue& value, TransitionSpec transition, InlineWrites* writes) noexcept
 try
 {
-    return Run([self = shared_from_this(), value, transition] {
+    auto task = [self = shared_from_this(), value, transition] {
         if (!self->m_removed.load())
         {
             if (!self->m_original)
@@ -68,7 +68,13 @@ try
             }
             self->SetValue(value, transition);
         }
-    });
+    };
+    if (writes)
+    {
+        writes->emplace_back(std::move(task));
+        return S_OK;
+    }
+    return Run(std::move(task));
 }
 CATCH_RETURN()
 
@@ -214,7 +220,7 @@ void RuleStore::Match(Observer& observer, const ElementNode& node)
     }
 }
 
-void RuleStore::Match(Rule& rule, const ElementNode& node)
+void RuleStore::Match(Rule& rule, const ElementNode& node, InlineWrites* writes)
 {
     if (!rule.enabled)
     {
@@ -226,7 +232,7 @@ void RuleStore::Match(Rule& rule, const ElementNode& node)
         {
             for (const auto& action : rule.actions)
             {
-                Write(rule, node, action);
+                Write(rule, node, action, {}, writes);
             }
         }
     }
@@ -237,7 +243,7 @@ void RuleStore::Match(Rule& rule, const ElementNode& node)
 }
 
 void RuleStore::Write(const Rule& rule, const ElementNode& node, const PropertyAction& action,
-                      TransitionSpec transition)
+                      TransitionSpec transition, InlineWrites* writes)
 {
     const Key key{node.handle, action.property};
     const auto hr = safety::GuardedCall("xaml.write", [&]() -> HRESULT {
@@ -261,7 +267,7 @@ void RuleStore::Write(const Rule& rule, const ElementNode& node, const PropertyA
         auto& slot = it->second;
         // 先分配记录，避免写入成功后无法记住还原所需的层次。
         slot.layers.push_back({&rule, action.value});
-        const HRESULT result = slot.binding->Write(action.value, ForProperty(action.property, transition));
+        const HRESULT result = slot.binding->Write(action.value, ForProperty(action.property, transition), writes);
         if (FAILED(result))
         {
             slot.layers.pop_back();
@@ -331,7 +337,7 @@ std::vector<RuleStats> RuleStore::Stats(std::string_view owner) const
     return result;
 }
 
-void RuleStore::OnChange(const TreeChange& change)
+void RuleStore::OnChange(const TreeChange& change, InlineWrites* writes)
 {
     if (change.kind == TreeChange::Kind::Remove)
     {
@@ -359,7 +365,7 @@ void RuleStore::OnChange(const TreeChange& change)
     Visit(m_mirror, {change.handle}, [&](const ElementNode& node) {
         for (auto& rule : m_rules)
         {
-            Match(rule, node);
+            Match(rule, node, writes && node.threadId == ::GetCurrentThreadId() ? writes : nullptr);
         }
         for (auto& observer : m_observers)
         {

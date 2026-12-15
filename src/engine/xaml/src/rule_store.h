@@ -22,7 +22,7 @@ class RuleStore final : private base::core::NonMovable
     HRESULT Observe(std::string_view owner, std::wstring_view selector, RuleEngine::BoundsCallback callback);
     HRESULT Remove(std::string_view owner, TransitionSpec transition = {}) noexcept;
     std::vector<RuleStats> Stats(std::string_view owner) const;
-    void OnChange(const TreeChange& change);
+    void OnChange(const TreeChange& change, InlineWrites* writes = nullptr);
 
   private:
     struct Rule
@@ -56,9 +56,10 @@ class RuleStore final : private base::core::NonMovable
         std::vector<Layer> layers;
     };
 
-    void Match(Rule& rule, const ElementNode& node);
+    void Match(Rule& rule, const ElementNode& node, InlineWrites* writes = nullptr);
     void Match(Observer& observer, const ElementNode& node);
-    void Write(const Rule& rule, const ElementNode& node, const PropertyAction& action, TransitionSpec transition = {});
+    void Write(const Rule& rule, const ElementNode& node, const PropertyAction& action, TransitionSpec transition = {},
+               InlineWrites* writes = nullptr);
     void Revert(std::string_view owner, const Rule* rule = nullptr, ElementHandle handle = 0,
                 TransitionSpec transition = {}) noexcept;
 

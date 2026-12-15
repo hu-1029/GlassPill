@@ -1,5 +1,6 @@
 #pragma once
 
+#include <gp/base/config/config_store.h>
 #include <gp/base/core/noncopyable.h>
 #include <gp/base/core/win32.h>
 #include <gp/base/os/os_info.h>
@@ -40,6 +41,13 @@ struct RuntimeTestEnvironment
     std::wstring dataRoot;
     base::os::OsInfo os;
     bool shiftDown = false;
+};
+
+/// 服务装配时借用本次会话已迁移的配置，生命周期覆盖 services.Clear()。
+struct StartupContext
+{
+    const base::config::ConfigStore& config;
+    LoadPath loadPath;
 };
 
 struct RuntimeOptions

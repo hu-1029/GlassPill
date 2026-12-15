@@ -3,6 +3,7 @@ find_package(cppwinrt CONFIG REQUIRED)
 gp_add_library(
     NAME engine_xaml
     SOURCES
+        src/early_attach.cpp
         src/element_mirror.cpp
         src/rule_engine.cpp
         src/rule_store.cpp
@@ -21,6 +22,7 @@ gp_add_library(
         gp::base_log
         gp::base_os
         gp::contracts_ids
+        gp::engine_hook
         gp::engine_runtime
         gp::engine_safety
         Microsoft::CppWinRT

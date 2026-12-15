@@ -13,10 +13,15 @@
 
 namespace gp::engine::xaml::detail
 {
+class RuleStore;
+
 struct TreeState
 {
     ElementMirror mirror;
     std::mutex mutex;
+    // RuleEngine 在同一把锁内登记、修改和撤销规则。工作线程不可持锁调用 XAML 属性方法。
+    std::mutex rulesMutex;
+    std::vector<RuleStore*> stores;
     std::vector<std::weak_ptr<XamlHost::Callback>> subscribers;
 };
 
@@ -26,7 +31,7 @@ struct Site;
 class TreeSession final : public std::enable_shared_from_this<TreeSession>
 {
   public:
-    TreeSession(runtime::EngineThread& engine, std::shared_ptr<TreeState> tree);
+    TreeSession(runtime::EngineThread& engine, std::shared_ptr<TreeState> tree, bool early = false);
     HRESULT Bind(const std::shared_ptr<Site>& site) noexcept;
     [[nodiscard]] std::shared_ptr<Site> GetSite() const noexcept;
     HRESULT Post(TreeChange::Kind kind, ElementNode node, std::optional<uint32_t> index) noexcept;
@@ -45,7 +50,11 @@ class TreeSession final : public std::enable_shared_from_this<TreeSession>
   private:
     void Apply(TreeChange::Kind kind, ElementNode node, std::optional<uint32_t> index);
 
+    void Notify(TreeChange::Kind kind, const std::vector<ElementHandle>& changed,
+                const std::vector<std::weak_ptr<XamlHost::Callback>>& listeners);
+
     runtime::EngineThread& m_engine;
+    const bool m_early;
     std::shared_ptr<TreeState> m_tree;
     std::atomic<bool> m_closed{false};
     std::atomic<HRESULT> m_readyResult{E_PENDING};
