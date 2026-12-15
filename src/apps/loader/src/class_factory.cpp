@@ -77,7 +77,10 @@ STDAPI DllCanUnloadNow()
     using namespace gp::engine::runtime;
     const HRESULT hr = gp::engine::safety::GuardedCall("loader.can_unload", [] {
         // SSO、TAP、两个工厂和显式 LockServer 共用同一 DLL 的模块锁。
-        return !winrt::get_module_lock() && Runtime::Instance().Status() == EngineStatus::NotLoaded ? S_OK : S_FALSE;
+        return !gp::apps::loader::IsResident() && !winrt::get_module_lock() &&
+                       Runtime::Instance().Status() == EngineStatus::NotLoaded
+                   ? S_OK
+                   : S_FALSE;
     });
     return hr == S_OK ? S_OK : S_FALSE;
 }

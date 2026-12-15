@@ -2,6 +2,7 @@
 #include <gp/engine/runtime/engine_thread.h>
 #include <gp/engine/runtime/service_registry.h>
 #include <gp/engine/shell/shell_state.h>
+#include <gp/engine/shell/taskbar_locator.h>
 
 #include "shell_aggregator.h"
 #include "shell_frame.h"
@@ -93,6 +94,53 @@ TEST(ShellStateTest, ServiceRegistrationAndRestartOnEngineThread)
                         },
                         5000));
     EXPECT_EQ(S_OK, engine.Stop(5000));
+}
+
+TEST(ShellStateTest, LateXamlChildNotifiesEvenWithoutMonitorChanges)
+{
+    using namespace gp::engine::shell;
+    const auto module = ::GetModuleHandleW(nullptr);
+    WNDCLASSW wc{};
+    wc.hInstance = module;
+    wc.lpfnWndProc = ::DefWindowProcW;
+    wc.lpszClassName = kSecondaryTaskbarClass.data();
+    ASSERT_NE(0, ::RegisterClassW(&wc));
+    const auto unregisterTray =
+        gp::base::core::MakeScopeExit([&]() noexcept { ::UnregisterClassW(kSecondaryTaskbarClass.data(), module); });
+    wc.lpszClassName = kXamlHostChildClasses.front().data();
+    ASSERT_NE(0, ::RegisterClassW(&wc));
+    const auto unregisterChild =
+        gp::base::core::MakeScopeExit([&]() noexcept { ::UnregisterClassW(wc.lpszClassName, module); });
+    const HWND tray = ::CreateWindowExW(0, kSecondaryTaskbarClass.data(), L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr,
+                                        module, nullptr);
+    ASSERT_NE(nullptr, tray);
+    const auto destroy = gp::base::core::MakeScopeExit([&]() noexcept { ::DestroyWindow(tray); });
+    EngineThread engine;
+    ShellStateSource source;
+    ShellStateSource::Subscription listener;
+    std::counting_semaphore<> created{0};
+    ASSERT_EQ(S_OK, engine.Start());
+    const auto stop = gp::base::core::MakeScopeExit([&]() noexcept {
+        (void)engine.InvokeSync([&] { source.Stop(); }, 5000);
+        (void)engine.Stop(5000);
+    });
+    const auto setup = [&] {
+        ASSERT_EQ(S_OK, source.Start(engine));
+        listener = source.Subscribe([&](const ShellState&, const ShellStateDiff& diff) {
+            if (diff.taskbarCreated)
+            {
+                EXPECT_TRUE(engine.IsCurrentThread());
+                created.release();
+            }
+        });
+        ASSERT_TRUE(listener);
+    };
+    ASSERT_EQ(S_OK, engine.InvokeSync(setup, 5000));
+    const HWND child =
+        ::CreateWindowExW(0, wc.lpszClassName, L"", WS_CHILD, 0, 0, 0, 0, tray, nullptr, module, nullptr);
+    ASSERT_NE(nullptr, child);
+    ::NotifyWinEvent(EVENT_OBJECT_CREATE, child, OBJID_WINDOW, CHILDID_SELF);
+    EXPECT_TRUE(created.try_acquire_for(5s));
 }
 
 TEST(ShellStateTest, DetectsRealMaximizeAndRestoreViaWinEvent)

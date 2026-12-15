@@ -40,6 +40,40 @@ TEST(XamlHostTest, MissingXamlDoesNotForceLoadAndDetachClearsMirror)
     EXPECT_TRUE(host.Mirror().Roots().empty());
 }
 
+TEST(XamlHostTest, DeferredAttachReleasesSubscriptionAndIgnoresLateEvents)
+{
+    EngineThread engine;
+    ASSERT_EQ(S_OK, engine.Start());
+    const auto test = [&] {
+        std::function<void()> notify;
+        std::weak_ptr<int> token;
+        const auto subscribe = [&](std::function<void()> callback) {
+            notify = std::move(callback);
+            auto listener = std::make_shared<int>(0);
+            token = listener;
+            return listener;
+        };
+        {
+            XamlHost host(engine);
+            ASSERT_EQ(E_NOT_VALID_STATE, host.AttachWhenReady(subscribe));
+            ASSERT_TRUE(notify);
+            EXPECT_FALSE(token.expired());
+            notify();
+            EXPECT_EQ(S_FALSE, host.AttachWhenReady(subscribe));
+            EXPECT_EQ(nullptr, ::GetModuleHandleW(L"Windows.UI.Xaml.dll"));
+            host.Detach();
+            EXPECT_TRUE(token.expired());
+            notify();
+            ASSERT_EQ(E_NOT_VALID_STATE, host.AttachWhenReady(subscribe));
+            EXPECT_EQ(S_OK, host.AttachExternal());
+            EXPECT_TRUE(token.expired());
+        }
+        notify();
+    };
+    ASSERT_EQ(S_OK, engine.InvokeSync(test, 5000));
+    EXPECT_EQ(S_OK, engine.Stop(5000));
+}
+
 TEST(XamlHostTest, FactoryRejectsAggregationAndCreatesInertTapWithoutHost)
 {
     wil::com_ptr_nothrow<IClassFactory> factory;

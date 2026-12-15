@@ -2,6 +2,7 @@ gp_add_library(
     NAME engine_runtime
     SOURCES
         src/coalescer.cpp
+        src/dll_notification.cpp
         src/engine_thread.cpp
         src/feature_context.cpp
         src/feature_manager.cpp

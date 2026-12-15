@@ -1,7 +1,6 @@
 gp_add_library(
     NAME engine_symbols
     SOURCES
-        src/dll_notification.cpp
         src/pattern_matcher.cpp
         src/symbol_resolver.cpp
     PUBLIC_DEPS

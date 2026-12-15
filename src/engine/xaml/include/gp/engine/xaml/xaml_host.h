@@ -37,6 +37,10 @@ class XamlHost final : private base::core::NonMovable
     /// 串行调用 Attach 和 Detach。成功表示诊断连接已发起，订阅异步建立。
     /// XAML 尚未加载时返回 E_NOT_VALID_STATE，已有连接返回 S_FALSE。
     HRESULT Attach() noexcept;
+    /// 在引擎 STA 立即尝试挂入。未就绪时通过模块加载和装配方提供的任务栏事件重试。
+    /// subscribe 同步返回订阅令牌，事件须在同一 STA 分发。Detach 同时撤销等待。
+    using SubscribeTaskbar = std::function<Subscription(std::function<void()>)>;
+    HRESULT AttachWhenReady(const SubscribeTaskbar& subscribe) noexcept;
     /// 发布被动会话以承接外部通过 InitializeXamlDiagnosticsEx 注入的 TAP（不主动调用诊断初始化）。
     /// 已有连接时返回 S_FALSE。
     HRESULT AttachExternal() noexcept;

@@ -11,5 +11,6 @@ extern HMODULE g_module;
 HRESULT CreateShellService(REFIID iid, void** result);
 void StartFromShellService();
 void StartFromInjection();
+[[nodiscard]] bool IsResident() noexcept;
 void Shutdown() noexcept;
 } // namespace gp::apps::loader

@@ -5,6 +5,7 @@
 #include <wil/resource.h>
 
 #include <docobj.h>
+#include <format>
 #include <ocidl.h>
 #include <shlguid.h>
 
@@ -69,11 +70,34 @@ TEST_F(LoaderDll, ShellCommandsAreInertOutsideExplorer)
     EXPECT_EQ(OLECMDERR_E_UNKNOWNGROUP, target->Exec(&GUID_NULL, OLECMDID_NEW, 0, nullptr, nullptr));
     EXPECT_EQ(OLECMDERR_E_NOTSUPPORTED, target->Exec(&CGID_ShellServiceObject, 0, 0, nullptr, nullptr));
     EXPECT_EQ(S_OK, target->Exec(&CGID_ShellServiceObject, OLECMDID_NEW, 0, nullptr, nullptr));
+    // 在 CLOSE 有机会清理之前检查真实 DLL 的单实例互斥体，避免误查测试程序静态链接的 Runtime。
+    const auto name = std::format(gp::contracts::ids::kEngineInstanceMutexFormat, ::GetCurrentProcessId());
+    wil::unique_handle instance(::OpenMutexW(SYNCHRONIZE, FALSE, name.c_str()));
+    const auto error = ::GetLastError();
+    EXPECT_FALSE(instance);
+    EXPECT_EQ(ERROR_FILE_NOT_FOUND, error);
     target.reset();
     EXPECT_EQ(S_OK, m_canUnload());
     ASSERT_EQ(S_OK, m_factory(CLSID_GlassLoaderShellService, IID_PPV_ARGS(factory.put())));
     ASSERT_EQ(S_OK, factory->CreateInstance(nullptr, IID_PPV_ARGS(target.put())));
     EXPECT_EQ(S_OK, target->Exec(&CGID_ShellServiceObject, OLECMDID_SAVE, 0, nullptr, nullptr));
+}
+
+TEST_F(LoaderDll, RepeatedOpenAndTapDoNotPinRejectedProcess)
+{
+    for (int i = 0; i < 2; ++i)
+    {
+        wil::com_ptr_nothrow<IClassFactory> factory;
+        ASSERT_EQ(S_OK, m_factory(CLSID_GlassLoaderShellService, IID_PPV_ARGS(factory.put())));
+        wil::com_ptr_nothrow<IOleCommandTarget> target;
+        ASSERT_EQ(S_OK, factory->CreateInstance(nullptr, IID_PPV_ARGS(target.put())));
+        EXPECT_EQ(S_OK, target->Exec(&CGID_ShellServiceObject, OLECMDID_NEW, 0, nullptr, nullptr));
+        factory.reset();
+        ASSERT_EQ(S_OK, m_factory(CLSID_GlassXamlTap, IID_PPV_ARGS(factory.put())));
+    }
+    EXPECT_EQ(S_OK, m_canUnload());
+    m_module.reset();
+    EXPECT_EQ(nullptr, ::GetModuleHandleW(gp::contracts::ids::kLoaderDllName));
 }
 
 TEST_F(LoaderDll, TapKeepsModuleAliveAfterFactoryRelease)

@@ -5,11 +5,18 @@ gp_add_test(
     SOURCES
         gate_test.cpp
         loader_test.cpp
+        services_setup_test.cpp
+        "${_loader_src}/feature_list.cpp"
         "${_loader_src}/gate.cpp"
+        "${_loader_src}/services_setup.cpp"
     DEPS
         gp::base_os
         gp::contracts_ids
+        gp::engine_hook
         gp::engine_runtime
+        gp::engine_shell
+        gp::engine_symbols
+        gp::engine_xaml
         shell32
         user32
         uuid

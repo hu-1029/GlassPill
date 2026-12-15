@@ -3,6 +3,7 @@
 #include <gp/engine/runtime/engine_thread.h>
 #include <gp/engine/safety/guarded_call.h>
 #include <gp/engine/shell/shell_state.h>
+#include <gp/engine/shell/taskbar_locator.h>
 
 #include "shell_aggregator.h"
 #include "shell_frame.h"
@@ -26,9 +27,35 @@ constexpr std::array<std::pair<DWORD, DWORD>, 5> kEventRanges{{
     {EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND},
     {EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND},
     {EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE},
-    {EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE},
+    {EVENT_OBJECT_CREATE, EVENT_OBJECT_HIDE},
     {EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED},
 }};
+
+bool OwnedHere(HWND hwnd) noexcept
+{
+    DWORD pid = 0;
+    return hwnd && ::GetWindowThreadProcessId(hwnd, &pid) && pid == ::GetCurrentProcessId();
+}
+
+bool IsTaskbarCreation(HWND hwnd, HWND root) noexcept
+{
+    if (!OwnedHere(root))
+    {
+        return false;
+    }
+    wchar_t name[128]{};
+    if (!::GetClassNameW(root, name, static_cast<int>(std::size(name))) ||
+        (name != kPrimaryTaskbarClass && name != kSecondaryTaskbarClass))
+    {
+        return false;
+    }
+    if (root == hwnd)
+    {
+        return true;
+    }
+    return ::GetClassNameW(hwnd, name, static_cast<int>(std::size(name))) &&
+           std::ranges::find(kXamlHostChildClasses, std::wstring_view(name)) != kXamlHostChildClasses.end();
+}
 
 detail::WindowSnapshot ReadWindow(HWND hwnd) noexcept
 {
@@ -88,6 +115,9 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
     detail::ShellFrame frame;
     std::array<HWINEVENTHOOK, kEventRanges.size()> hooks{};
     HWND receiver = nullptr;
+    HWND desktop = nullptr;
+    std::function<void()> onShellExit;
+    bool taskbarCreated = false;
     std::vector<std::weak_ptr<Callback>> subscribers;
 
     explicit Impl(runtime::EngineThread& thread)
@@ -100,14 +130,54 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
         Close();
     }
 
+    void NotifyExit() noexcept
+    {
+        if (auto callback = std::exchange(onShellExit, {}))
+        {
+            (void)safety::GuardedCall("shell.exit", callback);
+        }
+    }
+
     static void CALLBACK OnEvent(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG object, LONG child, DWORD, DWORD) noexcept
     {
         if (object != OBJID_WINDOW || child != CHILDID_SELF || !hwnd || !active || hwnd == active->receiver)
         {
             return;
         }
-        // 销毁事件到达时句柄可能已失效，仍要撤回旧贡献。位置噪声在分配和查询 DWM 前丢弃。
-        if (event != EVENT_OBJECT_DESTROY && ::GetAncestor(hwnd, GA_ROOT) != hwnd)
+        if (event == EVENT_OBJECT_DESTROY && hwnd == active->desktop)
+        {
+            // 单独销毁任务栏时引擎仍需工作。仅跟踪本进程拥有的 Shell 桌面。
+            const auto shell = ::GetShellWindow();
+            if (!OwnedHere(shell))
+            {
+                active->NotifyExit();
+                return;
+            }
+            active->desktop = shell;
+        }
+        const auto root = event == EVENT_OBJECT_DESTROY ? hwnd : ::GetAncestor(hwnd, GA_ROOT);
+        if (event == EVENT_OBJECT_CREATE || event == EVENT_OBJECT_SHOW)
+        {
+            if (!active->desktop)
+            {
+                if (const auto shell = ::GetShellWindow(); OwnedHere(shell))
+                {
+                    active->desktop = shell;
+                }
+            }
+            // 子窗口不参与最大化统计，但可能晚于父任务栏和 XAML 模块到达。
+            if (IsTaskbarCreation(hwnd, root))
+            {
+                active->taskbarCreated = true;
+                (void)active->frame.Queue(root);
+                return;
+            }
+            if (event == EVENT_OBJECT_CREATE)
+            {
+                return;
+            }
+        }
+        if (root != hwnd)
         {
             return;
         }
@@ -119,6 +189,11 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
     {
         if (active && active->receiver == hwnd)
         {
+            if (message == WM_ENDSESSION && wParam)
+            {
+                active->NotifyExit();
+                return 0;
+            }
             if (message == WM_DISPLAYCHANGE || message == WM_SETTINGCHANGE || message == WM_DPICHANGED)
             {
                 (void)active->frame.Queue(nullptr);
@@ -157,6 +232,10 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
             {
                 return base::core::HResultFromLastError();
             }
+        }
+        if (const auto shell = ::GetShellWindow(); OwnedHere(shell))
+        {
+            desktop = shell;
         }
         // 先挂钩再枚举，枚举过程中发生的变化留给下一帧校正。
         RETURN_IF_FAILED(RefreshLayout());
@@ -221,8 +300,9 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
                 aggregate.Update(hwnd, ReadWindow(hwnd));
             }
         }
-        const auto diff = aggregate.Commit();
-        if (diff.monitors.empty())
+        auto diff = aggregate.Commit();
+        diff.taskbarCreated = std::exchange(taskbarCreated, false);
+        if (diff.monitors.empty() && !diff.taskbarCreated)
         {
             return;
         }
@@ -249,7 +329,7 @@ ShellStateSource::~ShellStateSource() noexcept
     Stop();
 }
 
-HRESULT ShellStateSource::Start(runtime::EngineThread& engine) noexcept
+HRESULT ShellStateSource::Start(runtime::EngineThread& engine, std::function<void()> onShellExit) noexcept
 try
 {
     RETURN_HR_IF(RPC_E_WRONG_THREAD, !engine.IsCurrentThread());
@@ -258,6 +338,7 @@ try
         return S_FALSE;
     }
     auto impl = std::make_shared<Impl>(engine);
+    impl->onShellExit = std::move(onShellExit);
     RETURN_IF_FAILED(impl->Open());
     m_impl = std::move(impl);
     return S_OK;

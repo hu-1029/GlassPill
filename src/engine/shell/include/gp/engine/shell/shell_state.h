@@ -49,6 +49,8 @@ struct MonitorShellDiff
 struct ShellStateDiff
 {
     std::vector<MonitorShellDiff> monitors;
+    // 本进程任务栏或其 XAML 宿主创建、显示。即使显示器快照不变也会通知。
+    bool taskbarCreated = false;
 };
 
 /// 由装配方注册到 ServiceRegistry。启动、使用、停止及运行中的析构均在引擎 STA 上进行。
@@ -62,7 +64,8 @@ class ShellStateSource final : private base::core::NonMovable
     ~ShellStateSource() noexcept;
 
     /// 同一引擎线程只运行一个事件源。成功后可立即读取初始快照，重复启动返回 S_FALSE。
-    HRESULT Start(runtime::EngineThread& engine) noexcept;
+    /// 可选退出回调用于已确认的会话结束或本进程 Shell 桌面窗口销毁。
+    HRESULT Start(runtime::EngineThread& engine, std::function<void()> onShellExit = {}) noexcept;
     void Stop() noexcept;
 
     /// 仅在运行中的引擎线程上借用，引用有效至下次变更或停止。

@@ -1,8 +1,7 @@
-#include "dll_notification.h"
-
 #include <gp/base/log/log.h>
+#include <gp/engine/runtime/dll_notification.h>
 
-namespace gp::engine::symbols::detail
+namespace gp::engine::runtime
 {
 namespace
 {
@@ -70,7 +69,7 @@ HRESULT DllLoadNotification::Register(Callback callback, void* context) noexcept
         reinterpret_cast<FnLdrUnregisterDllNotification>(::GetProcAddress(ntdll, "LdrUnregisterDllNotification"));
     if (registerFn == nullptr || unregisterFn == nullptr)
     {
-        GP_LOG_ERROR("symbols", "ntdll LdrRegisterDllNotification unavailable");
+        GP_LOG_ERROR("runtime", "ntdll LdrRegisterDllNotification unavailable");
         return HRESULT_FROM_WIN32(ERROR_PROC_NOT_FOUND);
     }
 
@@ -101,7 +100,7 @@ HRESULT DllLoadNotification::Register(Callback callback, void* context) noexcept
     {
         m_callback = nullptr;
         m_context = nullptr;
-        GP_LOG_ERROR("symbols", "LdrRegisterDllNotification failed: status=0x{:08X}", static_cast<uint32_t>(status));
+        GP_LOG_ERROR("runtime", "LdrRegisterDllNotification failed: status=0x{:08X}", static_cast<uint32_t>(status));
         return status < 0 ? HRESULT_FROM_NT(status) : E_FAIL;
     }
 
@@ -123,4 +122,4 @@ void DllLoadNotification::Unregister() noexcept
     m_context = nullptr;
 }
 
-} // namespace gp::engine::symbols::detail
+} // namespace gp::engine::runtime

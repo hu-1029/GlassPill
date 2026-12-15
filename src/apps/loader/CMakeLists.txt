@@ -9,14 +9,19 @@ gp_add_shared_library(
         src/bootstrap.cpp
         src/class_factory.cpp
         src/dll_main.cpp
+        src/feature_list.cpp
         src/gate.cpp
+        src/services_setup.cpp
         src/shell_service_object.cpp
     DEPS
         gp::base_core
         gp::base_os
         gp::contracts_ids
+        gp::engine_hook
         gp::engine_runtime
         gp::engine_safety
+        gp::engine_shell
+        gp::engine_symbols
         gp::engine_xaml
         Microsoft::CppWinRT
         shell32

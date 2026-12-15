@@ -7,7 +7,7 @@
 
 #include <string_view>
 
-namespace gp::engine::symbols::detail
+namespace gp::engine::runtime
 {
 
 /// RAII 封装的进程内 DLL 加载通知订阅器。
@@ -34,4 +34,4 @@ class DllLoadNotification final : private base::core::NonMovable
     void* m_context = nullptr;
 };
 
-} // namespace gp::engine::symbols::detail
+} // namespace gp::engine::runtime

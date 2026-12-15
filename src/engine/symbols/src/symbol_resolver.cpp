@@ -13,10 +13,10 @@
 #include <gp/contracts/ids/ids.h>
 #include <gp/contracts/ipc/protocol.h>
 #include <gp/contracts/ipc/shared_state.h>
+#include <gp/engine/runtime/dll_notification.h>
 #include <gp/engine/safety/guarded_call.h>
 #include <gp/engine/symbols/symbol_resolver.h>
 
-#include "dll_notification.h"
 #include "pattern_matcher.h"
 
 #include <wil/resource.h>
@@ -262,7 +262,7 @@ struct SymbolResolver::Impl : public std::enable_shared_from_this<SymbolResolver
 
     // 串行化后台模块解析、缓存读写与宿主单飞批次调度的工作锁
     std::mutex m_workerMutex;
-    detail::DllLoadNotification m_dllNotification;
+    runtime::DllLoadNotification m_dllNotification;
     bool m_dllNotificationRegistered = false;
     std::map<std::wstring, std::wstring> m_knownModulePaths;
     std::vector<std::shared_ptr<ResolveJob>> m_activeJobs;

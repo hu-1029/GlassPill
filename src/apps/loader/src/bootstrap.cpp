@@ -1,5 +1,6 @@
 #include "gate.h"
 #include "loader.h"
+#include "services_setup.h"
 
 #include <atomic>
 
@@ -7,39 +8,68 @@ namespace gp::apps::loader
 {
 namespace
 {
+// 运行时允许重启，加载器在同一进程只接收一次启动。TAP 类工厂可同步重入，不能等待。
+constinit std::atomic_flag g_started{};
+constinit std::atomic<bool> g_resident{false};
+constinit std::atomic<bool> g_closing{false};
+
 void Start(LoadPath path)
 {
-    // B07-S2 在此补齐功能清单和引擎服务。当前只传递加载来源和 DLL 句柄。
+    if (g_started.test() || g_closing.load() || !ShouldActivate(path, nullptr))
+    {
+        return;
+    }
     engine::runtime::RuntimeOptions options;
     options.module = g_module;
     options.loadPath = path;
+    options.features = GetFeatureRegistrations();
+    options.registerServices = RegisterEngineServices;
+    if (g_started.test_and_set() || g_closing.load())
+    {
+        return;
+    }
+
+    // 在投递异步工作之前固定本 DLL。即使 COM 释放最后一个对象，后台回调也必须有有效代码。
+    HMODULE pinned = nullptr;
+    if (!::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                              reinterpret_cast<PCWSTR>(&g_module), &pinned))
+    {
+        g_started.clear();
+        ::OutputDebugStringA("[loader] module pin failed\n");
+        return;
+    }
+    g_resident.store(true);
     if (FAILED(engine::runtime::Runtime::Instance().Initialize(options)))
     {
+        g_started.clear();
         ::OutputDebugStringA("[loader] runtime start failed\n");
+    }
+    else if (g_closing.load())
+    {
+        // CLOSE 可能到达于通过闸门之后、Runtime 接收会话之前。
+        Shutdown();
     }
 }
 } // namespace
 
 void StartFromShellService()
 {
-    if (ShouldActivate(LoadPath::ShellServiceObject, nullptr))
-    {
-        Start(LoadPath::ShellServiceObject);
-    }
+    Start(LoadPath::ShellServiceObject);
 }
 
 void StartFromInjection()
 {
-    // XAML 挂入可同步重入类工厂，不能在这里等待首次调用返回。
-    static constinit std::atomic_flag started{};
-    if (!started.test() && ShouldActivate(LoadPath::Injected, nullptr) && !started.test_and_set())
-    {
-        Start(LoadPath::Injected);
-    }
+    Start(LoadPath::Injected);
+}
+
+bool IsResident() noexcept
+{
+    return g_resident.load();
 }
 
 void Shutdown() noexcept
 {
+    g_closing.store(true);
     engine::runtime::Runtime::Instance().Shutdown(engine::runtime::ShutdownReason::Normal);
 }
 } // namespace gp::apps::loader
