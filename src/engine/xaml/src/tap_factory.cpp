@@ -193,7 +193,7 @@ struct TapFactory : winrt::implements<TapFactory, IClassFactory>
     {
         RETURN_HR_IF(E_POINTER, !result);
         *result = nullptr;
-        RETURN_HR_IF(CLASS_E_NOAGGREGATION, outer);
+        RETURN_HR_IF(CLASS_E_NOAGGREGATION, outer != nullptr);
         return safety::GuardedCall("xaml.create_tap", [&] {
             auto tap = winrt::make_self<Tap>(CurrentSession());
             return static_cast<IObjectWithSite*>(tap.get())->QueryInterface(iid, result);
