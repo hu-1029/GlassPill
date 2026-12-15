@@ -1,1 +1,2 @@
+add_subdirectory(registration)
 add_subdirectory(symbol_resolver)

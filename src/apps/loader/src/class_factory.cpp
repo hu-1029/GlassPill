@@ -1,7 +1,9 @@
+#include <gp/base/os/module.h>
 #include <gp/contracts/ids/ids.h>
 #include <gp/engine/runtime/runtime.h>
 #include <gp/engine/safety/guarded_call.h>
 #include <gp/engine/xaml/tap_factory.h>
+#include <gp/services/registration/registration.h>
 
 #include "loader.h"
 
@@ -85,13 +87,24 @@ STDAPI DllCanUnloadNow()
     return hr == S_OK ? S_OK : S_FALSE;
 }
 
-// B07-S3 在这两个入口接入注册服务，常规加载路径无需注册服务。
+// 注册与反注册仅由 regsvr32 或安装程序调用，常规 explorer 加载路径不会触达注册服务。
 STDAPI DllRegisterServer()
 {
-    return E_NOTIMPL;
+    return gp::engine::safety::GuardedCall("loader.register", []() -> HRESULT {
+        const HMODULE module =
+            gp::apps::loader::g_module ? gp::apps::loader::g_module : gp::base::os::GetCurrentModule();
+        const auto pathRes = gp::base::os::GetModulePath(module);
+        if (pathRes.Failed())
+        {
+            return pathRes.Error();
+        }
+        return gp::services::registration::RegisterLoader(pathRes.Value());
+    });
 }
 
 STDAPI DllUnregisterServer()
 {
-    return E_NOTIMPL;
+    return gp::engine::safety::GuardedCall("loader.unregister", []() -> HRESULT {
+        return gp::services::registration::UnregisterLoader();
+    });
 }

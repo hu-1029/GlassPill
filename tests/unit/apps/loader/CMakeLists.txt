@@ -10,6 +10,7 @@ gp_add_test(
         "${_loader_src}/gate.cpp"
         "${_loader_src}/services_setup.cpp"
     DEPS
+        gp::base_core
         gp::base_os
         gp::contracts_ids
         gp::engine_hook
@@ -17,6 +18,9 @@ gp_add_test(
         gp::engine_shell
         gp::engine_symbols
         gp::engine_xaml
+        gp::services_registration
+        advapi32
+        ole32
         shell32
         user32
         uuid
