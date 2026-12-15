@@ -2,7 +2,7 @@
 
 #include <gp/base/log/log.h>
 #include <gp/engine/hook/call_guard.h>
-#include <gp/engine/hook/reentrancy_guard.h>
+#include <gp/engine/hook/reentrancy.h>
 #include <gp/engine/safety/guarded_call.h>
 
 #include "../rules/early_attach.h"
@@ -64,6 +64,11 @@ HRESULT WINAPI EarlyAttach::Activate(HSTRING name, REFIID iid, void** factory) n
     const hook::ReentrancyGuard depth;
     const auto original = reinterpret_cast<decltype(&::RoGetActivationFactory)>(
         ::InterlockedCompareExchangePointer(&g_original, nullptr, nullptr));
+    // 事务回滚可能已经恢复了原指针槽。加载器自身的导入不在目标模块内。
+    if (!original)
+    {
+        return ::RoGetActivationFactory(name, iid, factory);
+    }
     const HRESULT hr = original(name, iid, factory);
     // 先确认工厂可用，在调用方取得工厂并创建宿主前完成挂入。保留原始返回值和输出。
     if (SUCCEEDED(hr) && !depth.IsReentrant() && name)
