@@ -1,0 +1,71 @@
+#pragma once
+
+#include <gp/engine/xaml/xaml_host.h>
+
+#include "property_writer.h"
+
+#include <list>
+#include <map>
+#include <set>
+
+namespace gp::engine::xaml::detail
+{
+class RuleStore final : private base::core::NonMovable
+{
+  public:
+    RuleStore(ElementMirror& mirror, uint32_t build, IPropertyWriter& writer);
+    ~RuleStore() noexcept;
+
+    HRESULT Apply(std::string_view owner, std::span<const ElementRule> rules);
+    HRESULT Update(std::string_view owner, std::wstring_view id, std::span<const PropertyAction> actions);
+    HRESULT Observe(std::string_view owner, std::wstring_view selector, RuleEngine::BoundsCallback callback);
+    HRESULT Remove(std::string_view owner) noexcept;
+    std::vector<RuleStats> Stats(std::string_view owner) const;
+    void OnChange(const TreeChange& change);
+
+  private:
+    struct Rule
+    {
+        std::string owner;
+        std::wstring id;
+        Selector selector;
+        bool enabled;
+        std::vector<PropertyAction> actions;
+        std::set<ElementHandle> hits;
+    };
+
+    struct Observer
+    {
+        std::string owner;
+        Selector selector;
+        RuleEngine::BoundsCallback callback;
+        std::map<ElementHandle, std::shared_ptr<void>> tokens;
+    };
+
+    struct Layer
+    {
+        const Rule* rule;
+        PropertyValue value;
+    };
+
+    using Key = std::pair<ElementHandle, PropertyId>;
+    struct Slot
+    {
+        std::shared_ptr<PropertyBinding> binding;
+        std::vector<Layer> layers;
+    };
+
+    void Match(Rule& rule, const ElementNode& node);
+    void Match(Observer& observer, const ElementNode& node);
+    void Write(const Rule& rule, const ElementNode& node, const PropertyAction& action);
+    void Revert(std::string_view owner, const Rule* rule = nullptr, ElementHandle handle = 0) noexcept;
+
+    ElementMirror& m_mirror;
+    uint32_t m_build;
+    IPropertyWriter& m_writer;
+    std::list<Rule> m_rules;
+    std::list<Observer> m_observers;
+    std::map<Key, Slot> m_slots;
+    std::vector<Key> m_order;
+};
+} // namespace gp::engine::xaml::detail

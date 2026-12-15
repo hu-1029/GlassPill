@@ -1,0 +1,49 @@
+#pragma once
+
+#include <gp/engine/xaml/rule_engine.h>
+
+#include <atomic>
+#include <optional>
+
+namespace gp::engine::xaml::detail
+{
+/// 每个元素属性独享一个绑定，原始本地值只在所属 UI 线程捕获和使用。
+class PropertyBinding : public std::enable_shared_from_this<PropertyBinding>
+{
+  public:
+    virtual ~PropertyBinding() = default;
+    HRESULT Write(const PropertyValue& value) noexcept;
+    void Restore() noexcept;
+    void Discard() noexcept
+    {
+        m_removed.store(true);
+    }
+
+  protected:
+    struct Original
+    {
+        bool unset;
+        std::shared_ptr<void> local; // 保留原始对象身份，本地 null 也与未设置区分。
+    };
+    virtual HRESULT Run(std::function<void()> task) = 0;
+    virtual Original ReadLocalValue() = 0;
+    virtual void SetValue(const PropertyValue& value) = 0;
+    virtual void SetLocalValue(const std::shared_ptr<void>& value) = 0;
+    virtual void ClearValue() = 0;
+
+  private:
+    std::optional<Original> m_original;
+    std::atomic<bool> m_removed{false};
+};
+
+struct IPropertyWriter
+{
+    virtual ~IPropertyWriter() = default;
+    virtual std::shared_ptr<PropertyBinding> Open(const ElementNode& node, PropertyId property) = 0;
+    /// 释放返回的令牌时撤销两个布局事件。
+    virtual std::shared_ptr<void> Observe(const ElementNode& node, RuleEngine::BoundsCallback callback) = 0;
+};
+
+std::unique_ptr<IPropertyWriter> MakePropertyWriter();
+void CaptureElementContext(ElementNode& node) noexcept;
+} // namespace gp::engine::xaml::detail

@@ -1,0 +1,69 @@
+#pragma once
+
+#include <gp/base/config/value.h>
+
+#include <cstdint>
+#include <span>
+#include <string_view>
+#include <variant>
+
+namespace gp::engine::xaml
+{
+enum class PropertyId
+{
+    Opacity,
+    Visibility,
+    Fill,
+    Background,
+    BorderBrush,
+    BorderThickness,
+    CornerRadius,
+    Margin,
+    Padding,
+    Width,
+    Height,
+    HorizontalAlignment
+};
+
+struct Thickness
+{
+    double left = 0;
+    double top = 0;
+    double right = 0;
+    double bottom = 0;
+};
+
+struct CornerRadius
+{
+    double topLeft = 0;
+    double topRight = 0;
+    double bottomRight = 0;
+    double bottomLeft = 0;
+};
+
+struct HostBackdropAcrylicSpec
+{
+    base::config::Color tint;
+    double tintOpacity;
+    double luminosityOpacity;
+};
+
+/// Visibility 使用 bool（true 为可见），HorizontalAlignment 使用系统枚举的整数值。
+using PropertyValue =
+    std::variant<double, bool, base::config::Color, HostBackdropAcrylicSpec, Thickness, CornerRadius, int32_t>;
+
+struct PropertyAction
+{
+    PropertyId property;
+    PropertyValue value;
+};
+
+struct ElementRule
+{
+    std::wstring_view id;
+    std::wstring_view selector;
+    uint32_t minBuild = 0;
+    uint32_t maxBuild = 0; // 两端均包含，零表示没有该方向的限制。
+    std::span<const PropertyAction> actions;
+};
+} // namespace gp::engine::xaml

@@ -4,10 +4,15 @@ gp_add_library(
     NAME engine_xaml
     SOURCES
         src/element_mirror.cpp
+        src/rule_engine.cpp
+        src/rule_store.cpp
+        src/selector.cpp
         src/tap_factory.cpp
         src/tree_session.cpp
         src/xaml_host.cpp
+        src/xaml_property_writer.cpp
     PUBLIC_DEPS
+        gp::base_config
         gp::base_core
     PRIVATE_DEPS
         gp::base_log

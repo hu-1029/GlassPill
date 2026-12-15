@@ -1,0 +1,250 @@
+#include <gp/engine/runtime/engine_thread.h>
+#include <gp/engine/xaml/rule_engine.h>
+
+#include "rule_store.h"
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <utility>
+
+namespace
+{
+using namespace gp::engine::xaml;
+using detail::RuleStore;
+using Id = PropertyId;
+using Key = std::pair<ElementHandle, Id>;
+
+struct FakeWriter final : detail::IPropertyWriter
+{
+    struct Target final : detail::PropertyBinding
+    {
+        Target(FakeWriter& source, Key target) : writer(source), key(target) {}
+        FakeWriter& writer;
+        Key key;
+
+        HRESULT Run(std::function<void()> task) override
+        {
+            task();
+            return S_OK;
+        }
+
+        Original ReadLocalValue() override
+        {
+            ++writer.reads[key];
+            const auto it = writer.values.find(key);
+            return {it == writer.values.end(), it == writer.values.end() ? nullptr : it->second};
+        }
+
+        void SetValue(const PropertyValue& value) override
+        {
+            ++writer.writes;
+            writer.values[key] = std::make_shared<PropertyValue>(value);
+        }
+
+        void SetLocalValue(const std::shared_ptr<void>& original) override
+        {
+            writer.restored.push_back(key);
+            writer.values[key] = std::static_pointer_cast<PropertyValue>(original);
+        }
+
+        void ClearValue() override
+        {
+            writer.cleared.push_back(key);
+            writer.values.erase(key);
+        }
+    };
+
+    struct Watch
+    {
+        ElementHandle handle;
+        RuleEngine::BoundsCallback notify;
+    };
+
+    std::map<Key, std::shared_ptr<PropertyValue>> values;
+    std::map<Key, size_t> reads;
+    std::vector<Key> restored;
+    std::vector<Key> cleared;
+    std::map<ElementHandle, std::weak_ptr<Watch>> watches;
+    int writes = 0;
+
+    std::shared_ptr<detail::PropertyBinding> Open(const ElementNode& node, Id property) override
+    {
+        if (property == Id::Fill && node.type == L"Grid")
+        {
+            return {};
+        }
+        return std::make_shared<Target>(*this, Key{node.handle, property});
+    }
+
+    std::shared_ptr<void> Observe(const ElementNode& node, RuleEngine::BoundsCallback callback) override
+    {
+        auto watch = std::make_shared<Watch>(Watch{node.handle, std::move(callback)});
+        watches[node.handle] = watch;
+        return watch;
+    }
+
+    double Number(ElementHandle handle, Id property)
+    {
+        return std::get<double>(*values.at({handle, property}));
+    }
+};
+
+class RuleEngineTest : public testing::Test
+{
+  protected:
+    ElementMirror tree;
+    FakeWriter writer;
+    RuleStore store{tree, 22621, writer};
+
+    void SetUp() override
+    {
+        ASSERT_EQ(S_OK, tree.OnAdd(0, {1, L"Grid", L"Main"}));
+        ASSERT_EQ(S_OK, tree.OnAdd(1, {2, L"Border", L"Panel"}));
+    }
+
+    void Add(ElementHandle handle, ElementHandle parent, std::wstring type)
+    {
+        ASSERT_EQ(S_OK, tree.OnAdd(parent, {handle, std::move(type)}));
+        store.OnChange({TreeChange::Kind::Add, handle});
+    }
+};
+
+TEST_F(RuleEngineTest, BuildRangeIsInclusiveAndNewElementsAreMatchedOnce)
+{
+    const PropertyAction actions[]{{Id::Opacity, 0.25}};
+    const ElementRule rules[]{
+        {L"future", L"*", 26100, 0, actions},
+        {L"old", L"*", 0, 22620, actions},
+        {L"current", L"Grid > Border", 22621, 22621, actions},
+    };
+    ASSERT_EQ(S_OK, store.Apply("test", rules));
+    EXPECT_EQ(1, writer.writes);
+    Add(3, 1, L"Border");
+    Add(3, 1, L"Border");
+    EXPECT_EQ(2, writer.writes);
+    const auto stats = store.Stats("test");
+    ASSERT_EQ(3U, stats.size());
+    EXPECT_EQ(0U, stats[0].hits);
+    EXPECT_EQ(0U, stats[1].hits);
+    EXPECT_EQ(2U, stats[2].hits);
+    EXPECT_EQ(0.25, writer.Number(3, Id::Opacity));
+    ASSERT_EQ(S_OK, tree.OnRemove(3));
+    store.OnChange({TreeChange::Kind::Remove, 3});
+    EXPECT_EQ(1U, store.Stats("test").at(2).hits);
+    EXPECT_EQ(S_OK, store.Remove("test"));
+    EXPECT_EQ((std::vector<Key>{{2, Id::Opacity}}), writer.cleared);
+}
+
+TEST_F(RuleEngineTest, FirstSnapshotAndReverseRestorationPreserveLocalNullAndUnset)
+{
+    const Key opacity{2, Id::Opacity};
+    const Key background{2, Id::Background};
+    const auto original = std::make_shared<PropertyValue>(0.85);
+    writer.values[opacity] = original;
+    writer.values[background] = nullptr;
+    const PropertyAction first[]{{Id::Opacity, 0.1}, {Id::Width, 120.0}, {Id::Background, gp::base::config::Color{}}};
+    const PropertyAction last[]{{Id::Opacity, 0.6}, {Id::Height, 48.0}};
+    const ElementRule rules[]{{L"first", L"Border", 0, 0, first}, {L"last", L"*#Panel", 0, 0, last}};
+    ASSERT_EQ(S_OK, store.Apply("test", rules));
+    EXPECT_EQ(1U, writer.reads[opacity]);
+    EXPECT_EQ(0.6, writer.Number(2, Id::Opacity));
+    EXPECT_EQ(S_OK, store.Remove("test"));
+    EXPECT_EQ((std::vector<Key>{background, opacity}), writer.restored);
+    EXPECT_EQ((std::vector<Key>{{2, Id::Height}, {2, Id::Width}}), writer.cleared);
+    EXPECT_EQ(original, writer.values.at(opacity));
+    EXPECT_EQ(nullptr, writer.values.at(background));
+    EXPECT_EQ(S_FALSE, store.Remove("test"));
+}
+
+TEST_F(RuleEngineTest, OwnersRevealPreviousLayerAndIgnoreInvalidActions)
+{
+    const PropertyAction first[]{{Id::Fill, gp::base::config::Color{}}, {Id::Opacity, false}, {Id::Width, 80.0}};
+    const PropertyAction next[]{{Id::Width, 100.0}};
+    const ElementRule a[]{{L"base", L"Grid", 0, 0, first}};
+    const ElementRule b[]{{L"top", L"Grid", 0, 0, next}};
+    EXPECT_EQ(S_OK, store.Apply("a", a));
+    EXPECT_EQ(1, writer.writes);
+    EXPECT_EQ(S_OK, store.Apply("b", b));
+    EXPECT_EQ(100.0, writer.Number(1, Id::Width));
+    EXPECT_EQ(S_OK, store.Remove("b"));
+    EXPECT_EQ(80.0, writer.Number(1, Id::Width));
+    EXPECT_TRUE(writer.cleared.empty());
+    EXPECT_EQ(1U, writer.reads.at({1, Id::Width}));
+    EXPECT_EQ(S_OK, store.Apply("b", b));
+    EXPECT_EQ(S_OK, store.Remove("a"));
+    EXPECT_EQ(100.0, writer.Number(1, Id::Width));
+    EXPECT_EQ(S_OK, store.Remove("b"));
+    EXPECT_EQ(1U, writer.cleared.size());
+}
+
+TEST_F(RuleEngineTest, UpdatesReuseHitsAndCopyActionsForFutureElements)
+{
+    {
+        std::wstring selector = L"Border";
+        const PropertyAction initial[]{{Id::Opacity, 0.5}, {Id::Width, 90.0}};
+        const ElementRule rules[]{{L"panel", selector, 0, 0, initial}};
+        ASSERT_EQ(S_OK, store.Apply("test", rules));
+    }
+    const ElementRule broken[]{{L"bad", L"Grid >", 0, 0, {}}};
+    EXPECT_EQ(E_INVALIDARG, store.Apply("test", broken));
+    // 模拟新节点已在镜像但通知尚未到达。更新操作不能重新扫描。
+    ASSERT_EQ(S_OK, tree.OnAdd(1, {3, L"Border"}));
+    const PropertyAction update[]{{Id::Width, 130.0}};
+    ASSERT_EQ(S_OK, store.Update("test", L"panel", update));
+    EXPECT_EQ(3, writer.writes);
+    EXPECT_EQ(130.0, writer.Number(2, Id::Width));
+    EXPECT_FALSE(writer.values.contains({3, Id::Width}));
+    store.OnChange({TreeChange::Kind::Add, 3});
+    EXPECT_EQ(130.0, writer.Number(3, Id::Width));
+    EXPECT_EQ(0.5, writer.Number(3, Id::Opacity));
+}
+
+TEST_F(RuleEngineTest, BoundsFollowNewElementsAndStopOnRemoval)
+{
+    int calls = 0;
+    ASSERT_EQ(S_OK, store.Observe("watch", L"Grid Border", [&](ElementHandle handle, RECT bounds) {
+        EXPECT_EQ(3U, handle);
+        EXPECT_EQ(40, bounds.right);
+        ++calls;
+    }));
+    EXPECT_FALSE(writer.watches[2].expired());
+    Add(3, 1, L"Border");
+    ASSERT_FALSE(writer.watches[3].expired());
+    writer.watches[3].lock()->notify(3, RECT{0, 0, 40, 32});
+    EXPECT_EQ(1, calls);
+    ASSERT_EQ(S_OK, tree.OnRemove(3));
+    store.OnChange({TreeChange::Kind::Remove, 3});
+    EXPECT_TRUE(writer.watches[3].expired());
+    ASSERT_EQ(S_OK, store.Remove("watch"));
+    EXPECT_TRUE(writer.watches[2].expired());
+}
+
+TEST_F(RuleEngineTest, LateParentAndReparentReevaluateDescendants)
+{
+    const PropertyAction actions[]{{Id::Width, 50.0}};
+    const ElementRule rules[]{{L"item", L"Grid Button", 0, 0, actions}};
+    ASSERT_EQ(S_OK, store.Apply("test", rules));
+    Add(4, 3, L"Button");
+    EXPECT_EQ(0, writer.writes);
+    Add(3, 1, L"Border");
+    EXPECT_EQ(1, writer.writes);
+    Add(3, 0, L"Border");
+    EXPECT_EQ(1U, writer.cleared.size());
+}
+
+TEST(RuleEnginePublicTest, PublicApiOwnsRulesAndSkipsMissingUiContext)
+{
+    gp::engine::runtime::EngineThread thread;
+    XamlHost host(thread);
+    ASSERT_EQ(S_OK, host.Mirror().OnAdd(0, {1, L"Border"}));
+    RuleEngine engine(host, 26100);
+    const PropertyAction actions[]{{Id::Background, HostBackdropAcrylicSpec{{30, 40, 50, 255}, 0.5, 0.6}}};
+    const ElementRule rules[]{{L"acrylic", L"Border", 0, 0, actions}};
+    ASSERT_EQ(S_OK, engine.ApplyRuleSet("test", rules));
+    EXPECT_EQ(1U, engine.Stats("test").at(0).hits);
+    EXPECT_EQ(S_OK, engine.UpdateValues("test", L"acrylic", actions));
+    EXPECT_EQ(S_OK, engine.RemoveRuleSet("test"));
+    EXPECT_TRUE(engine.Stats("test").empty());
+}
+} // namespace

@@ -4,6 +4,7 @@
 #include <gp/base/core/win32.h>
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -11,6 +12,11 @@
 
 namespace gp::engine::xaml
 {
+namespace detail
+{
+struct ElementContext;
+}
+
 using ElementHandle = uint64_t;
 
 struct ElementNode
@@ -21,6 +27,9 @@ struct ElementNode
     ElementHandle parent = 0;
     std::vector<ElementHandle> children;
     DWORD threadId = 0;
+    // 诊断回调采集的只读匹配依据，规则写入不改变这份快照。
+    std::unordered_map<std::wstring, std::wstring> properties;
+    std::shared_ptr<detail::ElementContext> context;
 };
 
 /// 所有查询都返回独立快照，不把受锁保护的指针或迭代器交给调用方。

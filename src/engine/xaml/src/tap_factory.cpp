@@ -3,6 +3,7 @@
 #include <gp/engine/safety/guarded_call.h>
 #include <gp/engine/xaml/tap_factory.h>
 
+#include "property_writer.h"
 #include "resolve_element.h"
 #include "tree_session.h"
 
@@ -166,6 +167,7 @@ struct Tap : winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCallback2
                 {
                     node.name.assign(element.Name, ::SysStringLen(element.Name));
                 }
+                CaptureElementContext(node);
                 const auto index = node.parent ? std::optional<uint32_t>(relation.ChildIndex) : std::nullopt;
                 RETURN_IF_FAILED(session->Post(TreeChange::Kind::Add, std::move(node), index));
             }

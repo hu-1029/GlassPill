@@ -1,0 +1,11 @@
+[
+  { "handle": 1, "parent": 0, "type": "Taskbar.TaskbarFrame", "name": "Frame" },
+  { "handle": 2, "parent": 1, "type": "Windows.UI.Xaml.Controls.Grid", "name": "RootGrid" },
+  { "handle": 3, "parent": 2, "type": "Taskbar.TaskbarBackground", "name": "Background" },
+  { "handle": 4, "parent": 3, "type": "Windows.UI.Xaml.Shapes.Rectangle", "name": "BackgroundFill",
+    "properties": { "Visibility": "Visible", "Opacity": "1", "Tag": "Main Bar" } },
+  { "handle": 5, "parent": 2, "type": "Grid", "name": "Buttons" },
+  { "handle": 6, "parent": 5, "type": "Button", "name": "Start" },
+  { "handle": 7, "parent": 6, "type": "TextBlock", "name": "Label" },
+  { "handle": 8, "parent": 0, "type": "Taskbar.TaskbarFrame", "name": "Secondary" }
+]
