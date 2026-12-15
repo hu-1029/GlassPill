@@ -13,6 +13,18 @@ namespace gp::engine::xaml::detail
 {
 struct UiDispatcher::Batch
 {
+    explicit Batch(DWORD id) : threadId(id) {}
+
+    ~Batch() noexcept
+    {
+        // TryEnqueue 已接受但队列在执行前关闭时，只有委托释放能观测到丢弃。
+        if (!tasks.empty())
+        {
+            GP_LOG_WARN("xaml", "Dispatcher dropped {} operations on thread {}", tasks.size(), threadId);
+        }
+    }
+
+    DWORD threadId;
     std::vector<Task> tasks;
 };
 
@@ -48,7 +60,7 @@ try
             pending->tasks.push_back(std::move(task));
             return S_OK;
         }
-        batch = std::make_shared<Batch>();
+        batch = std::make_shared<Batch>(threadId);
         batch->tasks.push_back(std::move(task));
         m_pending = batch;
     }
@@ -61,7 +73,8 @@ try
                 self->m_pending.reset();
             }
             // 截断本批后再运行，重入写入交给下一次投递。
-            for (auto& item : batch->tasks)
+            const auto tasks = std::exchange(batch->tasks, {});
+            for (const auto& item : tasks)
             {
                 const auto result = safety::GuardedCall("xaml.ui", item);
                 if (FAILED(result))
@@ -75,10 +88,13 @@ try
     });
     if (FAILED(hr))
     {
-        const std::lock_guard guard(m_mutex);
-        m_pending.reset();
+        {
+            const std::lock_guard guard(m_mutex);
+            m_pending.reset();
+        }
         GP_LOG_WARN("xaml", "Dispatcher unavailable on thread {}, dropped {} operations: 0x{:08X}", threadId,
                     batch->tasks.size(), static_cast<DWORD>(hr));
+        batch->tasks.clear();
     }
     return hr;
 }

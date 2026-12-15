@@ -1,9 +1,14 @@
-#include "xaml_animation.h"
+#include <gp/base/core/win32.h>
+
+// Win32 的函数式宏会吞掉 IStoryboard::GetCurrentTime 的 ABI 输出参数。
+// 仅在本翻译单元、首次引入 WinRT 投影前解除宏定义。
+#undef GetCurrentTime
 
 #include <gp/base/log/log.h>
 #include <gp/engine/safety/guarded_call.h>
 
 #include "transition.h"
+#include "xaml_animation.h"
 
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.System.h>
