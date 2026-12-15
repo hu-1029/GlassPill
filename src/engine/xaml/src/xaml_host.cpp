@@ -73,6 +73,41 @@ try
 }
 CATCH_RETURN()
 
+HRESULT XamlHost::AttachExternal() noexcept
+try
+{
+    if (m_impl->session && !m_impl->session->Closed())
+    {
+        return S_FALSE;
+    }
+
+    auto session = std::make_shared<detail::TreeSession>(m_impl->engine, m_impl->tree);
+    RETURN_IF_FAILED(detail::PublishSession(session));
+    m_impl->session = std::move(session);
+    return S_OK;
+}
+CATCH_RETURN()
+
+HRESULT XamlHost::WaitUntilReady(DWORD timeoutMs) const noexcept
+{
+    const auto session = m_impl->session;
+    if (!session)
+    {
+        return E_NOT_VALID_STATE;
+    }
+
+    const ULONGLONG start = ::GetTickCount64();
+    RETURN_IF_FAILED(session->WaitForAdvised(timeoutMs));
+
+    DWORD remaining = timeoutMs;
+    if (timeoutMs != INFINITE)
+    {
+        const ULONGLONG elapsed = ::GetTickCount64() - start;
+        remaining = elapsed >= timeoutMs ? 0U : static_cast<DWORD>(timeoutMs - elapsed);
+    }
+    return m_impl->engine.InvokeSync([] {}, remaining);
+}
+
 void XamlHost::Detach() noexcept
 {
     if (auto session = std::exchange(m_impl->session, {}))

@@ -1,4 +1,5 @@
 #include <gp/engine/runtime/engine_thread.h>
+#include <gp/engine/xaml/inspector.h>
 #include <gp/engine/xaml/tap_factory.h>
 #include <gp/engine/xaml/xaml_host.h>
 
@@ -116,6 +117,50 @@ TEST(XamlHostTest, ClosingSessionDiscardsQueuedEventsBeforeReattach)
     old->Close();
     EXPECT_EQ(std::vector<ElementHandle>{3}, tree->mirror.Roots());
     current->Close();
+    EXPECT_EQ(S_OK, engine.Stop(5000));
+}
+
+TEST(XamlHostTest, ExternalAttachAndInspectTreeOffline)
+{
+    EngineThread engine;
+    ASSERT_EQ(S_OK, engine.Start());
+    XamlHost host(engine);
+
+    EXPECT_EQ(E_NOT_VALID_STATE, host.WaitUntilReady(10));
+    ASSERT_EQ(S_OK, host.AttachExternal());
+    EXPECT_EQ(S_FALSE, host.AttachExternal());
+    EXPECT_EQ(HRESULT_FROM_WIN32(ERROR_TIMEOUT), host.WaitUntilReady(10));
+
+    const auto session = gp::engine::xaml::detail::CurrentSession();
+    ASSERT_TRUE(session);
+    session->MarkAdvised(S_OK);
+    EXPECT_EQ(S_OK, host.WaitUntilReady(1000));
+
+    ElementNode root{10, L"Taskbar.TaskbarFrame", L"Frame", 0, {}, 101};
+    root.properties[L"Visibility"] = L"Visible";
+    ElementNode child{20, L"Windows.UI.Xaml.Shapes.Rectangle", L"BackgroundFill", 10, {}, 101};
+    child.properties[L"Visibility"] = L"Collapsed";
+    ASSERT_EQ(S_OK, host.Mirror().OnAdd(0, std::move(root)));
+    ASSERT_EQ(S_OK, host.Mirror().OnAdd(10, std::move(child)));
+
+    std::vector<gp::engine::xaml::ElementSnapshot> snapshots;
+    ASSERT_EQ(S_OK, gp::engine::xaml::InspectTree(host.Mirror(), snapshots, 1000));
+    ASSERT_EQ(2U, snapshots.size());
+    EXPECT_EQ(10U, snapshots[0].handle);
+    EXPECT_EQ(L"Taskbar.TaskbarFrame", snapshots[0].type);
+    EXPECT_EQ(L"Frame", snapshots[0].name);
+    EXPECT_EQ(1U, snapshots[0].childCount);
+    EXPECT_EQ(L"Visible", snapshots[0].visibility);
+    EXPECT_FALSE(snapshots[0].inspected);
+
+    EXPECT_EQ(20U, snapshots[1].handle);
+    EXPECT_EQ(10U, snapshots[1].parent);
+    EXPECT_EQ(L"BackgroundFill", snapshots[1].name);
+    EXPECT_EQ(0U, snapshots[1].childCount);
+    EXPECT_EQ(L"Collapsed", snapshots[1].visibility);
+
+    host.Detach();
+    EXPECT_EQ(E_NOT_VALID_STATE, host.WaitUntilReady(10));
     EXPECT_EQ(S_OK, engine.Stop(5000));
 }
 } // namespace

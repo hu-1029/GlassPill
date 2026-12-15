@@ -35,6 +35,7 @@ HRESULT PublishSession(const std::shared_ptr<TreeSession>& session) noexcept
 TreeSession::TreeSession(runtime::EngineThread& engine, std::shared_ptr<TreeState> tree)
     : m_engine(engine), m_tree(std::move(tree))
 {
+    m_readyEvent.reset(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
 }
 
 HRESULT TreeSession::Bind(const std::shared_ptr<Site>& site) noexcept
@@ -54,6 +55,34 @@ std::shared_ptr<Site> TreeSession::GetSite() const noexcept
     return m_site;
 }
 
+void TreeSession::MarkAdvised(HRESULT result) noexcept
+{
+    HRESULT expected = E_PENDING;
+    m_readyResult.compare_exchange_strong(expected, result);
+    if (m_readyEvent)
+    {
+        m_readyEvent.SetEvent();
+    }
+}
+
+HRESULT TreeSession::WaitForAdvised(DWORD timeoutMs) const noexcept
+{
+    if (!m_readyEvent)
+    {
+        return E_HANDLE;
+    }
+    const DWORD waitResult = ::WaitForSingleObject(m_readyEvent.get(), timeoutMs);
+    if (waitResult == WAIT_OBJECT_0)
+    {
+        return m_readyResult.load();
+    }
+    if (waitResult == WAIT_TIMEOUT)
+    {
+        return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+    }
+    return HRESULT_FROM_WIN32(::GetLastError());
+}
+
 void TreeSession::Close() noexcept
 {
     // 不在锁内释放 COM 引用，避免 Release 重入 SetSite。
@@ -68,6 +97,7 @@ void TreeSession::Close() noexcept
         m_tree->mirror.Clear();
         m_closed.store(true);
     }
+    MarkAdvised(E_ABORT);
     m_closed.notify_all();
 }
 

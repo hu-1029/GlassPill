@@ -12,6 +12,7 @@ gp_add_library(
         src/ui_dispatcher.cpp
         src/xaml_animation.cpp
         src/xaml_host.cpp
+        src/xaml_inspector.cpp
         src/xaml_property_writer.cpp
     PUBLIC_DEPS
         gp::base_config

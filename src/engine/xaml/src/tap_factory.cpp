@@ -70,7 +70,9 @@ HRESULT Listen(const std::shared_ptr<TreeSession>& session, IVisualTreeServiceCa
         return S_FALSE;
     }
     // Advise 会同步回放已有树，不能在 SetSite 所在的 UI 线程执行，也不能持锁。
-    RETURN_IF_FAILED(service->AdviseVisualTreeChange(callback));
+    const HRESULT adviseHr = service->AdviseVisualTreeChange(callback);
+    session->MarkAdvised(adviseHr);
+    RETURN_IF_FAILED(adviseHr);
     // Detach 可以早于 Advise 返回。原子等待没有轮询，撤销始终在同一 MTA 且仅执行一次。
     session->WaitForClose();
     return service->UnadviseVisualTreeChange(callback);

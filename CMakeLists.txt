@@ -36,6 +36,7 @@ option(GP_BUILD_TESTS "Build unit tests" ON)
 add_subdirectory(src)
 add_subdirectory(tools/smoke)
 add_subdirectory(tools/sym_probe)
+add_subdirectory(tools/xaml_dump)
 
 if(GP_BUILD_TESTS)
     enable_testing()

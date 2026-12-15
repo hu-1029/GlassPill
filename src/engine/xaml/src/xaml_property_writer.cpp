@@ -1,6 +1,7 @@
 #include <gp/base/log/log.h>
 #include <gp/engine/safety/guarded_call.h>
 
+#include "element_context.h"
 #include "property_writer.h"
 #include "resolve_element.h"
 #include "ui_dispatcher.h"
@@ -29,18 +30,6 @@ namespace foundation = winrt::Windows::Foundation;
 namespace system = winrt::Windows::System;
 using Object = foundation::IInspectable;
 using Property = x::DependencyProperty;
-
-struct ElementContext
-{
-    DWORD threadId = 0;
-    std::shared_ptr<UiDispatcher> dispatcher;
-    winrt::weak_ref<x::FrameworkElement> target;
-
-    HRESULT Enqueue(UiDispatcher::Task task) const noexcept
-    {
-        return dispatcher->RunOn(threadId, std::move(task));
-    }
-};
 
 void CaptureElementContext(ElementNode& node) noexcept
 {

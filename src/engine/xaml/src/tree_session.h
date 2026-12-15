@@ -3,6 +3,8 @@
 #include <gp/engine/runtime/engine_thread.h>
 #include <gp/engine/xaml/xaml_host.h>
 
+#include <wil/resource.h>
+
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -28,6 +30,8 @@ class TreeSession final : public std::enable_shared_from_this<TreeSession>
     HRESULT Bind(const std::shared_ptr<Site>& site) noexcept;
     [[nodiscard]] std::shared_ptr<Site> GetSite() const noexcept;
     HRESULT Post(TreeChange::Kind kind, ElementNode node, std::optional<uint32_t> index) noexcept;
+    void MarkAdvised(HRESULT result) noexcept;
+    HRESULT WaitForAdvised(DWORD timeoutMs) const noexcept;
     void Close() noexcept;
     [[nodiscard]] bool Closed() const noexcept
     {
@@ -44,6 +48,8 @@ class TreeSession final : public std::enable_shared_from_this<TreeSession>
     runtime::EngineThread& m_engine;
     std::shared_ptr<TreeState> m_tree;
     std::atomic<bool> m_closed{false};
+    std::atomic<HRESULT> m_readyResult{E_PENDING};
+    wil::unique_event m_readyEvent;
     std::shared_ptr<Site> m_site;
 };
 

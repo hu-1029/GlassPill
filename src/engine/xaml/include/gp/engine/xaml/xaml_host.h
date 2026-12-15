@@ -37,6 +37,11 @@ class XamlHost final : private base::core::NonMovable
     /// 串行调用 Attach 和 Detach。成功表示诊断连接已发起，订阅异步建立。
     /// XAML 尚未加载时返回 E_NOT_VALID_STATE，已有连接返回 S_FALSE。
     HRESULT Attach() noexcept;
+    /// 发布被动会话以承接外部通过 InitializeXamlDiagnosticsEx 注入的 TAP（不主动调用诊断初始化）。
+    /// 已有连接时返回 S_FALSE。
+    HRESULT AttachExternal() noexcept;
+    /// 等待 TAP 完成首次可视树回放（AdviseVisualTreeChange）并排空引擎线程上的初始变更队列。
+    HRESULT WaitUntilReady(DWORD timeoutMs) const noexcept;
     /// 立即停用本次连接并清空镜像，后台撤销诊断订阅，不等待 UI 线程。
     void Detach() noexcept;
     [[nodiscard]] ElementMirror& Mirror() noexcept;

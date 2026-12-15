@@ -15,6 +15,7 @@ set(_gp_test_layers
     ui
     features
     apps
+    tools
 )
 
 foreach(_layer IN LISTS _gp_test_layers)
