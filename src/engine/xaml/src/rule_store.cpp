@@ -6,7 +6,6 @@
 #include <wil/result.h>
 
 #include <algorithm>
-#include <cmath>
 #include <utility>
 
 namespace gp::engine::xaml::detail
@@ -75,17 +74,18 @@ void PropertyBinding::Restore() noexcept
 {
     const HRESULT hr = safety::GuardedCall("xaml.restore", [&] {
         return Run([self = shared_from_this()] {
-            if (!self->m_removed.load() && self->m_original)
+            // 即使目标已销毁或还原抛出异常，原值也在本次 UI 任务结束时释放。
+            const auto original = std::exchange(self->m_original, std::nullopt);
+            if (!self->m_removed.load() && original)
             {
-                if (self->m_original->unset)
+                if (original->unset)
                 {
                     self->ClearValue();
                 }
                 else
                 {
-                    self->SetLocalValue(self->m_original->local);
+                    self->SetLocalValue(original->local);
                 }
-                self->m_original.reset();
             }
         });
     });
@@ -240,7 +240,15 @@ void RuleStore::Write(const Rule& rule, const ElementNode& node, const PropertyA
             auto binding = m_writer.Open(node, action.property);
             RETURN_HR_IF(E_NOINTERFACE, !binding);
             it = m_slots.emplace(key, Slot{std::move(binding), {}}).first;
-            m_order.push_back(key);
+            try
+            {
+                m_order.push_back(key);
+            }
+            catch (...)
+            {
+                m_slots.erase(it);
+                throw;
+            }
         }
         auto& slot = it->second;
         // 先分配记录，避免写入成功后无法记住还原所需的层次。

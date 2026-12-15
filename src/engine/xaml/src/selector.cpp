@@ -1,4 +1,3 @@
-#include <gp/base/core/strings.h>
 #include <gp/base/log/log.h>
 #include <gp/engine/xaml/selector.h>
 
@@ -206,7 +205,7 @@ gp::Result<Selector> ParseSelector(std::wstring_view text) noexcept
     auto parsed = ParseSelector(text, error);
     if (!parsed)
     {
-        GP_LOG_WARN("xaml", "Invalid selector at offset {}: {}", error.position, base::core::WideToUtf8(error.message));
+        GP_LOG_WARN("xaml", "Invalid selector at offset {}", error.position);
     }
     return parsed;
 }

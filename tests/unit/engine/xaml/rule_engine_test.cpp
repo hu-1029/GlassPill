@@ -5,7 +5,6 @@
 
 #include <gtest/gtest.h>
 
-#include <array>
 #include <utility>
 
 namespace
@@ -25,7 +24,14 @@ struct FakeWriter final : detail::IPropertyWriter
 
         HRESULT Run(std::function<void()> task) override
         {
-            task();
+            if (writer.defer)
+            {
+                writer.queue.push_back(std::move(task));
+            }
+            else
+            {
+                task();
+            }
             return S_OK;
         }
 
@@ -67,6 +73,8 @@ struct FakeWriter final : detail::IPropertyWriter
     std::vector<Key> cleared;
     std::map<ElementHandle, std::weak_ptr<Watch>> watches;
     int writes = 0;
+    bool defer = false;
+    std::vector<std::function<void()>> queue;
 
     std::shared_ptr<detail::PropertyBinding> Open(const ElementNode& node, Id property) override
     {
@@ -198,6 +206,30 @@ TEST_F(RuleEngineTest, UpdatesReuseHitsAndCopyActionsForFutureElements)
     store.OnChange({TreeChange::Kind::Add, 3});
     EXPECT_EQ(130.0, writer.Number(3, Id::Width));
     EXPECT_EQ(0.5, writer.Number(3, Id::Opacity));
+}
+
+TEST_F(RuleEngineTest, RemovalCancelsPendingWritesAndReleasesOriginalOnUiQueue)
+{
+    const Key key{2, Id::Opacity};
+    writer.values[key] = std::make_shared<PropertyValue>(0.8);
+    const std::weak_ptr<PropertyValue> original = writer.values.at(key);
+    const PropertyAction actions[]{{Id::Opacity, 0.1}};
+    const ElementRule rules[]{{L"panel", L"Border", 0, 0, actions}};
+    ASSERT_EQ(S_OK, store.Apply("test", rules));
+    ASSERT_EQ(1, writer.writes);
+    writer.defer = true;
+    ASSERT_EQ(S_OK, store.Update("test", L"panel", actions));
+    ASSERT_EQ(S_OK, tree.OnRemove(2));
+    store.OnChange({TreeChange::Kind::Remove, 2});
+    ASSERT_EQ(2U, writer.queue.size());
+    EXPECT_FALSE(original.expired());
+    writer.queue[0]();
+    EXPECT_EQ(1, writer.writes);
+    EXPECT_FALSE(original.expired());
+    writer.queue[1]();
+    EXPECT_TRUE(original.expired());
+    EXPECT_TRUE(writer.restored.empty());
+    EXPECT_TRUE(writer.cleared.empty());
 }
 
 TEST_F(RuleEngineTest, BoundsFollowNewElementsAndStopOnRemoval)

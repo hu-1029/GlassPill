@@ -16,7 +16,9 @@ class PropertyBinding : public std::enable_shared_from_this<PropertyBinding>
     void Restore() noexcept;
     void Discard() noexcept
     {
+        // 立刻使队列中的旧写入失效，仍需在原 UI 线程释放已保存的本地对象。
         m_removed.store(true);
+        Restore();
     }
 
   protected:
