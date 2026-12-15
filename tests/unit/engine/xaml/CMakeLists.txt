@@ -3,6 +3,7 @@ find_package(nlohmann_json CONFIG REQUIRED)
 gp_add_test(
     NAME engine_xaml
     SOURCES
+        animation_test.cpp
         element_mirror_test.cpp
         rule_engine_test.cpp
         selector_test.cpp

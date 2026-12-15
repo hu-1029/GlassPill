@@ -42,20 +42,23 @@ struct FakeWriter final : detail::IPropertyWriter
             return {it == writer.values.end(), it == writer.values.end() ? nullptr : it->second};
         }
 
-        void SetValue(const PropertyValue& value) override
+        void SetValue(const PropertyValue& value, TransitionSpec transition) override
         {
+            writer.transitions[key] = transition;
             ++writer.writes;
             writer.values[key] = std::make_shared<PropertyValue>(value);
         }
 
-        void SetLocalValue(const std::shared_ptr<void>& original) override
+        void SetLocalValue(const std::shared_ptr<void>& original, TransitionSpec transition) override
         {
+            writer.transitions[key] = transition;
             writer.restored.push_back(key);
             writer.values[key] = std::static_pointer_cast<PropertyValue>(original);
         }
 
-        void ClearValue() override
+        void ClearValue(TransitionSpec transition) override
         {
+            writer.transitions[key] = transition;
             writer.cleared.push_back(key);
             writer.values.erase(key);
         }
@@ -69,6 +72,7 @@ struct FakeWriter final : detail::IPropertyWriter
 
     std::map<Key, std::shared_ptr<PropertyValue>> values;
     std::map<Key, size_t> reads;
+    std::map<Key, TransitionSpec> transitions;
     std::vector<Key> restored;
     std::vector<Key> cleared;
     std::map<ElementHandle, std::weak_ptr<Watch>> watches;
@@ -208,6 +212,53 @@ TEST_F(RuleEngineTest, UpdatesReuseHitsAndCopyActionsForFutureElements)
     EXPECT_EQ(0.5, writer.Number(3, Id::Opacity));
 }
 
+TEST_F(RuleEngineTest, TransitionsOnlyAffectCurrentHitsAndAnimatableProperties)
+{
+    const PropertyAction actions[]{{Id::Opacity, 0.2},
+                                   {Id::Visibility, false},
+                                   {Id::Margin, Thickness{}},
+                                   {Id::CornerRadius, CornerRadius{}},
+                                   {Id::Width, 90.0},
+                                   {Id::HorizontalAlignment, int32_t{2}},
+                                   {Id::Background, HostBackdropAcrylicSpec{{}, 0.8, 0.6}},
+                                   {Id::BorderBrush, gp::base::config::Color{}}};
+    const ElementRule rules[]{{L"panel", L"Border", 0, 0, actions}};
+    writer.values[{2, Id::Width}] = std::make_shared<PropertyValue>(50.0);
+    ASSERT_EQ(S_OK, store.Apply("test", rules));
+    ASSERT_EQ(S_OK, store.Update("test", L"panel", actions, {300, TransitionSpec::Easing::Accelerate}));
+    Add(3, 1, L"Border");
+    for (const auto id : {Id::Opacity, Id::Margin, Id::CornerRadius, Id::Width, Id::Background, Id::BorderBrush})
+    {
+        EXPECT_EQ(300U, writer.transitions.at({2, id}).durationMs);
+        EXPECT_EQ(TransitionSpec::Easing::Accelerate, writer.transitions.at({2, id}).easing);
+        EXPECT_EQ(0U, writer.transitions.at({3, id}).durationMs);
+    }
+    EXPECT_EQ(0U, writer.transitions.at({2, Id::Visibility}).durationMs);
+    EXPECT_EQ(0U, writer.transitions.at({2, Id::HorizontalAlignment}).durationMs);
+    ASSERT_EQ(S_OK, store.Update("test", L"panel", actions, {}));
+    EXPECT_EQ(0U, writer.transitions.at({2, Id::Width}).durationMs);
+    ASSERT_EQ(S_OK, store.Remove("test", {150}));
+    EXPECT_EQ(150U, writer.transitions.at({2, Id::Width}).durationMs);
+    EXPECT_EQ(50.0, writer.Number(2, Id::Width));
+    EXPECT_EQ(150U, writer.transitions.at({2, Id::Margin}).durationMs);
+    EXPECT_FALSE(writer.values.contains({2, Id::Margin}));
+    EXPECT_EQ(0U, writer.transitions.at({2, Id::Visibility}).durationMs);
+}
+
+TEST_F(RuleEngineTest, AnimatedRemovalRevealsPreviousOwnerWithoutReplacingSnapshot)
+{
+    const PropertyAction first[]{{Id::Opacity, 0.1}};
+    const PropertyAction last[]{{Id::Opacity, 0.9}};
+    const ElementRule a[]{{L"panel", L"Border", 0, 0, first}};
+    const ElementRule b[]{{L"panel", L"Border", 0, 0, last}};
+    ASSERT_EQ(S_OK, store.Apply("a", a));
+    ASSERT_EQ(S_OK, store.Apply("b", b));
+    ASSERT_EQ(S_OK, store.Remove("b", {240}));
+    EXPECT_EQ(240U, writer.transitions.at({2, Id::Opacity}).durationMs);
+    EXPECT_EQ(0.1, writer.Number(2, Id::Opacity));
+    EXPECT_EQ(1U, writer.reads.at({2, Id::Opacity}));
+}
+
 TEST_F(RuleEngineTest, RemovalCancelsPendingWritesAndReleasesOriginalOnUiQueue)
 {
     const Key key{2, Id::Opacity};
@@ -276,7 +327,9 @@ TEST(RuleEnginePublicTest, PublicApiOwnsRulesAndSkipsMissingUiContext)
     ASSERT_EQ(S_OK, engine.ApplyRuleSet("test", rules));
     EXPECT_EQ(1U, engine.Stats("test").at(0).hits);
     EXPECT_EQ(S_OK, engine.UpdateValues("test", L"acrylic", actions));
-    EXPECT_EQ(S_OK, engine.RemoveRuleSet("test"));
+    EXPECT_EQ(S_OK, engine.UpdateValues("test", L"acrylic", actions, {160}));
+    EXPECT_EQ(S_OK, engine.RemoveRuleSet("test", {100}));
+    EXPECT_EQ(S_FALSE, engine.RemoveRuleSet("test"));
     EXPECT_TRUE(engine.Stats("test").empty());
 }
 } // namespace

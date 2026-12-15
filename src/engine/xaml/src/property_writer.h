@@ -12,8 +12,8 @@ class PropertyBinding : public std::enable_shared_from_this<PropertyBinding>
 {
   public:
     virtual ~PropertyBinding() = default;
-    HRESULT Write(const PropertyValue& value) noexcept;
-    void Restore() noexcept;
+    HRESULT Write(const PropertyValue& value, TransitionSpec transition = {}) noexcept;
+    void Restore(TransitionSpec transition = {}) noexcept;
     void Discard() noexcept
     {
         // 立刻使队列中的旧写入失效，仍需在原 UI 线程释放已保存的本地对象。
@@ -29,9 +29,10 @@ class PropertyBinding : public std::enable_shared_from_this<PropertyBinding>
     };
     virtual HRESULT Run(std::function<void()> task) = 0;
     virtual Original ReadLocalValue() = 0;
-    virtual void SetValue(const PropertyValue& value) = 0;
-    virtual void SetLocalValue(const std::shared_ptr<void>& value) = 0;
-    virtual void ClearValue() = 0;
+    virtual void SetValue(const PropertyValue& value, TransitionSpec transition) = 0;
+    virtual void SetLocalValue(const std::shared_ptr<void>& value, TransitionSpec transition) = 0;
+    virtual void ClearValue(TransitionSpec transition) = 0;
+    virtual void CancelAnimation() {}
 
   private:
     std::optional<Original> m_original;

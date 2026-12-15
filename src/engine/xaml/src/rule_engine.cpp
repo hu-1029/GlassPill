@@ -34,9 +34,15 @@ CATCH_RETURN()
 
 HRESULT RuleEngine::UpdateValues(std::string_view owner, std::wstring_view ruleId,
                                  std::span<const PropertyAction> actions) noexcept
+{
+    return UpdateValues(owner, ruleId, actions, {});
+}
+
+HRESULT RuleEngine::UpdateValues(std::string_view owner, std::wstring_view ruleId,
+                                 std::span<const PropertyAction> actions, TransitionSpec transition) noexcept
 try
 {
-    return m_impl->store.Update(owner, ruleId, actions);
+    return m_impl->store.Update(owner, ruleId, actions, transition);
 }
 CATCH_RETURN()
 
@@ -50,7 +56,12 @@ CATCH_RETURN()
 
 HRESULT RuleEngine::RemoveRuleSet(std::string_view owner) noexcept
 {
-    return m_impl->store.Remove(owner);
+    return RemoveRuleSet(owner, {});
+}
+
+HRESULT RuleEngine::RemoveRuleSet(std::string_view owner, TransitionSpec transition) noexcept
+{
+    return m_impl->store.Remove(owner, transition);
 }
 
 std::vector<RuleStats> RuleEngine::Stats(std::string_view owner) const

@@ -3,6 +3,8 @@
 
 #include "property_writer.h"
 #include "resolve_element.h"
+#include "ui_dispatcher.h"
+#include "xaml_animation.h"
 
 #include <wil/result.h>
 #include <winrt/Windows.Foundation.h>
@@ -30,23 +32,14 @@ using Property = x::DependencyProperty;
 
 struct ElementContext
 {
-    system::DispatcherQueue queue{nullptr};
+    DWORD threadId = 0;
+    std::shared_ptr<UiDispatcher> dispatcher;
     winrt::weak_ref<x::FrameworkElement> target;
 
-    // 只做单次投递，不同步等待 UI，避免引擎与正在回放树的诊断线程相互等待。
-    HRESULT Enqueue(std::function<void()> task) const noexcept
-    try
+    HRESULT Enqueue(UiDispatcher::Task task) const noexcept
     {
-        const bool accepted = queue.TryEnqueue([task = std::move(task)]() noexcept {
-            const auto hr = safety::GuardedCall("xaml.ui", task);
-            if (FAILED(hr))
-            {
-                GP_LOG_WARN("xaml", "UI operation skipped: 0x{:08X}", static_cast<DWORD>(hr));
-            }
-        });
-        return accepted ? S_OK : RO_E_CLOSED;
+        return dispatcher->RunOn(threadId, std::move(task));
     }
-    CATCH_RETURN()
 };
 
 void CaptureElementContext(ElementNode& node) noexcept
@@ -61,10 +54,27 @@ void CaptureElementContext(ElementNode& node) noexcept
         }
         auto context = std::make_shared<ElementContext>();
         context->target = winrt::make_weak(element);
-        context->queue = system::DispatcherQueue::GetForCurrentThread();
-        if (context->queue)
+        context->threadId = node.threadId;
+        if (const auto queue = system::DispatcherQueue::GetForCurrentThread())
         {
+            context->dispatcher = UiDispatcher::Bind(
+                node.threadId, winrt::get_abi(queue), [queue, id = node.threadId](UiDispatcher::Task task) {
+                    return queue.TryEnqueue([id, task = std::move(task)]() noexcept {
+                        if (::GetCurrentThreadId() == id)
+                        {
+                            task();
+                        }
+                        else
+                        {
+                            GP_LOG_WARN("xaml", "Discarded UI batch for wrong thread {}", id);
+                        }
+                    });
+                });
             node.context = std::move(context);
+        }
+        else
+        {
+            GP_LOG_WARN("xaml", "No dispatcher on UI thread {}", node.threadId);
         }
 
         // 在 UI 线程采集常用标量，匹配过程绝不跨线程读取依赖对象。
@@ -254,6 +264,12 @@ class XamlBinding final : public PropertyBinding
         const auto element = Target();
         const auto property = Lookup(element, m_property);
         THROW_HR_IF(E_NOINTERFACE, !property);
+        // 上次还原可能尚在过渡，先落实原值，避免把临时画刷或中间布局保存为新快照。
+        StopTransition(element, m_property, true);
+        if (m_property == PropertyId::Width)
+        {
+            m_autoWidth = element.ActualWidth();
+        }
         const auto original = element.ReadLocalValue(property);
         if (original == Property::UnsetValue())
         {
@@ -262,23 +278,36 @@ class XamlBinding final : public PropertyBinding
         return {false, std::make_shared<Object>(original)};
     }
 
-    void SetValue(const PropertyValue& value) override
+    void Change(const Object& value, bool unset, TransitionSpec transition)
     {
         const auto element = Target();
-        element.SetValue(Lookup(element, m_property), Box(value));
+        ChangeValue(element, m_property, Lookup(element, m_property), value, unset, transition, m_autoWidth);
     }
 
-    void SetLocalValue(const std::shared_ptr<void>& value) override
+    void SetValue(const PropertyValue& value, TransitionSpec transition) override
     {
-        const auto element = Target();
-        element.SetValue(Lookup(element, m_property), *std::static_pointer_cast<Object>(value));
+        Change(Box(value), false, transition);
     }
 
-    void ClearValue() override
+    void SetLocalValue(const std::shared_ptr<void>& value, TransitionSpec transition) override
     {
-        const auto element = Target();
-        element.ClearValue(Lookup(element, m_property));
+        Change(*std::static_pointer_cast<Object>(value), false, transition);
     }
+
+    void ClearValue(TransitionSpec transition) override
+    {
+        Change(nullptr, true, transition);
+    }
+
+    void CancelAnimation() override
+    {
+        if (const auto element = m_context->target.get())
+        {
+            StopTransition(element, m_property, false);
+        }
+    }
+
+    double m_autoWidth = 0;
 
     std::shared_ptr<ElementContext> m_context;
     PropertyId m_property;
@@ -330,7 +359,7 @@ struct BoundsWatch : std::enable_shared_from_this<BoundsWatch>
         {
             return;
         }
-        timer = context->queue.CreateTimer();
+        timer = system::DispatcherQueue::GetForCurrentThread().CreateTimer();
         timer.Interval(std::chrono::milliseconds(16));
         timer.IsRepeating(false);
         timer.Tick([weak = weak_from_this()](auto&&, auto&&) noexcept {

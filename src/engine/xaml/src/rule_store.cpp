@@ -3,6 +3,8 @@
 #include <gp/base/log/log.h>
 #include <gp/engine/safety/guarded_call.h>
 
+#include "transition.h"
+
 #include <wil/result.h>
 
 #include <algorithm>
@@ -54,37 +56,41 @@ bool Compatible(const PropertyAction& action) noexcept
 }
 } // namespace
 
-HRESULT PropertyBinding::Write(const PropertyValue& value) noexcept
+HRESULT PropertyBinding::Write(const PropertyValue& value, TransitionSpec transition) noexcept
 try
 {
-    return Run([self = shared_from_this(), value] {
+    return Run([self = shared_from_this(), value, transition] {
         if (!self->m_removed.load())
         {
             if (!self->m_original)
             {
                 self->m_original = self->ReadLocalValue();
             }
-            self->SetValue(value);
+            self->SetValue(value, transition);
         }
     });
 }
 CATCH_RETURN()
 
-void PropertyBinding::Restore() noexcept
+void PropertyBinding::Restore(TransitionSpec transition) noexcept
 {
     const HRESULT hr = safety::GuardedCall("xaml.restore", [&] {
-        return Run([self = shared_from_this()] {
+        return Run([self = shared_from_this(), transition] {
             // 即使目标已销毁或还原抛出异常，原值也在本次 UI 任务结束时释放。
             const auto original = std::exchange(self->m_original, std::nullopt);
-            if (!self->m_removed.load() && original)
+            if (self->m_removed.load())
+            {
+                self->CancelAnimation();
+            }
+            else if (original)
             {
                 if (original->unset)
                 {
-                    self->ClearValue();
+                    self->ClearValue(transition);
                 }
                 else
                 {
-                    self->SetLocalValue(original->local);
+                    self->SetLocalValue(original->local, transition);
                 }
             }
         });
@@ -145,7 +151,8 @@ HRESULT RuleStore::Apply(std::string_view owner, std::span<const ElementRule> ru
     return S_OK;
 }
 
-HRESULT RuleStore::Update(std::string_view owner, std::wstring_view id, std::span<const PropertyAction> actions)
+HRESULT RuleStore::Update(std::string_view owner, std::wstring_view id, std::span<const PropertyAction> actions,
+                          TransitionSpec transition)
 {
     for (auto& rule : m_rules)
     {
@@ -166,7 +173,7 @@ HRESULT RuleStore::Update(std::string_view owner, std::wstring_view id, std::spa
             {
                 if (const auto node = m_mirror.Find(handle))
                 {
-                    Write(rule, *node, action);
+                    Write(rule, *node, action, transition);
                 }
             }
         }
@@ -229,7 +236,8 @@ void RuleStore::Match(Rule& rule, const ElementNode& node)
     }
 }
 
-void RuleStore::Write(const Rule& rule, const ElementNode& node, const PropertyAction& action)
+void RuleStore::Write(const Rule& rule, const ElementNode& node, const PropertyAction& action,
+                      TransitionSpec transition)
 {
     const Key key{node.handle, action.property};
     const auto hr = safety::GuardedCall("xaml.write", [&]() -> HRESULT {
@@ -253,7 +261,7 @@ void RuleStore::Write(const Rule& rule, const ElementNode& node, const PropertyA
         auto& slot = it->second;
         // 先分配记录，避免写入成功后无法记住还原所需的层次。
         slot.layers.push_back({&rule, action.value});
-        const HRESULT result = slot.binding->Write(action.value);
+        const HRESULT result = slot.binding->Write(action.value, ForProperty(action.property, transition));
         if (FAILED(result))
         {
             slot.layers.pop_back();
@@ -274,7 +282,8 @@ void RuleStore::Write(const Rule& rule, const ElementNode& node, const PropertyA
     }
 }
 
-void RuleStore::Revert(std::string_view owner, const Rule* rule, ElementHandle handle) noexcept
+void RuleStore::Revert(std::string_view owner, const Rule* rule, ElementHandle handle,
+                       TransitionSpec transition) noexcept
 {
     // 同一属性只保存一次原值。若还有其他所有者，恢复其最近写入而不触碰原始快照。
     for (auto it = m_order.rbegin(); it != m_order.rend(); ++it)
@@ -289,22 +298,22 @@ void RuleStore::Revert(std::string_view owner, const Rule* rule, ElementHandle h
                       [&](const Layer& layer) { return rule ? layer.rule == rule : layer.rule->owner == owner; });
         if (slot.layers.empty())
         {
-            slot.binding->Restore();
+            slot.binding->Restore(ForProperty(it->second, transition));
             m_slots.erase(*it);
         }
         else if (slot.layers.back().rule != previous)
         {
-            (void)slot.binding->Write(slot.layers.back().value);
+            (void)slot.binding->Write(slot.layers.back().value, ForProperty(it->second, transition));
         }
     }
     std::erase_if(m_order, [&](const Key& key) { return !m_slots.contains(key); });
 }
 
-HRESULT RuleStore::Remove(std::string_view owner) noexcept
+HRESULT RuleStore::Remove(std::string_view owner, TransitionSpec transition) noexcept
 {
     const auto observers =
         std::erase_if(m_observers, [&](const Observer& observer) { return observer.owner == owner; });
-    Revert(owner);
+    Revert(owner, nullptr, 0, transition);
     const auto rules = std::erase_if(m_rules, [&](const Rule& rule) { return rule.owner == owner; });
     return observers || rules ? S_OK : S_FALSE;
 }

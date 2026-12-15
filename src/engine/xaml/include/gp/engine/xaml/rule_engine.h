@@ -1,5 +1,6 @@
 #pragma once
 
+#include <gp/engine/xaml/animation.h>
 #include <gp/engine/xaml/rule.h>
 #include <gp/engine/xaml/selector.h>
 
@@ -30,9 +31,14 @@ class RuleEngine final : private base::core::NonMovable
     /// 只更新给定动作，保留其余值和当前命中集。
     HRESULT UpdateValues(std::string_view owner, std::wstring_view ruleId,
                          std::span<const PropertyAction> actions) noexcept;
+    /// 过渡仅用于本次更新，新命中的元素直接使用目标值。
+    HRESULT UpdateValues(std::string_view owner, std::wstring_view ruleId, std::span<const PropertyAction> actions,
+                         TransitionSpec transition) noexcept;
     /// 回调在元素的 UI 线程上执行，矩形相对 XAML 根，以 DIP 为单位。
     HRESULT ObserveElementBounds(std::string_view owner, std::wstring_view selector, BoundsCallback callback) noexcept;
     HRESULT RemoveRuleSet(std::string_view owner) noexcept;
+    /// 同时适用于回到下层规则以及恢复原始本地值。
+    HRESULT RemoveRuleSet(std::string_view owner, TransitionSpec transition) noexcept;
     [[nodiscard]] std::vector<RuleStats> Stats(std::string_view owner) const;
 
   private:

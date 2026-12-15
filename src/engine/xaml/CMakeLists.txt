@@ -9,6 +9,8 @@ gp_add_library(
         src/selector.cpp
         src/tap_factory.cpp
         src/tree_session.cpp
+        src/ui_dispatcher.cpp
+        src/xaml_animation.cpp
         src/xaml_host.cpp
         src/xaml_property_writer.cpp
     PUBLIC_DEPS
