@@ -104,7 +104,6 @@ STDAPI DllRegisterServer()
 
 STDAPI DllUnregisterServer()
 {
-    return gp::engine::safety::GuardedCall("loader.unregister", []() -> HRESULT {
-        return gp::services::registration::UnregisterLoader();
-    });
+    using gp::services::registration::UnregisterLoader;
+    return gp::engine::safety::GuardedCall("loader.unregister", [] { return UnregisterLoader(); });
 }

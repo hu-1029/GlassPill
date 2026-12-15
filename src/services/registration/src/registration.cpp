@@ -163,8 +163,9 @@ HRESULT DeleteKeyTreeIfExists(const RegistryRoot& root, std::wstring_view parent
             return IsNotFoundError(parentRes.Error()) ? S_OK : parentRes.Error();
         }
 
-        // 仅对目标 {CLSID} 子键本身申请删除与枚举权限，不对系统父键申请 DELETE。
-        constexpr REGSAM kDeleteTreeAccess = DELETE | KEY_ENUMERATE_SUB_KEYS | KEY_QUERY_VALUE;
+        // 仅对目标 {CLSID} 子键本身申请删除、写入值与枚举权限（RegDeleteTreeW 清理值需 KEY_SET_VALUE），
+        // 不对系统父键申请 DELETE。
+        constexpr REGSAM kDeleteTreeAccess = DELETE | KEY_ENUMERATE_SUB_KEYS | KEY_QUERY_VALUE | KEY_SET_VALUE;
         auto targetRes = RegKey::Open(parentRes.Value().Get(), keyName, kDeleteTreeAccess, RegView::Force64);
         if (targetRes.Failed())
         {
@@ -236,8 +237,8 @@ gp::Result<RegistrationStatus> QueryRegistration(std::wstring_view expectedDllPa
             const auto threadModelRes = inprocKey.ReadString(kThreadingModelValueName);
             if (threadModelRes.Ok())
             {
-                status.comRegistered = !status.registeredDllPath.empty() &&
-                                       EqualsIgnoreCase(threadModelRes.Value(), kThreadingModelValue);
+                const bool isApartment = EqualsIgnoreCase(threadModelRes.Value(), kThreadingModelValue);
+                status.comRegistered = !status.registeredDllPath.empty() && isApartment;
             }
             else if (!IsMissingOrWrongType(threadModelRes.Error()))
             {
