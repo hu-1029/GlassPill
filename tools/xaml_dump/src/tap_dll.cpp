@@ -278,9 +278,8 @@ HRESULT EnsureDumpServiceStarted() noexcept
         RETURN_IF_FAILED(doneEvent.Error());
         service->doneEvent = std::move(doneEvent).Value();
 
-        auto exchange =
-            ipc::SharedSection<xd::DumpExchange>::CreateOrOpen(xd::kSharedExchangeName, xd::kSharedMagic,
-                                                               xd::kSharedVersion);
+        auto exchange = ipc::SharedSection<xd::DumpExchange>::CreateOrOpen(xd::kSharedExchangeName, xd::kSharedMagic,
+                                                                           xd::kSharedVersion);
         RETURN_IF_FAILED(exchange.Error());
         service->exchange = std::move(exchange).Value();
         if (auto* shared = service->exchange.Get())

@@ -13,6 +13,7 @@
 
 #include <array>
 #include <limits>
+#include <objbase.h>
 #include <string>
 #include <vector>
 

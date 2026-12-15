@@ -1,6 +1,6 @@
-#include <gp/base/core/strings.h>
-
 #include "dump_format.h"
+
+#include <gp/base/core/strings.h>
 
 #include <cmath>
 #include <format>

@@ -1,6 +1,6 @@
-#include <gp/base/core/strings.h>
-
 #include "cli_options.h"
+
+#include <gp/base/core/strings.h>
 
 #include <cwchar>
 #include <format>

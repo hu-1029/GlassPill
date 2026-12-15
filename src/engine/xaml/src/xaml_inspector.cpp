@@ -61,9 +61,8 @@ BrushSnapshot ReadBrush(const media::Brush& brush)
         {
             snapshot.tintLuminosityOpacity = SafeFinite(luminosity.Value(), 0.0);
         }
-        snapshot.backgroundSource = acrylic.BackgroundSource() == media::AcrylicBackgroundSource::HostBackdrop
-                                        ? L"HostBackdrop"
-                                        : L"Backdrop";
+        const bool hostBackdrop = acrylic.BackgroundSource() == media::AcrylicBackgroundSource::HostBackdrop;
+        snapshot.backgroundSource = hostBackdrop ? L"HostBackdrop" : L"Backdrop";
     }
     else if (const auto gradient = brush.try_as<media::GradientBrush>())
     {
