@@ -1,7 +1,7 @@
+#include "process_name_cache.h"
+
 #include <gp/base/core/scope.h>
 #include <gp/base/os/process.h>
-
-#include "process_name_cache.h"
 
 #include <string_view>
 #include <unordered_map>
