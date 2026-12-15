@@ -1,0 +1,230 @@
+#include <gp/base/core/scope.h>
+#include <gp/base/log/log.h>
+#include <gp/engine/safety/guarded_call.h>
+#include <gp/engine/xaml/tap_factory.h>
+
+#include "resolve_element.h"
+#include "tree_session.h"
+
+#include <wil/result.h>
+#include <winrt/base.h>
+
+#include <atomic>
+#include <memory>
+#include <ocidl.h>
+#include <roapi.h>
+#include <thread>
+#include <utility>
+#include <xamlom.h>
+
+namespace winrt
+{
+// 经典 COM 的派生接口共用一张虚表，但两个 IID 都必须可查询。
+template <> bool is_guid_of<IVisualTreeServiceCallback2>(guid const& id) noexcept
+{
+    return is_guid_of<IVisualTreeServiceCallback2, IVisualTreeServiceCallback>(id);
+}
+} // namespace winrt
+
+namespace gp::engine::xaml::detail
+{
+struct Site
+{
+    winrt::com_ptr<IAgileReference> reference;
+};
+
+HRESULT ResolveElement(ElementHandle handle, IInspectable** result) noexcept
+{
+    RETURN_HR_IF(E_POINTER, !result);
+    *result = nullptr;
+    const auto session = CurrentSession();
+    const auto site = session ? session->GetSite() : nullptr;
+    RETURN_HR_IF(E_NOT_VALID_STATE, !site);
+    return safety::GuardedCall("xaml.resolve", [&]() -> HRESULT {
+        winrt::com_ptr<IXamlDiagnostics> diagnostics;
+        RETURN_IF_FAILED(site->reference->Resolve(__uuidof(IXamlDiagnostics), diagnostics.put_void()));
+        return diagnostics->GetIInspectableFromHandle(handle, result);
+    });
+}
+
+namespace
+{
+HRESULT Listen(const std::shared_ptr<TreeSession>& session, IVisualTreeServiceCallback* callback)
+{
+    RETURN_IF_FAILED(::RoInitialize(RO_INIT_MULTITHREADED));
+    GP_SCOPE_EXIT
+    {
+        ::RoUninitialize();
+    };
+
+    const auto site = session->GetSite();
+    if (!site)
+    {
+        return S_FALSE;
+    }
+    winrt::com_ptr<IVisualTreeService3> service;
+    RETURN_IF_FAILED(site->reference->Resolve(__uuidof(IVisualTreeService3), service.put_void()));
+    if (session->Closed())
+    {
+        return S_FALSE;
+    }
+    // Advise 会同步回放已有树，不能在 SetSite 所在的 UI 线程执行，也不能持锁。
+    RETURN_IF_FAILED(service->AdviseVisualTreeChange(callback));
+    // Detach 可以早于 Advise 返回。原子等待没有轮询，撤销始终在同一 MTA 且仅执行一次。
+    session->WaitForClose();
+    return service->UnadviseVisualTreeChange(callback);
+}
+
+struct Tap : winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCallback2>
+{
+    explicit Tap(const std::shared_ptr<TreeSession>& session) : m_session(session) {}
+
+    HRESULT STDMETHODCALLTYPE SetSite(IUnknown* site) noexcept override
+    {
+        const auto session = m_session.lock();
+        if (!session || session->Closed())
+        {
+            return S_OK;
+        }
+        if (!site)
+        {
+            if (m_bound.exchange(false))
+            {
+                session->Close();
+            }
+            return S_OK;
+        }
+        return safety::GuardedCall("xaml.set_site", [&]() -> HRESULT {
+            winrt::com_ptr<IXamlDiagnostics> diagnostics;
+            RETURN_IF_FAILED(site->QueryInterface(__uuidof(IXamlDiagnostics), diagnostics.put_void()));
+            winrt::com_ptr<IVisualTreeService3> service;
+            RETURN_IF_FAILED(diagnostics->QueryInterface(__uuidof(IVisualTreeService3), service.put_void()));
+
+            auto binding = std::make_shared<Site>();
+            RETURN_IF_FAILED(::RoGetAgileReference(AGILEREFERENCE_DEFAULT, __uuidof(IVisualTreeService3), service.get(),
+                                                   binding->reference.put()));
+            if (session->Bind(binding) != S_OK)
+            {
+                return S_OK;
+            }
+            m_bound.store(true);
+            // 工作者持有 TAP 强引用直到 Unadvise 完成，TAP 仅弱引用会话，避免形成闭环。
+            try
+            {
+                std::thread([session, tap = get_strong()]() noexcept {
+                    const HRESULT hr = safety::GuardedCall("xaml.listen", [&] {
+                        return Listen(session, static_cast<IVisualTreeServiceCallback2*>(tap.get()));
+                    });
+                    if (FAILED(hr))
+                    {
+                        GP_LOG_WARN("xaml", "Visual tree subscription failed: 0x{:08X}", static_cast<DWORD>(hr));
+                    }
+                    session->Close();
+                }).detach();
+            }
+            catch (...)
+            {
+                session->Close();
+                throw;
+            }
+            return S_OK;
+        });
+    }
+
+    HRESULT STDMETHODCALLTYPE GetSite(REFIID iid, void** result) noexcept override
+    {
+        RETURN_HR_IF(E_POINTER, !result);
+        *result = nullptr;
+        const auto session = m_session.lock();
+        const auto binding = session && m_bound.load() ? session->GetSite() : nullptr;
+        RETURN_HR_IF(E_FAIL, !binding);
+        return safety::GuardedCall("xaml.get_site", [&] { return binding->reference->Resolve(iid, result); });
+    }
+
+    HRESULT STDMETHODCALLTYPE OnVisualTreeChange(ParentChildRelation relation, VisualElement element,
+                                                 VisualMutationType mutation) noexcept override
+    {
+        const auto session = m_session.lock();
+        if (!m_bound.load() || !session || session->Closed())
+        {
+            return S_OK;
+        }
+
+        return safety::GuardedCall("xaml.tree_change", [&]() -> HRESULT {
+            // BSTR 借自诊断回调，切换线程前必须完成深拷贝并记录原始 UI 线程。
+            ElementNode node;
+            node.handle = element.Handle ? element.Handle : relation.Child;
+            node.threadId = ::GetCurrentThreadId();
+            if (mutation == VisualMutationType::Add)
+            {
+                node.parent = relation.Parent;
+                if (element.Type)
+                {
+                    node.type.assign(element.Type, ::SysStringLen(element.Type));
+                }
+                if (element.Name)
+                {
+                    node.name.assign(element.Name, ::SysStringLen(element.Name));
+                }
+                const auto index = node.parent ? std::optional<uint32_t>(relation.ChildIndex) : std::nullopt;
+                RETURN_IF_FAILED(session->Post(TreeChange::Kind::Add, std::move(node), index));
+            }
+            else if (mutation == VisualMutationType::Remove)
+            {
+                RETURN_IF_FAILED(session->Post(TreeChange::Kind::Remove, std::move(node), {}));
+            }
+            return S_OK;
+        });
+    }
+
+    HRESULT STDMETHODCALLTYPE OnElementStateChanged(InstanceHandle, VisualElementState, LPCWSTR) noexcept override
+    {
+        return S_OK;
+    }
+
+  private:
+    std::weak_ptr<TreeSession> m_session;
+    std::atomic<bool> m_bound{false};
+};
+
+struct TapFactory : winrt::implements<TapFactory, IClassFactory>
+{
+    HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* outer, REFIID iid, void** result) noexcept override
+    {
+        RETURN_HR_IF(E_POINTER, !result);
+        *result = nullptr;
+        RETURN_HR_IF(CLASS_E_NOAGGREGATION, outer);
+        return safety::GuardedCall("xaml.create_tap", [&] {
+            auto tap = winrt::make_self<Tap>(CurrentSession());
+            return static_cast<IObjectWithSite*>(tap.get())->QueryInterface(iid, result);
+        });
+    }
+
+    HRESULT STDMETHODCALLTYPE LockServer(BOOL lock) noexcept override
+    {
+        if (lock)
+        {
+            ++winrt::get_module_lock();
+        }
+        else
+        {
+            --winrt::get_module_lock();
+        }
+        return S_OK;
+    }
+};
+} // namespace
+} // namespace gp::engine::xaml::detail
+
+namespace gp::engine::xaml
+{
+HRESULT CreateTapClassFactory(REFIID iid, void** result) noexcept
+{
+    RETURN_HR_IF(E_POINTER, !result);
+    *result = nullptr;
+    return safety::GuardedCall("xaml.factory", [&] {
+        auto factory = winrt::make_self<detail::TapFactory>();
+        return static_cast<IClassFactory*>(factory.get())->QueryInterface(iid, result);
+    });
+}
+} // namespace gp::engine::xaml

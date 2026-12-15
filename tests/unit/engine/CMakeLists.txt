@@ -4,6 +4,7 @@ add_subdirectory(hook)
 add_subdirectory(symbols)
 add_subdirectory(dwm)
 add_subdirectory(shell)
+add_subdirectory(xaml)
 
 gp_add_test(
     NAME engine_hook_chain
