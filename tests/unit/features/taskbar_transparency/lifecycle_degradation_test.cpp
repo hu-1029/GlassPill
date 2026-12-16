@@ -129,9 +129,7 @@ struct MockHarness
 class FakeDwmLayer final : public IDwmLayer
 {
   public:
-    explicit FakeDwmLayer(std::shared_ptr<MockHarness> harness) : m_harness(std::move(harness))
-    {
-    }
+    explicit FakeDwmLayer(std::shared_ptr<MockHarness> harness) : m_harness(std::move(harness)) {}
 
     [[nodiscard]] HRESULT Start(FeatureContext& context) noexcept override
     {
@@ -188,9 +186,7 @@ class FakeDwmLayer final : public IDwmLayer
 class FakeXamlLayer final : public IXamlLayer
 {
   public:
-    explicit FakeXamlLayer(std::shared_ptr<MockHarness> harness) : m_harness(std::move(harness))
-    {
-    }
+    explicit FakeXamlLayer(std::shared_ptr<MockHarness> harness) : m_harness(std::move(harness)) {}
 
     [[nodiscard]] HRESULT Start(FeatureContext& context) noexcept override
     {
@@ -231,9 +227,7 @@ class FakeXamlLayer final : public IXamlLayer
         m_harness->events.push_back("xaml.settings");
     }
 
-    void Forget(HMONITOR) noexcept override
-    {
-    }
+    void Forget(HMONITOR) noexcept override {}
 
     [[nodiscard]] HRESULT SetAppearance(HMONITOR monitor, TaskbarShape effectiveShape, WindowEffect effect,
                                         CapsuleMetrics, xaml::TransitionSpec transition, Phase phase,
@@ -270,9 +264,7 @@ class FakeXamlLayer final : public IXamlLayer
 class FakeShellLayer final : public IShellLayer
 {
   public:
-    explicit FakeShellLayer(std::shared_ptr<MockHarness> harness) : m_harness(std::move(harness))
-    {
-    }
+    explicit FakeShellLayer(std::shared_ptr<MockHarness> harness) : m_harness(std::move(harness)) {}
 
     [[nodiscard]] HRESULT Start(FeatureContext&, Callback callback, shell::ShellState& initialState) noexcept override
     {

@@ -53,9 +53,7 @@ constexpr std::array<std::string_view, 1> kConflictsWith = {"taskbar_classic"};
 class DefaultDwmLayer final : public detail::IDwmLayer
 {
   public:
-    explicit DefaultDwmLayer(const TransitionCoordinator* transitions) noexcept : m_controller(transitions)
-    {
-    }
+    explicit DefaultDwmLayer(const TransitionCoordinator* transitions) noexcept : m_controller(transitions) {}
 
     [[nodiscard]] AccentController& Controller() noexcept
     {
@@ -123,9 +121,7 @@ class DefaultDwmLayer final : public detail::IDwmLayer
 class DefaultXamlLayer final : public detail::IXamlLayer
 {
   public:
-    explicit DefaultXamlLayer(AccentController& accent) noexcept : m_background(accent)
-    {
-    }
+    explicit DefaultXamlLayer(AccentController& accent) noexcept : m_background(accent) {}
 
     [[nodiscard]] HRESULT Start(engine::runtime::FeatureContext& context) noexcept override
     {
