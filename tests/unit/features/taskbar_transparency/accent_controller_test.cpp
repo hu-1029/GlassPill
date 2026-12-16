@@ -163,7 +163,16 @@ TEST_F(AccentControllerTest, PhysicalCapsulesLeaveSidesCornersAndGapOutsideTheWi
     ASSERT_NE(::GetWindowRgn(hwnd, region.get()), ERROR);
     EXPECT_TRUE(::PtInRegion(region.get(), 150, 40));
     EXPECT_FALSE(::PtInRegion(region.get(), 450, 40));
+    // XAML 动画帧只更新裁剪，不再写入 DWM 策略。
+    const auto beforeFrame = AccentController::Stats();
+    rects[0].right += 80;
+    ASSERT_EQ(m_controller.UpdateRegion(hwnd, single, 20), S_OK);
+    ASSERT_NE(::GetWindowRgn(hwnd, region.get()), ERROR);
+    EXPECT_TRUE(::PtInRegion(region.get(), 350, 40));
+    EXPECT_EQ(AccentController::Stats().accentCalls, beforeFrame.accentCalls);
+    EXPECT_EQ(AccentController::Stats().backdropCalls, beforeFrame.backdropCalls);
     ASSERT_TRUE(SUCCEEDED(m_controller.Apply(hwnd, TaskbarShape::FullWidth, kSolid, rects)));
+    EXPECT_EQ(m_controller.UpdateRegion(hwnd, single, 20), S_FALSE);
     EXPECT_EQ(::GetWindowRgn(hwnd, region.get()), ERROR);
     CheckRewrite(hwnd, dwm::ToAccentPolicy(kSolid));
     ASSERT_TRUE(SUCCEEDED(m_controller.Apply(hwnd, TaskbarShape::CapsuleDock, kSolid, single)));

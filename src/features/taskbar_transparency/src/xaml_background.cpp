@@ -193,6 +193,7 @@ struct Entry
     RECT content{};
     RECT rendered{};
     bool hovered = false;
+    bool failed = false;
     EngineThread::TimerId hide = 0;
     std::unique_ptr<xaml::ElementBackdrop> backdrop;
     uint64_t generation = 0;
@@ -282,7 +283,16 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         bool icons = false;
         for (const auto& [handle, entry] : entries)
         {
-            if (target.window != entry.host.window || !entry.backdrop || count == rects.size())
+            if (target.window != entry.host.window)
+            {
+                continue;
+            }
+            if (entry.failed)
+            {
+                icons = false;
+                break;
+            }
+            if (!entry.backdrop || count == rects.size())
             {
                 continue;
             }
@@ -309,7 +319,7 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         }
     }
 
-    void Paint(Entry& entry, const Appearance& appearance)
+    void Paint(Entry& entry, const Appearance& appearance, bool layoutOnly = false)
     {
         if (!entry.backdrop)
         {
@@ -317,7 +327,7 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         }
         const bool visible =
             entry.part == Part::Icons || appearance.shape == TaskbarShape::SegmentedCapsule || entry.hovered;
-        const auto actions =
+        auto actions =
             detail::BackdropActions(entry.content, appearance, visible, ::GetDpiForWindow(entry.host.island));
         if (actions.empty())
         {
@@ -327,6 +337,13 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         }
         else
         {
+            if (layoutOnly)
+            {
+                std::erase_if(actions, [](const auto& action) {
+                    return action.property != PropertyId::Width && action.property != PropertyId::Height &&
+                           action.property != PropertyId::Margin && action.property != PropertyId::CornerRadius;
+                });
+            }
             (void)entry.backdrop->Update(actions, appearance.transition);
         }
     }
@@ -390,8 +407,21 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         entry.generation = 0;
     }
 
+    void Unavailable(ElementHandle handle, HRESULT hr)
+    {
+        auto& entry = entries.at(handle);
+        Clear(entry, {});
+        entry.failed = true;
+        // UI 线程异步创建衬底可能失败。撤销源元素的隐藏并放开整个窗口，避免托盘失去入口。
+        (void)engine.SetElementValues(entry.owner, entry.id, handle, {});
+        Sync(entry.host);
+        context.LogWarn("XAML element {} unavailable: 0x{:08X}", handle, static_cast<DWORD>(hr));
+        context.ReportStatus(FeatureStatus::Degraded, hr);
+    }
+
     HRESULT Render(ElementHandle handle, Entry& entry)
     {
+        entry.failed = false;
         const auto appearance = Current(entry.host.monitor);
         const auto actions = detail::ElementActions(entry.part, appearance, entry.hovered);
         RETURN_IF_FAILED(engine.SetElementValues(entry.owner, entry.id, handle, actions, appearance.transition));
@@ -436,7 +466,19 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
                         });
                     }
                 },
-                std::move(hover)));
+                std::move(hover),
+                [weak, handle, generation](HRESULT hr) {
+                    if (auto state = weak.lock())
+                    {
+                        state->Post([=](State& current) {
+                            const auto item = current.entries.find(handle);
+                            if (item != current.entries.end() && item->second.generation == generation)
+                            {
+                                current.Unavailable(handle, hr);
+                            }
+                        });
+                    }
+                }));
             entry.generation = generation;
             entry.backdrop = std::move(backdrop);
         }
@@ -456,8 +498,9 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
             auto& entry = it->second;
             if (!::EqualRect(&entry.content, &rect))
             {
+                const bool layoutOnly = !::IsRectEmpty(&entry.content);
                 entry.content = rect;
-                Paint(entry, Current(entry.host.monitor));
+                Paint(entry, Current(entry.host.monitor), layoutOnly);
                 if (entry.backdrop)
                 {
                     Sync(entry.host);
@@ -531,8 +574,7 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
                 const auto hr = Render(handle, entry);
                 if (FAILED(hr) && hr != E_NOT_SET)
                 {
-                    context.LogWarn("XAML element {} unavailable: 0x{:08X}", handle, static_cast<DWORD>(hr));
-                    context.ReportStatus(FeatureStatus::Degraded, hr);
+                    Unavailable(handle, hr);
                 }
                 dirty[entry.host.window] = entry.host;
             }

@@ -106,6 +106,7 @@ struct Transition : std::enable_shared_from_this<Transition>
     system::DispatcherQueueTimer timer{nullptr};
     bool temporary = false;
     bool stopped = false;
+    std::function<void()> completed;
 
     void Stop(bool finish)
     {
@@ -128,6 +129,10 @@ struct Transition : std::enable_shared_from_this<Transition>
         if (finish && temporary)
         {
             end.Apply();
+        }
+        if (finish && completed)
+        {
+            completed();
         }
     }
 
@@ -234,13 +239,18 @@ void StopTransition(const x::FrameworkElement& element, PropertyId id, bool fini
 }
 
 void ChangeValue(const x::FrameworkElement& element, PropertyId id, const x::DependencyProperty& property,
-                 const Object& value, bool unset, TransitionSpec spec, double autoWidth)
+                 const Object& value, bool unset, TransitionSpec spec, double autoWidth,
+                 std::function<void()> completed)
 {
     const Destination end{element, property, value, unset};
     if (!spec.durationMs)
     {
         StopTransition(element, id, false);
         end.Apply();
+        if (completed)
+        {
+            completed();
+        }
         return;
     }
 
@@ -257,6 +267,7 @@ void ChangeValue(const x::FrameworkElement& element, PropertyId id, const x::Dep
         const auto after = element.GetValue(property);
         const auto key = MakeKey(element, id);
         const auto current = std::make_shared<Transition>(key, end, spec);
+        current->completed = completed;
         g_active.emplace(key, current);
         if (brush)
         {
@@ -287,6 +298,10 @@ void ChangeValue(const x::FrameworkElement& element, PropertyId id, const x::Dep
                     static_cast<DWORD>(hr));
         StopTransition(element, id, false);
         end.Apply();
+        if (completed)
+        {
+            completed();
+        }
     }
 }
 } // namespace gp::engine::xaml::detail

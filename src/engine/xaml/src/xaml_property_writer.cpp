@@ -21,6 +21,7 @@
 #include <winrt/Windows.UI.Xaml.h>
 #include <winrt/Windows.UI.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <format>
@@ -451,6 +452,7 @@ struct ElementBackdrop::Impl
     detail::controls::Canvas canvas{nullptr};
     detail::controls::Border border{nullptr};
     std::shared_ptr<detail::BoundsWatch> watch;
+    FailureCallback failure;
     winrt::event_token entered{};
     winrt::event_token exited{};
     bool initial = true;
@@ -515,7 +517,10 @@ struct ElementBackdrop::Impl
             detail::ChangeValue(border, id, property, detail::Box(action.value), false, detail::ForProperty(id, spec),
                                 0);
         }
-        initial = false;
+        if (std::ranges::find(actions, PropertyId::Width, &PropertyAction::property) != actions.end())
+        {
+            initial = false;
+        }
     }
 
     void Detach()
@@ -558,18 +563,23 @@ ElementBackdrop::~ElementBackdrop() noexcept
     Remove();
 }
 
-HRESULT ElementBackdrop::Bind(const ElementNode& source, RuleEngine::BoundsCallback bounds,
-                              HoverCallback hover) noexcept
+HRESULT ElementBackdrop::Bind(const ElementNode& source, RuleEngine::BoundsCallback bounds, HoverCallback hover,
+                              FailureCallback failure) noexcept
 try
 {
     RETURN_HR_IF(E_INVALIDARG, !source.context || !bounds || m_impl);
     auto state = std::make_shared<Impl>();
     state->source = source.context;
+    state->failure = std::move(failure);
     RETURN_IF_FAILED(source.context->Enqueue([state, handle = source.handle, bounds = std::move(bounds),
                                               hover = std::move(hover)]() mutable {
         const auto hr = safety::GuardedCall("xaml.backdrop", [&] { state->Attach(handle, std::move(bounds), hover); });
         if (FAILED(hr))
         {
+            if (state->failure)
+            {
+                state->failure(hr);
+            }
             state->Erase();
             state->Detach();
             state->border = nullptr;
@@ -585,9 +595,14 @@ HRESULT ElementBackdrop::Update(std::span<const PropertyAction> actions, Transit
 try
 {
     RETURN_HR_IF(E_NOT_VALID_STATE, !m_impl);
-    return m_impl->source->Enqueue([state = m_impl,
-                                    values = std::vector<PropertyAction>(actions.begin(), actions.end()),
-                                    transition] { state->Apply(values, transition); });
+    return m_impl->source->Enqueue(
+        [state = m_impl, values = std::vector<PropertyAction>(actions.begin(), actions.end()), transition] {
+            const auto hr = safety::GuardedCall("xaml.backdrop.update", [&] { state->Apply(values, transition); });
+            if (FAILED(hr) && state->failure)
+            {
+                state->failure(hr);
+            }
+        });
 }
 CATCH_RETURN()
 
@@ -601,15 +616,9 @@ void ElementBackdrop::Remove(TransitionSpec transition) noexcept
                 if (transition.durationMs && state->border)
                 {
                     const auto fade = safety::GuardedCall("xaml.backdrop.fade", [&] {
-                        const PropertyAction actions[]{{PropertyId::Opacity, 0.0}};
-                        state->Apply(actions, transition);
-                        auto timer = detail::system::DispatcherQueue::GetForCurrentThread().CreateTimer();
-                        timer.Interval(std::chrono::milliseconds(transition.durationMs));
-                        timer.IsRepeating(false);
-                        timer.Tick([state](auto&&, auto&&) noexcept {
-                            (void)safety::GuardedCall("xaml.backdrop.erase", [&] { state->Erase(); });
-                        });
-                        timer.Start();
+                        // 跟随实际动画结束移除；禁用动效或无法创建动画时立即清理。
+                        detail::ChangeValue(state->border, PropertyId::Opacity, detail::x::UIElement::OpacityProperty(),
+                                            winrt::box_value(0.0), false, transition, 0, [state] { state->Erase(); });
                     });
                     if (SUCCEEDED(fade))
                     {

@@ -10,10 +10,12 @@ class ElementBackdrop final : private base::core::NonMovable
 {
   public:
     using HoverCallback = std::function<void(bool)>;
+    using FailureCallback = std::function<void(HRESULT)>;
     ElementBackdrop() = default;
     ~ElementBackdrop() noexcept;
 
-    HRESULT Bind(const ElementNode& source, RuleEngine::BoundsCallback bounds, HoverCallback hover = {}) noexcept;
+    HRESULT Bind(const ElementNode& source, RuleEngine::BoundsCallback bounds, HoverCallback hover = {},
+                 FailureCallback failure = {}) noexcept;
     /// Margin 的左上分量是相对 XAML 根的 DIP 坐标。允许只更新变动的属性。
     HRESULT Update(std::span<const PropertyAction> actions, TransitionSpec transition) noexcept;
     void Remove(TransitionSpec transition = {}) noexcept;
