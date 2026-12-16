@@ -38,6 +38,8 @@ class AccentController final : private base::core::NonMovable
     /// XAML 上报物理屏幕坐标（已按所在屏幕 DPI 换算）。无有效布局时保留整条命中区。
     [[nodiscard]] HRESULT Apply(HWND hwnd, contracts::settings::TaskbarShape effectiveShape,
                                 engine::dwm::WindowEffect effect, std::span<const RECT> activeCapsuleRects) noexcept;
+    /// 动画帧只改变命中区域，避免每帧重置外窗合成策略。
+    [[nodiscard]] HRESULT UpdateRegion(HWND hwnd, std::span<const RECT> rects, uint32_t radius) noexcept;
 
     [[nodiscard]] static AccentHookStats Stats() noexcept;
     [[nodiscard]] bool IsStarted() const noexcept

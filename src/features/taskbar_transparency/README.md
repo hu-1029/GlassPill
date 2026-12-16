@@ -19,6 +19,12 @@
 | `src/settings_model.h` / `src/settings_model.cpp` | `TransparencySettings` 纯数据结构与 `LoadSettings()`（含形态、胶囊参数与 `Override` 继承解析） |
 | `src/accent_controller.h` / `src/accent_controller.cpp` | 枚举本进程任务栏并监听窗口创建与销毁，通过原子快照拦截 DWM 重置，合并胶囊圆角区域实现空白区点击穿透 |
 | `rules/dwm_rules.h` | 合成属性的 IAT 模块与导入名。两个导入无法同时挂钩时回退至函数入口 |
-| `src/xaml_background.h` / `src/xaml_background.cpp` | XAML 层背景消除、分割线隐藏与胶囊形态渲染（B09-S1 骨架，B09-S3 完善） |
+| `src/xaml_background.h` / `src/xaml_background.cpp` | 按宿主窗口分派背景、分割线和托盘动作，监听内容和圆角背景的实际尺寸，逐帧同步物理命中区，启动 5 秒后检查规则命中 |
 | `src/state_machine.h` / `src/state_machine.cpp` | 多显示器 Shell 状态到目标形态与效果的映射状态机（B09-S1 骨架，B09-S4 完善） |
 | `rules/taskbar_rules.h` | 按 Windows Build 分组（22621/22631 与 26100+）的任务栏 XAML 元素匹配规则草案（待 B11 实机校准） |
+
+## XAML 布局与还原
+
+优先按诊断树中的 XAML Island 窗口识别显示器。缺少窗口信息时，仅当 UI 线程唯一对应一个任务栏才应用修改。主规则和备选规则按任务栏独立选择。两组都未命中的规则会写入警告并上报 `Degraded`。
+
+胶囊依赖承载区所在的 Grid。引擎在内容下方放置不参与测量和输入的圆角 Border，图标增减不会被固定宽度锁住。单胶囊模式保留托盘自身的悬停热区，移出后等待 450 毫秒再淡出。切回全宽时撤掉独立背景并恢复原始属性，包括由样式控制的未设置值。真实控件层级、悬停热区及多屏缩放在 B11 校准。

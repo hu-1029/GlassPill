@@ -1,27 +1,750 @@
 #include "xaml_background.h"
 
+#include <gp/base/core/scope.h>
+#include <gp/base/core/strings.h>
+#include <gp/engine/runtime/engine_thread.h>
+#include <gp/engine/shell/taskbar_locator.h>
+#include <gp/engine/xaml/element_backdrop.h>
+#include <gp/engine/xaml/xaml_host.h>
+
+#include "accent_controller.h"
 #include "rules/taskbar_rules.h"
+
+#include <wil/result.h>
+
+#include <algorithm>
+#include <array>
+#include <map>
+#include <mutex>
+#include <utility>
 
 namespace gp::features::taskbar_transparency
 {
+namespace xaml = engine::xaml;
+using contracts::settings::TaskbarEffect;
+using contracts::settings::TaskbarShape;
+using detail::Appearance;
+using detail::Host;
+using detail::Part;
+using engine::runtime::EngineThread;
+using engine::runtime::FeatureStatus;
+using xaml::ElementHandle;
+using xaml::PropertyId;
+using xaml::TransitionSpec;
+
+namespace detail
+{
+const Host* ResolveHost(const xaml::ElementMirror& mirror, ElementHandle element, std::span<const Host> hosts)
+{
+    const auto leaf = mirror.Find(element);
+    if (!leaf)
+    {
+        return nullptr;
+    }
+    HWND window = leaf->hostWindow;
+    if (!window)
+    {
+        for (const auto parent : mirror.Ancestors(element))
+        {
+            if (const auto node = mirror.Find(parent); node && node->hostWindow)
+            {
+                window = node->hostWindow;
+                break;
+            }
+        }
+    }
+    const Host* result = nullptr;
+    for (const auto& host : hosts)
+    {
+        if (window)
+        {
+            if (window == host.island || window == host.window)
+            {
+                return &host;
+            }
+        }
+        else if (leaf->threadId && host.threadId == leaf->threadId)
+        {
+            if (result)
+            {
+                return nullptr;
+            }
+            result = &host;
+        }
+    }
+    return result;
+}
+
+Actions ElementActions(Part part, const Appearance& appearance, bool hovered)
+{
+    const bool capsule = appearance.shape != TaskbarShape::FullWidth;
+    if (!capsule && appearance.effect.type == TaskbarEffect::SystemDefault)
+    {
+        return {};
+    }
+    if (part == Part::Fill || (part == Part::Stroke && (capsule || appearance.hideBorder)))
+    {
+        // 纯色全宽同样由 DWM Gradient 完成。
+        return {{PropertyId::Opacity, 0.0}};
+    }
+    if (!capsule || part == Part::Stroke)
+    {
+        return {};
+    }
+    const double gap = appearance.metrics.floatMargin;
+    Actions actions{{PropertyId::Margin, xaml::Thickness{0, 0, 0, gap}}};
+    if (part == Part::Tray)
+    {
+        const bool visible = appearance.shape == TaskbarShape::SegmentedCapsule || hovered;
+        actions.push_back({PropertyId::Opacity, visible ? 1.0 : 0.0});
+    }
+    return actions;
+}
+
+Actions BackdropActions(RECT content, const Appearance& appearance, bool visible, UINT dpi)
+{
+    if (appearance.shape == TaskbarShape::FullWidth || ::IsRectEmpty(&content))
+    {
+        return {};
+    }
+    const auto& metrics = appearance.metrics;
+    const auto& effect = appearance.effect;
+    const double pad = metrics.horizontalPadding;
+    const double width = content.right - content.left + 2 * pad;
+    const double height = content.bottom - content.top;
+    const double radius = std::min<double>(metrics.cornerRadius, std::min(width, height) / 2);
+    const double line = 96.0 / (dpi ? dpi : 96U);
+    xaml::PropertyValue brush = base::config::Color{};
+    if (effect.type == TaskbarEffect::SolidColor)
+    {
+        brush = effect.color;
+    }
+    else if (effect.type == TaskbarEffect::Acrylic || effect.type == TaskbarEffect::Blur)
+    {
+        auto tint = effect.color;
+        const double opacity = tint.a / 255.0;
+        tint.a = 255;
+        brush = xaml::HostBackdropAcrylicSpec{tint, opacity, effect.type == TaskbarEffect::Blur ? 0.0 : 0.5};
+    }
+    return {{PropertyId::Width, width},
+            {PropertyId::Height, height},
+            {PropertyId::Margin, xaml::Thickness{content.left - pad, static_cast<double>(content.top), 0, 0}},
+            {PropertyId::CornerRadius, xaml::CornerRadius{radius, radius, radius, radius}},
+            {PropertyId::Background, brush},
+            {PropertyId::BorderBrush, metrics.borderColor},
+            {PropertyId::BorderThickness, xaml::Thickness{line, line, line, line}},
+            {PropertyId::Opacity, visible ? 1.0 : 0.0}};
+}
+
+RECT PhysicalBounds(RECT bounds, POINT origin, UINT dpi) noexcept
+{
+    const auto scale = [dpi](LONG value) { return ::MulDiv(value, static_cast<int>(dpi ? dpi : 96U), 96); };
+    return {origin.x + scale(bounds.left), origin.y + scale(bounds.top), origin.x + scale(bounds.right),
+            origin.y + scale(bounds.bottom)};
+}
+} // namespace detail
+
+namespace
+{
+constexpr std::string_view kOwner = "taskbar_transparency.xaml";
+constexpr std::string_view kFallback = "taskbar_transparency.xaml.fallback";
+constexpr DWORD kHideDelayMs = 450;
+constexpr DWORD kCheckDelayMs = 5000;
+
+Part Identify(std::wstring_view id) noexcept
+{
+    if (id == rules::kRuleIdBackgroundFill)
+    {
+        return Part::Fill;
+    }
+    if (id == rules::kRuleIdBackgroundStroke)
+    {
+        return Part::Stroke;
+    }
+    return id == rules::kRuleIdIconContainer ? Part::Icons : Part::Tray;
+}
+
+std::vector<Host> EnumerateHosts()
+{
+    std::vector<Host> hosts;
+    for (const auto& bar : engine::shell::EnumerateTaskbars())
+    {
+        DWORD pid = 0;
+        if (!::GetWindowThreadProcessId(bar.hwnd, &pid) || pid != ::GetCurrentProcessId())
+        {
+            continue;
+        }
+        auto island = engine::shell::FindXamlHostChild(bar.hwnd);
+        if (!island)
+        {
+            island = bar.hwnd;
+        }
+        hosts.push_back({bar.hwnd, island, bar.monitor, ::GetWindowThreadProcessId(island, nullptr), bar.primary});
+    }
+    return hosts;
+}
+
+struct Entry
+{
+    std::string_view owner;
+    std::wstring id;
+    Part part;
+    Host host;
+    RECT content{};
+    RECT rendered{};
+    bool hovered = false;
+    EngineThread::TimerId hide = 0;
+    std::unique_ptr<xaml::ElementBackdrop> backdrop;
+    uint64_t generation = 0;
+};
+} // namespace
+
+struct XamlBackground::State : std::enable_shared_from_this<State>
+{
+    engine::runtime::FeatureContext& context;
+    AccentController& accent;
+    xaml::XamlHost& host;
+    xaml::RuleEngine& engine;
+    EngineThread& thread;
+    TransparencySettings settings;
+    xaml::XamlHost::Subscription subscription;
+    EngineThread::TimerId check = 0;
+    std::map<ElementHandle, Entry> entries;
+    std::map<HMONITOR, Appearance> overrides;
+    std::map<ElementHandle, RECT> measurements;
+    std::mutex dispatch;
+    bool stopped = false;
+    bool queued = false;
+    uint64_t nextGeneration = 0;
+
+    State(engine::runtime::FeatureContext& ctx, AccentController& controller, xaml::XamlHost& source,
+          xaml::RuleEngine& rulesEngine)
+        : context(ctx), accent(controller), host(source), engine(rulesEngine), thread(source.Engine()),
+          settings(LoadSettings(ctx.Config()))
+    {
+    }
+
+    Appearance Current(HMONITOR monitor) const
+    {
+        if (const auto it = overrides.find(monitor); it != overrides.end())
+        {
+            return it->second;
+        }
+        return {settings.shape,
+                settings.EffectFor(contracts::settings::TaskbarState::Desktop),
+                settings.capsule,
+                {settings.transitionMs},
+                settings.hideBorder};
+    }
+
+    // UI 端只投递值，Stop 与投递串行，队列中迟到的工作不再借用引擎服务。
+    template <class F> void Post(F task)
+    {
+        const std::lock_guard lock(dispatch);
+        if (!stopped)
+        {
+            (void)thread.Post([weak = weak_from_this(), task] {
+                if (auto state = weak.lock(); state && !state->stopped)
+                {
+                    task(*state);
+                }
+            });
+        }
+    }
+
+    void Sync(const Host& target, bool apply = false)
+    {
+        const auto appearance = Current(target.monitor);
+        if (appearance.shape == TaskbarShape::FullWidth)
+        {
+            if (apply)
+            {
+                (void)accent.Apply(target.window, appearance.shape, appearance.effect, {});
+            }
+            return;
+        }
+        const auto previous = ::SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        GP_SCOPE_EXIT
+        {
+            if (previous)
+            {
+                ::SetThreadDpiAwarenessContext(previous);
+            }
+        };
+        POINT origin{};
+        if (!::ClientToScreen(target.island, &origin))
+        {
+            return;
+        }
+        const UINT dpi = ::GetDpiForWindow(target.island);
+        std::array<RECT, 2> rects{};
+        size_t count = 0;
+        bool icons = false;
+        for (const auto& [handle, entry] : entries)
+        {
+            if (target.window != entry.host.window || !entry.backdrop || count == rects.size())
+            {
+                continue;
+            }
+            // 隐藏的托盘仍需保留自身热区，否则窗口裁剪后收不到 PointerEntered。
+            const auto& rect =
+                entry.part == Part::Tray && !entry.hovered && appearance.shape == TaskbarShape::CapsuleDock
+                    ? entry.content
+                    : entry.rendered;
+            if (!::IsRectEmpty(&rect))
+            {
+                rects[count++] = detail::PhysicalBounds(rect, origin, dpi);
+                icons |= entry.part == Part::Icons;
+            }
+        }
+        // 主图标尚未完成首帧布局时不可仅留下托盘区域。
+        const auto active = std::span<const RECT>(rects).first(icons ? count : 0U);
+        if (apply)
+        {
+            (void)accent.Apply(target.window, appearance.shape, appearance.effect, active);
+        }
+        if (!apply || appearance.metrics.cornerRadius != settings.capsule.cornerRadius)
+        {
+            (void)accent.UpdateRegion(target.window, active, appearance.metrics.cornerRadius);
+        }
+    }
+
+    void Paint(Entry& entry, const Appearance& appearance)
+    {
+        if (!entry.backdrop)
+        {
+            return;
+        }
+        const bool visible =
+            entry.part == Part::Icons || appearance.shape == TaskbarShape::SegmentedCapsule || entry.hovered;
+        const auto actions =
+            detail::BackdropActions(entry.content, appearance, visible, ::GetDpiForWindow(entry.host.island));
+        if (actions.empty())
+        {
+            entry.rendered = {};
+            const xaml::PropertyAction hide[]{{PropertyId::Opacity, 0.0}};
+            (void)entry.backdrop->Update(hide, {});
+        }
+        else
+        {
+            (void)entry.backdrop->Update(actions, appearance.transition);
+        }
+    }
+
+    void Hover(ElementHandle handle, uint64_t generation, bool inside, bool expired = false)
+    {
+        const auto it = entries.find(handle);
+        if (it == entries.end() || it->second.generation != generation)
+        {
+            return;
+        }
+        auto& entry = it->second;
+        const auto appearance = Current(entry.host.monitor);
+        if (entry.hide)
+        {
+            (void)thread.Cancel(std::exchange(entry.hide, 0));
+        }
+        if (entry.hovered == inside)
+        {
+            return;
+        }
+        if (!inside && !expired && appearance.shape == TaskbarShape::CapsuleDock)
+        {
+            entry.hide = thread.PostDelayed(
+                [weak = weak_from_this(), handle, generation] {
+                    if (auto state = weak.lock(); state && !state->stopped)
+                    {
+                        state->Hover(handle, generation, false, true);
+                    }
+                },
+                kHideDelayMs);
+            if (entry.hide)
+            {
+                return;
+            }
+        }
+        entry.hovered = inside;
+        if (appearance.shape == TaskbarShape::CapsuleDock)
+        {
+            const auto actions = detail::ElementActions(entry.part, appearance, inside);
+            (void)engine.SetElementValues(entry.owner, entry.id, handle, actions, appearance.transition);
+            const xaml::PropertyAction opacity[]{{PropertyId::Opacity, inside ? 1.0 : 0.0}};
+            (void)entry.backdrop->Update(opacity, appearance.transition);
+            Sync(entry.host);
+        }
+    }
+
+    void Clear(Entry& entry, TransitionSpec transition) noexcept
+    {
+        if (entry.hide)
+        {
+            (void)thread.Cancel(std::exchange(entry.hide, 0));
+        }
+        if (entry.backdrop)
+        {
+            entry.backdrop->Remove(transition);
+            entry.backdrop.reset();
+        }
+        entry.hovered = false;
+        entry.rendered = {};
+        entry.generation = 0;
+    }
+
+    HRESULT Render(ElementHandle handle, Entry& entry)
+    {
+        const auto appearance = Current(entry.host.monitor);
+        const auto actions = detail::ElementActions(entry.part, appearance, entry.hovered);
+        RETURN_IF_FAILED(engine.SetElementValues(entry.owner, entry.id, handle, actions, appearance.transition));
+        if (entry.part == Part::Fill || entry.part == Part::Stroke)
+        {
+            return S_OK;
+        }
+        if (appearance.shape == TaskbarShape::FullWidth)
+        {
+            Clear(entry, appearance.transition);
+            return S_OK;
+        }
+        if (!entry.backdrop)
+        {
+            const auto node = host.Mirror().Find(handle);
+            RETURN_HR_IF(E_NOT_SET, !node);
+            auto backdrop = std::make_unique<xaml::ElementBackdrop>();
+            const auto generation = ++nextGeneration;
+            auto weak = weak_from_this();
+            xaml::ElementBackdrop::HoverCallback hover;
+            if (entry.part == Part::Tray)
+            {
+                hover = [weak, handle, generation](bool inside) {
+                    if (auto state = weak.lock())
+                    {
+                        state->Post([=](State& current) { current.Hover(handle, generation, inside); });
+                    }
+                };
+            }
+            RETURN_IF_FAILED(backdrop->Bind(
+                *node,
+                [weak, generation](ElementHandle id, RECT rect) {
+                    if (auto state = weak.lock())
+                    {
+                        state->Post([=](State& current) {
+                            const auto item = current.entries.find(id);
+                            if (item != current.entries.end() && item->second.generation == generation)
+                            {
+                                item->second.rendered = rect;
+                                current.Sync(item->second.host);
+                            }
+                        });
+                    }
+                },
+                std::move(hover)));
+            entry.generation = generation;
+            entry.backdrop = std::move(backdrop);
+        }
+        Paint(entry, appearance);
+        return S_OK;
+    }
+
+    void Measure(ElementHandle handle, RECT rect)
+    {
+        if (!host.Mirror().Find(handle))
+        {
+            return;
+        }
+        measurements[handle] = rect;
+        if (const auto it = entries.find(handle); it != entries.end())
+        {
+            auto& entry = it->second;
+            if (!::EqualRect(&entry.content, &rect))
+            {
+                entry.content = rect;
+                Paint(entry, Current(entry.host.monitor));
+                if (entry.backdrop)
+                {
+                    Sync(entry.host);
+                }
+            }
+        }
+    }
+
+    void Refresh(bool force, HMONITOR only = nullptr)
+    {
+        const auto hosts = EnumerateHosts();
+        std::map<ElementHandle, Entry> matches;
+        // 先按窗口选主规则，另一屏仍可使用备选。副屏关闭时也参与消歧。
+        for (const auto owner : {kOwner, kFallback})
+        {
+            for (const auto& stat : engine.Stats(owner))
+            {
+                for (const auto handle : stat.elements)
+                {
+                    const auto target = detail::ResolveHost(host.Mirror(), handle, hosts);
+                    if (!target || (!target->primary && !settings.applyToSecondary))
+                    {
+                        continue;
+                    }
+                    const auto part = Identify(stat.id);
+                    if (std::ranges::any_of(matches, [&](const auto& item) {
+                            return item.second.host.window == target->window && item.second.part == part;
+                        }))
+                    {
+                        continue;
+                    }
+                    auto& match = matches[handle];
+                    match.host = *target;
+                    match.owner = owner;
+                    match.id = stat.id;
+                    match.part = part;
+                }
+            }
+        }
+
+        std::map<HWND, Host> dirty;
+        for (auto current = entries.begin(); current != entries.end();)
+        {
+            auto& [handle, entry] = *current;
+            const auto match = matches.find(handle);
+            if (match != matches.end() && match->second.owner == entry.owner &&
+                match->second.host.island == entry.host.island && match->second.host.monitor == entry.host.monitor)
+            {
+                ++current;
+                continue;
+            }
+            Clear(entry, {});
+            (void)engine.SetElementValues(entry.owner, entry.id, handle, {}, {settings.transitionMs});
+            dirty[entry.host.window] = entry.host;
+            current = entries.erase(current);
+        }
+
+        for (auto& [handle, match] : matches)
+        {
+            auto [it, added] = entries.try_emplace(handle, std::move(match));
+            auto& entry = it->second;
+            if (added)
+            {
+                if (const auto saved = measurements.find(handle); saved != measurements.end())
+                {
+                    entry.content = saved->second;
+                }
+            }
+            if (added || (force && (!only || only == entry.host.monitor)))
+            {
+                const auto hr = Render(handle, entry);
+                if (FAILED(hr) && hr != E_NOT_SET)
+                {
+                    context.LogWarn("XAML element {} unavailable: 0x{:08X}", handle, static_cast<DWORD>(hr));
+                    context.ReportStatus(FeatureStatus::Degraded, hr);
+                }
+                dirty[entry.host.window] = entry.host;
+            }
+        }
+        for (const auto& target : hosts)
+        {
+            if ((target.primary || settings.applyToSecondary) &&
+                (dirty.contains(target.window) || (force && (!only || only == target.monitor))))
+            {
+                Sync(target, true);
+            }
+        }
+    }
+
+    void QueueRefresh(const xaml::TreeChange& change)
+    {
+        if (change.kind == xaml::TreeChange::Kind::Remove)
+        {
+            measurements.erase(change.handle);
+            if (!entries.contains(change.handle))
+            {
+                return;
+            }
+        }
+        if (!queued)
+        {
+            queued = SUCCEEDED(thread.Post([weak = weak_from_this()] {
+                if (auto state = weak.lock(); state && !state->stopped)
+                {
+                    state->queued = false;
+                    state->Refresh(false);
+                }
+            }));
+        }
+    }
+
+    void Check()
+    {
+        check = 0;
+        const auto primary = engine.Stats(kOwner);
+        const auto fallback = engine.Stats(kFallback);
+        bool degraded = false;
+        for (const auto& rule : primary)
+        {
+            const auto it = std::ranges::find(fallback, rule.id, &xaml::RuleStats::id);
+            if (!rule.hits && (it == fallback.end() || !it->hits))
+            {
+                context.LogWarn("rule {} matched 0 elements on build {}", base::core::WideToUtf8(rule.id),
+                                context.Os().build);
+                degraded = true;
+            }
+        }
+        if (degraded)
+        {
+            context.ReportStatus(FeatureStatus::Degraded, HRESULT_FROM_WIN32(ERROR_NOT_FOUND));
+        }
+    }
+
+    HRESULT Start()
+    {
+        const auto build = context.Os().build;
+        const auto definitions = rules::GetTaskbarRulesForBuild(build);
+        RETURN_HR_IF(E_NOTIMPL, definitions.empty());
+        // 加载器可能已等待早期挂入。复用现有连接，预先注册规则即可接住异步首批 Add。
+        const auto attach = host.AttachWhenReady({});
+        if (FAILED(attach) && attach != E_NOT_VALID_STATE)
+        {
+            return attach;
+        }
+        subscription = host.Subscribe([weak = weak_from_this()](const xaml::TreeChange& change) {
+            if (auto state = weak.lock(); state && !state->stopped)
+            {
+                state->QueueRefresh(change);
+            }
+        });
+        RETURN_HR_IF(E_FAIL, !subscription);
+        const auto& fallback = rules::GetFallbackSelectorsForBuild(build);
+        const std::array selectors{fallback.backgroundFill, fallback.backgroundStroke, fallback.iconContainer,
+                                   fallback.systemTray};
+        std::vector<xaml::ElementRule> group(definitions.begin(), definitions.end());
+        // 注册只提供命中集，确认窗口归属之前不可写全局动作。
+        for (auto& rule : group)
+        {
+            rule.actions = {};
+        }
+        for (const auto owner : {kOwner, kFallback})
+        {
+            if (owner == kFallback)
+            {
+                for (size_t i = 0; i < group.size(); ++i)
+                {
+                    group[i].selector = selectors.at(i);
+                }
+            }
+            RETURN_IF_FAILED(engine.ApplyRuleSet(owner, group));
+            for (const auto& rule : group)
+            {
+                const auto part = Identify(rule.id);
+                if (part == Part::Icons || part == Part::Tray)
+                {
+                    RETURN_IF_FAILED(engine.ObserveElementBounds(
+                        owner, rule.selector, [weak = weak_from_this()](ElementHandle handle, RECT rect) {
+                            if (auto state = weak.lock())
+                            {
+                                state->Post([handle, rect](State& current) { current.Measure(handle, rect); });
+                            }
+                        }));
+                }
+            }
+        }
+        check = thread.PostDelayed(
+            [weak = weak_from_this()] {
+                if (auto state = weak.lock(); state && !state->stopped)
+                {
+                    state->Check();
+                }
+            },
+            kCheckDelayMs);
+        RETURN_HR_IF(E_FAIL, !check);
+        Refresh(true);
+        return S_OK;
+    }
+
+    void Stop() noexcept
+    {
+        {
+            const std::lock_guard lock(dispatch);
+            stopped = true;
+        }
+        subscription.reset();
+        if (check)
+        {
+            (void)thread.Cancel(check);
+        }
+        const TransitionSpec transition{settings.transitionMs};
+        for (auto& [handle, entry] : entries)
+        {
+            Clear(entry, transition);
+        }
+        (void)engine.RemoveRuleSet(kFallback, transition);
+        (void)engine.RemoveRuleSet(kOwner, transition);
+    }
+};
+
+XamlBackground::~XamlBackground() noexcept
+{
+    Stop();
+}
 
 HRESULT XamlBackground::Start(engine::runtime::FeatureContext& context) noexcept
+try
 {
-    const auto activeRules = rules::GetTaskbarRulesForBuild(context.Os().build);
-    context.LogDebug("xaml background skeleton started (build={}, draft rules={})", context.Os().build,
-                     activeRules.size());
-    m_started = true;
+    if (m_state)
+    {
+        return S_OK;
+    }
+    auto host = context.Services().Get<xaml::XamlHost>();
+    auto engine = context.Services().Get<xaml::RuleEngine>();
+    if (!host || !engine)
+    {
+        context.ReportStatus(FeatureStatus::Degraded, E_NOINTERFACE);
+        return S_FALSE;
+    }
+    auto state = std::make_shared<State>(context, m_accent, *host, *engine);
+    auto rollback = base::core::MakeScopeExit([&]() noexcept { state->Stop(); });
+    const auto hr = state->Start();
+    if (FAILED(hr))
+    {
+        context.LogWarn("XAML background unavailable: 0x{:08X}", static_cast<DWORD>(hr));
+        context.ReportStatus(FeatureStatus::Degraded, hr);
+        return S_FALSE;
+    }
+    rollback.Dismiss();
+    m_state = std::move(state);
     return S_OK;
 }
+CATCH_RETURN()
 
 void XamlBackground::Stop() noexcept
 {
-    m_started = false;
+    if (auto state = std::exchange(m_state, {}))
+    {
+        state->Stop();
+    }
 }
 
 void XamlBackground::OnSettingsChanged(const TransparencySettings& settings) noexcept
+try
 {
-    (void)settings;
+    if (m_state)
+    {
+        m_state->settings = settings;
+        m_state->overrides.clear();
+        m_state->Refresh(true);
+    }
 }
+catch (...)
+{
+    m_state->context.ReportStatus(FeatureStatus::Degraded, wil::ResultFromCaughtException());
+}
+
+HRESULT XamlBackground::SetAppearance(HMONITOR monitor, TaskbarShape effectiveShape, engine::dwm::WindowEffect effect,
+                                      CapsuleMetrics metrics, TransitionSpec transition) noexcept
+try
+{
+    RETURN_HR_IF(E_NOT_VALID_STATE, !m_state);
+    RETURN_HR_IF(E_INVALIDARG, !monitor || !contracts::settings::IsValidTaskbarShape(effectiveShape) ||
+                                   !contracts::settings::IsValidTaskbarEffect(effect.type));
+    m_state->overrides[monitor] = {effectiveShape, effect, metrics, transition, m_state->settings.hideBorder};
+    m_state->Refresh(true, monitor);
+    return S_OK;
+}
+CATCH_RETURN()
 
 } // namespace gp::features::taskbar_transparency

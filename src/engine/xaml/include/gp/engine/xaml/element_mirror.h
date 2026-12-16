@@ -30,6 +30,8 @@ struct ElementNode
     // 诊断回调采集的只读匹配依据，规则写入不改变这份快照。
     std::unordered_map<std::wstring, std::wstring> properties;
     std::shared_ptr<detail::ElementContext> context;
+    // XAML Island 宿主（若诊断树包含 DesktopWindowXamlSource），仅借用。
+    HWND hostWindow = nullptr;
 };
 
 /// 所有查询都返回独立快照，不把受锁保护的指针或迭代器交给调用方。

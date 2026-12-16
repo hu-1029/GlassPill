@@ -56,6 +56,15 @@ try
 }
 CATCH_RETURN()
 
+HRESULT RuleEngine::SetElementValues(std::string_view owner, std::wstring_view ruleId, ElementHandle handle,
+                                     std::span<const PropertyAction> actions, TransitionSpec transition) noexcept
+try
+{
+    const std::lock_guard guard(m_impl->tree.rulesMutex);
+    return m_impl->store.SetElementValues(owner, ruleId, handle, actions, transition);
+}
+CATCH_RETURN()
+
 HRESULT RuleEngine::ObserveElementBounds(std::string_view owner, std::wstring_view selector,
                                          BoundsCallback callback) noexcept
 try

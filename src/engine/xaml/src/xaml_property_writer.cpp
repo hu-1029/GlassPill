@@ -1,17 +1,21 @@
 #include <gp/base/log/log.h>
 #include <gp/engine/safety/guarded_call.h>
+#include <gp/engine/xaml/element_backdrop.h>
 
 #include "element_context.h"
 #include "property_writer.h"
 #include "resolve_element.h"
+#include "transition.h"
 #include "ui_dispatcher.h"
 #include "xaml_animation.h"
 
 #include <wil/result.h>
+#include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.System.h>
 #include <winrt/Windows.UI.Xaml.Automation.h>
 #include <winrt/Windows.UI.Xaml.Controls.h>
+#include <winrt/Windows.UI.Xaml.Input.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.Xaml.Shapes.h>
 #include <winrt/Windows.UI.Xaml.h>
@@ -21,6 +25,7 @@
 #include <cmath>
 #include <format>
 #include <utility>
+#include <windows.ui.xaml.hosting.desktopwindowxamlsource.h>
 
 namespace gp::engine::xaml::detail
 {
@@ -39,6 +44,10 @@ void CaptureElementContext(ElementNode& node) noexcept
         const auto element = instance.try_as<x::FrameworkElement>();
         if (!element)
         {
+            if (const auto source = instance.try_as<IDesktopWindowXamlSourceNative>())
+            {
+                (void)source->get_WindowHandle(&node.hostWindow);
+            }
             return S_FALSE;
         }
         auto context = std::make_shared<ElementContext>();
@@ -433,3 +442,183 @@ std::unique_ptr<IPropertyWriter> MakePropertyWriter()
     return std::make_unique<XamlWriter>();
 }
 } // namespace gp::engine::xaml::detail
+
+namespace gp::engine::xaml
+{
+struct ElementBackdrop::Impl
+{
+    std::shared_ptr<detail::ElementContext> source;
+    detail::controls::Canvas canvas{nullptr};
+    detail::controls::Border border{nullptr};
+    std::shared_ptr<detail::BoundsWatch> watch;
+    winrt::event_token entered{};
+    winrt::event_token exited{};
+    bool initial = true;
+
+    void Attach(ElementHandle handle, RuleEngine::BoundsCallback bounds, const HoverCallback& hover)
+    {
+        const auto target = source->target.get();
+        THROW_HR_IF(RO_E_CLOSED, !target);
+        const auto grid = detail::x::Media::VisualTreeHelper::GetParent(target).try_as<detail::controls::Grid>();
+        THROW_HR_IF(E_NOINTERFACE, !grid);
+        uint32_t index = 0;
+        THROW_HR_IF(E_NOT_SET, !grid.Children().IndexOf(target, index));
+
+        // Canvas 的期望宽度为零。图标区可以自然伸缩，不会把上一次的衬底宽度再次算进内容。
+        canvas = detail::controls::Canvas();
+        canvas.IsHitTestVisible(false);
+        detail::controls::Grid::SetColumnSpan(canvas,
+                                              static_cast<int32_t>(std::max(1U, grid.ColumnDefinitions().Size())));
+        detail::controls::Grid::SetRowSpan(canvas, static_cast<int32_t>(std::max(1U, grid.RowDefinitions().Size())));
+        border = detail::controls::Border();
+        border.Opacity(0);
+        canvas.Children().Append(border);
+        grid.Children().InsertAt(index, canvas);
+
+        watch = std::make_shared<detail::BoundsWatch>();
+        watch->handle = handle;
+        watch->callback = std::move(bounds);
+        watch->context = std::make_shared<detail::ElementContext>();
+        watch->context->target = winrt::make_weak(border.as<detail::x::FrameworkElement>());
+        watch->Start();
+        if (hover)
+        {
+            entered = target.PointerEntered(
+                [hover](auto&&, auto&&) noexcept { (void)safety::GuardedCall("xaml.enter", [&] { hover(true); }); });
+            exited = target.PointerExited(
+                [hover](auto&&, auto&&) noexcept { (void)safety::GuardedCall("xaml.exit", [&] { hover(false); }); });
+        }
+    }
+
+    void Apply(std::span<const PropertyAction> actions, TransitionSpec transition)
+    {
+        if (!border)
+        {
+            return;
+        }
+        for (auto action : actions)
+        {
+            const auto id = action.property;
+            const auto property = detail::Lookup(border, id);
+            if (!property)
+            {
+                continue;
+            }
+            if (id == PropertyId::Margin)
+            {
+                const auto origin = canvas.TransformToVisual(nullptr).TransformPoint({0, 0});
+                auto& margin = std::get<Thickness>(action.value);
+                margin.left -= origin.X;
+                margin.top -= origin.Y;
+            }
+            const auto spec = initial && id != PropertyId::Opacity ? TransitionSpec{} : transition;
+            detail::ChangeValue(border, id, property, detail::Box(action.value), false, detail::ForProperty(id, spec),
+                                0);
+        }
+        initial = false;
+    }
+
+    void Detach()
+    {
+        if (watch)
+        {
+            watch->stopped.store(true);
+            watch->Stop();
+            watch.reset();
+        }
+        if (const auto target = source->target.get())
+        {
+            if (entered.value)
+            {
+                target.PointerEntered(entered);
+            }
+            if (exited.value)
+            {
+                target.PointerExited(exited);
+            }
+        }
+    }
+
+    void Erase()
+    {
+        if (canvas)
+        {
+            const auto parent = detail::x::Media::VisualTreeHelper::GetParent(canvas).try_as<detail::controls::Grid>();
+            uint32_t index = 0;
+            if (parent && parent.Children().IndexOf(canvas, index))
+            {
+                parent.Children().RemoveAt(index);
+            }
+        }
+    }
+};
+
+ElementBackdrop::~ElementBackdrop() noexcept
+{
+    Remove();
+}
+
+HRESULT ElementBackdrop::Bind(const ElementNode& source, RuleEngine::BoundsCallback bounds,
+                              HoverCallback hover) noexcept
+try
+{
+    RETURN_HR_IF(E_INVALIDARG, !source.context || !bounds || m_impl);
+    auto state = std::make_shared<Impl>();
+    state->source = source.context;
+    RETURN_IF_FAILED(source.context->Enqueue([state, handle = source.handle, bounds = std::move(bounds),
+                                              hover = std::move(hover)]() mutable {
+        const auto hr = safety::GuardedCall("xaml.backdrop", [&] { state->Attach(handle, std::move(bounds), hover); });
+        if (FAILED(hr))
+        {
+            state->Erase();
+            state->Detach();
+            state->border = nullptr;
+            GP_LOG_WARN("xaml", "Backdrop unavailable on element {}: 0x{:08X}", handle, static_cast<DWORD>(hr));
+        }
+    }));
+    m_impl = std::move(state);
+    return S_OK;
+}
+CATCH_RETURN()
+
+HRESULT ElementBackdrop::Update(std::span<const PropertyAction> actions, TransitionSpec transition) noexcept
+try
+{
+    RETURN_HR_IF(E_NOT_VALID_STATE, !m_impl);
+    return m_impl->source->Enqueue([state = m_impl,
+                                    values = std::vector<PropertyAction>(actions.begin(), actions.end()),
+                                    transition] { state->Apply(values, transition); });
+}
+CATCH_RETURN()
+
+void ElementBackdrop::Remove(TransitionSpec transition) noexcept
+{
+    if (auto state = std::exchange(m_impl, {}))
+    {
+        (void)safety::GuardedCall("xaml.backdrop.remove", [&] {
+            return state->source->Enqueue([state, transition] {
+                (void)safety::GuardedCall("xaml.backdrop.detach", [&] { state->Detach(); });
+                if (transition.durationMs && state->border)
+                {
+                    const auto fade = safety::GuardedCall("xaml.backdrop.fade", [&] {
+                        const PropertyAction actions[]{{PropertyId::Opacity, 0.0}};
+                        state->Apply(actions, transition);
+                        auto timer = detail::system::DispatcherQueue::GetForCurrentThread().CreateTimer();
+                        timer.Interval(std::chrono::milliseconds(transition.durationMs));
+                        timer.IsRepeating(false);
+                        timer.Tick([state](auto&&, auto&&) noexcept {
+                            (void)safety::GuardedCall("xaml.backdrop.erase", [&] { state->Erase(); });
+                        });
+                        timer.Start();
+                    });
+                    if (SUCCEEDED(fade))
+                    {
+                        return;
+                    }
+                }
+                state->Erase();
+            });
+        });
+    }
+}
+} // namespace gp::engine::xaml

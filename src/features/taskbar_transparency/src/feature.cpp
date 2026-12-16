@@ -106,7 +106,7 @@ class TaskbarTransparencyFeature final : public engine::runtime::IFeature
   private:
     StateMachine m_stateMachine;
     AccentController m_accentController;
-    XamlBackground m_xamlBackground;
+    XamlBackground m_xamlBackground{m_accentController};
     bool m_running = false;
 };
 

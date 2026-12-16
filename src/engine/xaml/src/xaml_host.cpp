@@ -331,6 +331,11 @@ detail::TreeState& XamlHost::State() noexcept
     return *m_impl->tree;
 }
 
+runtime::EngineThread& XamlHost::Engine() noexcept
+{
+    return m_impl->engine;
+}
+
 ElementMirror& XamlHost::Mirror() noexcept
 {
     return m_impl->tree->mirror;

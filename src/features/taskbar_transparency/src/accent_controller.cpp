@@ -453,6 +453,20 @@ void AccentController::OnSettingsChanged(const TransparencySettings& settings) n
         reinterpret_cast<LPARAM>(this));
 }
 
+HRESULT AccentController::UpdateRegion(HWND hwnd, std::span<const RECT> rects, uint32_t radius) noexcept
+{
+    const auto index = Find(hwnd);
+    if (!m_context || !hwnd || index == g_slots.size() || !g_slots[index].target.load().capsule ||
+        !IsTaskbar(hwnd, m_settings.applyToSecondary))
+    {
+        return S_FALSE;
+    }
+    auto& saved = g_windows[index];
+    saved.count = std::min(rects.size(), saved.rects.size());
+    std::copy_n(rects.begin(), saved.count, saved.rects.begin());
+    return SetRegion(hwnd, rects.first(saved.count), radius);
+}
+
 HRESULT AccentController::Apply(HWND hwnd, TaskbarShape effectiveShape, dwm::WindowEffect effect,
                                 std::span<const RECT> activeCapsuleRects) noexcept
 {

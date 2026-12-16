@@ -15,6 +15,7 @@ struct RuleStats
 {
     std::wstring id;
     size_t hits;
+    std::vector<ElementHandle> elements;
 };
 
 /// 引擎线程串行使用，宿主须比本对象长寿。输入的字符串和动作均在调用期间复制。
@@ -34,6 +35,9 @@ class RuleEngine final : private base::core::NonMovable
     /// 过渡仅用于本次更新，新命中的元素直接使用目标值。
     HRESULT UpdateValues(std::string_view owner, std::wstring_view ruleId, std::span<const PropertyAction> actions,
                          TransitionSpec transition) noexcept;
+    /// 仅替换指定命中元素的动作。省略的属性恢复下层值，不改变其他命中或规则默认动作。
+    HRESULT SetElementValues(std::string_view owner, std::wstring_view ruleId, ElementHandle handle,
+                             std::span<const PropertyAction> actions, TransitionSpec transition = {}) noexcept;
     /// 回调在元素的 UI 线程上执行，矩形相对 XAML 根，以 DIP 为单位。
     HRESULT ObserveElementBounds(std::string_view owner, std::wstring_view selector, BoundsCallback callback) noexcept;
     HRESULT RemoveRuleSet(std::string_view owner) noexcept;

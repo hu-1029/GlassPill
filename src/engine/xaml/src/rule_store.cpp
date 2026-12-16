@@ -188,6 +188,23 @@ HRESULT RuleStore::Update(std::string_view owner, std::wstring_view id, std::spa
     return E_NOT_SET;
 }
 
+HRESULT RuleStore::SetElementValues(std::string_view owner, std::wstring_view id, ElementHandle handle,
+                                    std::span<const PropertyAction> actions, TransitionSpec transition)
+{
+    const auto rule = std::ranges::find_if(
+        m_rules, [&](const Rule& item) { return item.owner == owner && item.id == id && item.hits.contains(handle); });
+    RETURN_HR_IF(E_NOT_SET, rule == m_rules.end());
+    const auto node = m_mirror.Find(handle);
+    RETURN_HR_IF(E_NOT_SET, !node);
+    RETURN_HR_IF(E_INVALIDARG, !std::ranges::all_of(actions, Compatible));
+    Revert(owner, &*rule, handle, transition, actions);
+    for (const auto& action : actions)
+    {
+        Write(*rule, *node, action, transition);
+    }
+    return S_OK;
+}
+
 HRESULT RuleStore::Observe(std::string_view owner, std::wstring_view selector, RuleEngine::BoundsCallback callback)
 {
     RETURN_HR_IF(E_INVALIDARG, owner.empty() || !callback);
@@ -288,13 +305,14 @@ void RuleStore::Write(const Rule& rule, const ElementNode& node, const PropertyA
     }
 }
 
-void RuleStore::Revert(std::string_view owner, const Rule* rule, ElementHandle handle,
-                       TransitionSpec transition) noexcept
+void RuleStore::Revert(std::string_view owner, const Rule* rule, ElementHandle handle, TransitionSpec transition,
+                       std::span<const PropertyAction> retained) noexcept
 {
     // 同一属性只保存一次原值。若还有其他所有者，恢复其最近写入而不触碰原始快照。
     for (auto it = m_order.rbegin(); it != m_order.rend(); ++it)
     {
-        if (handle && it->first != handle)
+        if ((handle && it->first != handle) ||
+            std::ranges::find(retained, it->second, &PropertyAction::property) != retained.end())
         {
             continue;
         }
@@ -331,7 +349,7 @@ std::vector<RuleStats> RuleStore::Stats(std::string_view owner) const
     {
         if (rule.owner == owner)
         {
-            result.push_back({rule.id, rule.hits.size()});
+            result.push_back({rule.id, rule.hits.size(), {rule.hits.begin(), rule.hits.end()}});
         }
     }
     return result;

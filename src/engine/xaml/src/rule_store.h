@@ -20,6 +20,8 @@ class RuleStore final : private base::core::NonMovable
     HRESULT Update(std::string_view owner, std::wstring_view id, std::span<const PropertyAction> actions,
                    TransitionSpec transition = {});
     HRESULT Observe(std::string_view owner, std::wstring_view selector, RuleEngine::BoundsCallback callback);
+    HRESULT SetElementValues(std::string_view owner, std::wstring_view id, ElementHandle handle,
+                             std::span<const PropertyAction> actions, TransitionSpec transition);
     HRESULT Remove(std::string_view owner, TransitionSpec transition = {}) noexcept;
     std::vector<RuleStats> Stats(std::string_view owner) const;
     void OnChange(const TreeChange& change, InlineWrites* writes = nullptr);
@@ -61,7 +63,7 @@ class RuleStore final : private base::core::NonMovable
     void Write(const Rule& rule, const ElementNode& node, const PropertyAction& action, TransitionSpec transition = {},
                InlineWrites* writes = nullptr);
     void Revert(std::string_view owner, const Rule* rule = nullptr, ElementHandle handle = 0,
-                TransitionSpec transition = {}) noexcept;
+                TransitionSpec transition = {}, std::span<const PropertyAction> retained = {}) noexcept;
 
     ElementMirror& m_mirror;
     uint32_t m_build;

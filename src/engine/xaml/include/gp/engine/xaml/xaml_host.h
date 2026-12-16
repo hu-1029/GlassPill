@@ -60,6 +60,8 @@ class XamlHost final : private base::core::NonMovable
     /// 立即停用本次连接并清空镜像，后台撤销诊断订阅，不等待 UI 线程。
     void Detach() noexcept;
     [[nodiscard]] ElementMirror& Mirror() noexcept;
+    /// 借用宿主所属的引擎线程，供订阅方投递延迟任务。
+    [[nodiscard]] runtime::EngineThread& Engine() noexcept;
     /// 回调在引擎线程上执行。释放最后一个令牌即退订，失败返回空令牌。
     [[nodiscard]] Subscription Subscribe(Callback callback) noexcept;
 

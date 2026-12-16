@@ -154,6 +154,28 @@ class RuleEngineTest : public testing::Test
     }
 };
 
+TEST_F(RuleEngineTest, PerElementUpdatesRestoreOmittedPropertiesWithoutWritingOtherHits)
+{
+    Add(3, 1, L"Border");
+    const ElementRule rules[]{{L"panel", L"Grid > Border", 0, 0, {}}};
+    ASSERT_EQ(S_OK, store.Apply("local", rules));
+    EXPECT_EQ(store.Stats("local").front().elements, (std::vector<ElementHandle>{2, 3}));
+    const PropertyAction first[]{{Id::Opacity, 0.0}, {Id::Width, 200.0}};
+    const PropertyAction second[]{{Id::Opacity, 0.5}};
+    EXPECT_EQ(E_NOT_SET, store.SetElementValues("local", L"panel", 1, first, {}));
+    ASSERT_EQ(S_OK, store.SetElementValues("local", L"panel", 2, first, {}));
+    EXPECT_FALSE(writer.values.contains({3, Id::Opacity}));
+    ASSERT_EQ(S_OK, store.SetElementValues("local", L"panel", 3, second, {}));
+    ASSERT_EQ(S_OK, store.SetElementValues("local", L"panel", 2, second, {120}));
+    EXPECT_FALSE(writer.values.contains({2, Id::Width}));
+    EXPECT_EQ(writer.transitions.at({2, Id::Width}).durationMs, 120U);
+    ASSERT_EQ(S_OK, store.SetElementValues("local", L"panel", 2, {}, {}));
+    EXPECT_FALSE(writer.values.contains({2, Id::Opacity}));
+    EXPECT_EQ(0.5, writer.Number(3, Id::Opacity));
+    EXPECT_EQ(S_OK, store.Remove("local"));
+    EXPECT_TRUE(writer.values.empty());
+}
+
 TEST_F(RuleEngineTest, BuildRangeIsInclusiveAndNewElementsAreMatchedOnce)
 {
     const PropertyAction actions[]{{Id::Opacity, 0.25}};
