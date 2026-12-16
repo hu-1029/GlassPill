@@ -135,11 +135,7 @@ TEST(ConflictDetectorTest, DetectsTaskbarTweakerProcessesAndDeduplicatesAcrossSo
         L"C:\\Windows\\System32\\dxgi.dll",
     };
     const std::array<std::wstring_view, 5U> processes = {
-        L"TranslucentTB.exe",
-        L"windhawk.exe",
-        L"StartAllBackCfg.exe",
-        L"C:\\Tools\\RoundedTB.exe",
-        L"TaskbarX.exe",
+        L"TranslucentTB.exe", L"windhawk.exe", L"StartAllBackCfg.exe", L"C:\\Tools\\RoundedTB.exe", L"TaskbarX.exe",
     };
 
     const ConflictScanResult result = EvaluateConflicts(modules, processes, L"C:\\Windows");
