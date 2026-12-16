@@ -331,23 +331,40 @@ HRESULT AccentController::Start(engine::runtime::FeatureContext& context) noexce
 {
     if (IsStarted())
     {
-        return S_OK;
-    }
-    auto* registry = context.Services().Get<hook::HookRegistry>();
-    if (!registry)
-    {
-        return E_NOINTERFACE;
+        return m_hooksInstalled ? S_OK : S_FALSE;
     }
     if (g_inUse.test_and_set())
     {
         return HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS);
     }
-    const HRESULT hr = Install(context, *registry, m_view);
-    if (FAILED(hr))
+
+    m_hooksInstalled = false;
+    m_degradedHr = S_OK;
+
+    if (auto* registry = context.Services().Get<hook::HookRegistry>(); registry != nullptr)
     {
-        g_inUse.clear();
-        return hr;
+        const HRESULT installHr = Install(context, *registry, m_view);
+        if (SUCCEEDED(installHr))
+        {
+            m_hooksInstalled = true;
+        }
+        else
+        {
+            // 钩子安装失败时降级运行：仍直接应用 DWM 效果（可能被 explorer 重置），并记录降级原因。
+            m_degradedHr = installHr;
+            context.LogWarn("DWM hook installation failed (hr=0x{:08X}); continuing in degraded mode without "
+                            "anti-rollback hooks",
+                            static_cast<DWORD>(installHr));
+        }
     }
+    else
+    {
+        m_degradedHr = E_NOINTERFACE;
+        context.LogWarn("HookRegistry unavailable (hr=0x{:08X}); continuing in degraded mode without anti-rollback "
+                        "hooks",
+                        static_cast<DWORD>(m_degradedHr));
+    }
+
     m_context = &context;
     g_active = this;
     // 先监听再枚举，覆盖启动间隙新建及同一显示器上单独销毁、重建的任务栏。
@@ -360,6 +377,11 @@ HRESULT AccentController::Start(engine::runtime::FeatureContext& context) noexce
         return error;
     }
     OnSettingsChanged(LoadSettings(context.Config()));
+    if (!m_hooksInstalled)
+    {
+        context.ReportStatus(engine::runtime::FeatureStatus::Degraded, m_degradedHr);
+        return S_FALSE;
+    }
     return S_OK;
 }
 
@@ -375,13 +397,17 @@ void AccentController::Stop() noexcept
         m_context->LogWarn("taskbar event removal failed: {}", ::GetLastError());
     }
     m_events = nullptr;
-    auto* registry = m_context->Services().Get<hook::HookRegistry>();
-    const auto hr = registry ? registry->UninstallGroup(kGroup) : E_NOINTERFACE;
-    if (FAILED(hr))
+    if (m_hooksInstalled)
     {
-        m_context->LogWarn("DWM hook removal failed: 0x{:08X}", static_cast<DWORD>(hr));
-        // 拆卸失败时 IAT 仍可能指向本模块，保留其宿主引用，撤掉全部策略后只透传。
-        (void)m_view.release();
+        auto* registry = m_context->Services().Get<hook::HookRegistry>();
+        const auto hr = registry ? registry->UninstallGroup(kGroup) : E_NOINTERFACE;
+        if (FAILED(hr))
+        {
+            m_context->LogWarn("DWM hook removal failed: 0x{:08X}", static_cast<DWORD>(hr));
+            // 拆卸失败时 IAT 仍可能指向本模块，保留其宿主引用，撤掉全部策略后只透传。
+            (void)m_view.release();
+        }
+        m_hooksInstalled = false;
     }
     m_view.reset();
     for (size_t i = 0; i < g_slots.size(); ++i)
@@ -391,6 +417,7 @@ void AccentController::Stop() noexcept
             Restore(i, *m_context);
         }
     }
+    m_degradedHr = S_OK;
     m_context = nullptr;
     g_inUse.clear();
 }

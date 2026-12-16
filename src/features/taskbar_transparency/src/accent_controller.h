@@ -50,6 +50,14 @@ class AccentController final : private base::core::NonMovable
     {
         return m_context != nullptr;
     }
+    [[nodiscard]] bool HooksInstalled() const noexcept
+    {
+        return m_hooksInstalled;
+    }
+    [[nodiscard]] HRESULT DegradedReason() const noexcept
+    {
+        return m_degradedHr;
+    }
 
   private:
     void Discover(HWND hwnd) noexcept;
@@ -61,6 +69,8 @@ class AccentController final : private base::core::NonMovable
     TransparencySettings m_settings{};
     wil::unique_hmodule m_view;
     HWINEVENTHOOK m_events = nullptr;
+    bool m_hooksInstalled = false;
+    HRESULT m_degradedHr = S_OK;
 };
 
 } // namespace gp::features::taskbar_transparency

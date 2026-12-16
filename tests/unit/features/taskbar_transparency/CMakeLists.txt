@@ -3,6 +3,7 @@ gp_add_test(
     SOURCES
         accent_controller_test.cpp
         feature_test.cpp
+        lifecycle_degradation_test.cpp
         settings_model_test.cpp
         state_machine_test.cpp
         transition_coordinator_test.cpp
@@ -12,6 +13,7 @@ gp_add_test(
         gp::base_config
         gp::base_core
         gp::base_os
+        gp::contracts_ipc
         gp::contracts_settings
         gp::engine_dwm
         gp::engine_hook

@@ -72,10 +72,15 @@ class XamlBackground final : private base::core::NonMovable
     {
         return m_state != nullptr;
     }
+    [[nodiscard]] HRESULT DegradedReason() const noexcept
+    {
+        return m_degradedHr;
+    }
 
   private:
     struct State;
     std::shared_ptr<State> m_state;
     AccentController& m_accent;
+    HRESULT m_degradedHr = S_OK;
 };
 } // namespace gp::features::taskbar_transparency

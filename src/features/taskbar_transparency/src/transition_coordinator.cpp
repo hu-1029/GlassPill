@@ -50,7 +50,8 @@ void TransitionCoordinator::Change(HMONITOR monitor, VisualTarget target, uint32
         {
             track.phase = Phase::Contract;
         }
-        else if (!target.IsCapsule() && target.effect.type == TaskbarEffect::SystemDefault)
+        else if (!target.IsCapsule() && target.effect.type == TaskbarEffect::SystemDefault &&
+                 previous.effect.type != TaskbarEffect::SystemDefault)
         {
             track.phase = Phase::Restore;
         }

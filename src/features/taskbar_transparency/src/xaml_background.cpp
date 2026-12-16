@@ -811,11 +811,15 @@ try
     {
         return S_OK;
     }
+    m_degradedHr = S_OK;
     auto host = context.Services().Get<xaml::XamlHost>();
     auto engine = context.Services().Get<xaml::RuleEngine>();
     if (!host || !engine)
     {
-        context.ReportStatus(FeatureStatus::Degraded, E_NOINTERFACE);
+        m_degradedHr = E_NOINTERFACE;
+        context.LogWarn("XAML host or rule engine unavailable (hr=0x{:08X}); continuing in DWM-only degraded mode",
+                        static_cast<DWORD>(m_degradedHr));
+        context.ReportStatus(FeatureStatus::Degraded, m_degradedHr);
         return S_FALSE;
     }
     auto state = std::make_shared<State>(context, m_accent, *host, *engine);
@@ -823,7 +827,9 @@ try
     const auto hr = state->Start();
     if (FAILED(hr))
     {
-        context.LogWarn("XAML background unavailable: 0x{:08X}", static_cast<DWORD>(hr));
+        m_degradedHr = hr;
+        context.LogWarn("XAML background unavailable (hr=0x{:08X}); continuing in DWM-only degraded mode",
+                        static_cast<DWORD>(hr));
         context.ReportStatus(FeatureStatus::Degraded, hr);
         return S_FALSE;
     }
@@ -835,6 +841,7 @@ CATCH_RETURN()
 
 void XamlBackground::Stop() noexcept
 {
+    m_degradedHr = S_OK;
     if (auto state = std::exchange(m_state, {}))
     {
         state->Stop();
@@ -847,6 +854,13 @@ try
     if (m_state)
     {
         m_state->settings = settings;
+        // 同步刷新各显示器常驻外观中的过渡时长、胶囊参数与边框设置，确保 TransitionMs 变化立即生效。
+        for (auto& [monitor, appearance] : m_state->overrides)
+        {
+            appearance.metrics = settings.capsule;
+            appearance.transition = {settings.transitionMs};
+            appearance.hideBorder = settings.hideBorder;
+        }
         m_state->Refresh(false);
     }
 }

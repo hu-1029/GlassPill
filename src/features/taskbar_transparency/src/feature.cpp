@@ -1,3 +1,4 @@
+#include <gp/base/core/scope.h>
 #include <gp/contracts/settings/general.h>
 #include <gp/contracts/settings/taskbar_transparency.h>
 #include <gp/engine/runtime/feature.h>
@@ -9,6 +10,7 @@
 #include <gp/features/taskbar_transparency/factory.h>
 
 #include "accent_controller.h"
+#include "feature_layers.h"
 #include "settings_model.h"
 #include "state_machine.h"
 #include "transition_coordinator.h"
@@ -19,6 +21,8 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace gp::features::taskbar_transparency
 {
@@ -35,20 +39,212 @@ constexpr std::array<std::string_view, 1> kConflictsWith = {"taskbar_classic"};
     return primary != nullptr ? primary->handle : nullptr;
 }
 
+/// 判断会影响现有窗口视觉或覆盖范围的结构性设置是否发生变化。
+/// TransitionMs 变更通过状态机与 XAML 层的即时刷新生效，不强迫静止窗口重播过渡。
 [[nodiscard]] bool HasStructuralSettingsChanged(const TransparencySettings& a, const TransparencySettings& b) noexcept
 {
     if (a.applyToSecondary != b.applyToSecondary || a.hideBorder != b.hideBorder)
     {
         return true;
     }
-    return a.capsule != b.capsule || a.transitionMs != b.transitionMs;
+    return a.capsule != b.capsule;
 }
 
-/// 透明任务栏功能模块 IFeature 实现：组装 DWM 层、XAML 层、状态机与 Shell 状态订阅。
+class DefaultDwmLayer final : public detail::IDwmLayer
+{
+  public:
+    explicit DefaultDwmLayer(const TransitionCoordinator* transitions) noexcept : m_controller(transitions)
+    {
+    }
+
+    [[nodiscard]] AccentController& Controller() noexcept
+    {
+        return m_controller;
+    }
+
+    [[nodiscard]] HRESULT Start(engine::runtime::FeatureContext& context) noexcept override
+    {
+        return m_controller.Start(context);
+    }
+
+    void Stop() noexcept override
+    {
+        m_controller.Stop();
+    }
+
+    void OnSettingsChanged(const TransparencySettings& settings) noexcept override
+    {
+        m_controller.OnSettingsChanged(settings);
+    }
+
+    [[nodiscard]] HRESULT Apply(HMONITOR monitor, VisualTarget target) noexcept override
+    {
+        HRESULT result = S_OK;
+        for (const auto& bar : engine::shell::EnumerateTaskbars())
+        {
+            if (bar.monitor == monitor)
+            {
+                const HRESULT hr = m_controller.Apply(bar.hwnd, target.shape, target.effect, {});
+                if (FAILED(hr) && SUCCEEDED(result))
+                {
+                    result = hr;
+                }
+            }
+        }
+        return result;
+    }
+
+    [[nodiscard]] HRESULT ClearRegion(HMONITOR monitor) noexcept override
+    {
+        HRESULT result = S_OK;
+        for (const auto& bar : engine::shell::EnumerateTaskbars())
+        {
+            if (bar.monitor == monitor)
+            {
+                const HRESULT hr = m_controller.UpdateRegion(bar.hwnd, {}, 0);
+                if (FAILED(hr) && SUCCEEDED(result))
+                {
+                    result = hr;
+                }
+            }
+        }
+        return result;
+    }
+
+    [[nodiscard]] HRESULT DegradedReason() const noexcept override
+    {
+        return m_controller.DegradedReason();
+    }
+
+  private:
+    AccentController m_controller;
+};
+
+class DefaultXamlLayer final : public detail::IXamlLayer
+{
+  public:
+    explicit DefaultXamlLayer(AccentController& accent) noexcept : m_background(accent)
+    {
+    }
+
+    [[nodiscard]] HRESULT Start(engine::runtime::FeatureContext& context) noexcept override
+    {
+        return m_background.Start(context);
+    }
+
+    void Stop() noexcept override
+    {
+        m_background.Stop();
+    }
+
+    void OnSettingsChanged(const TransparencySettings& settings) noexcept override
+    {
+        m_background.OnSettingsChanged(settings);
+    }
+
+    void Forget(HMONITOR monitor) noexcept override
+    {
+        m_background.Forget(monitor);
+    }
+
+    [[nodiscard]] HRESULT SetAppearance(HMONITOR monitor, contracts::settings::TaskbarShape effectiveShape,
+                                        engine::dwm::WindowEffect effect, CapsuleMetrics metrics,
+                                        engine::xaml::TransitionSpec transition, Phase phase,
+                                        TransitionExecutor::Completion completed) noexcept override
+    {
+        return m_background.SetAppearance(monitor, effectiveShape, effect, metrics, transition, phase,
+                                          std::move(completed));
+    }
+
+    [[nodiscard]] bool IsStarted() const noexcept override
+    {
+        return m_background.IsStarted();
+    }
+
+    [[nodiscard]] HRESULT DegradedReason() const noexcept override
+    {
+        return m_background.DegradedReason();
+    }
+
+  private:
+    XamlBackground m_background;
+};
+
+class DefaultShellLayer final : public detail::IShellLayer
+{
+  public:
+    [[nodiscard]] HRESULT Start(engine::runtime::FeatureContext& context, Callback callback,
+                                engine::shell::ShellState& initialState) noexcept override
+    {
+        try
+        {
+            initialState = {};
+            if (auto* shellSource = context.Services().Get<engine::shell::ShellStateSource>(); shellSource != nullptr)
+            {
+                m_subscription = shellSource->Subscribe(
+                    [cb = std::move(callback)](const engine::shell::ShellState& state,
+                                               const engine::shell::ShellStateDiff& diff) noexcept {
+                        if (cb)
+                        {
+                            cb(state, diff);
+                        }
+                    });
+                if (m_subscription)
+                {
+                    initialState = shellSource->Current();
+                    return S_OK;
+                }
+                context.LogWarn("shell state subscription unavailable; keeping static Desktop appearance");
+            }
+
+            for (const auto& monitor : engine::shell::EnumerateMonitors())
+            {
+                initialState.monitors.push_back({monitor.handle});
+            }
+            return S_FALSE;
+        }
+        catch (...)
+        {
+            m_subscription.reset();
+            return E_OUTOFMEMORY;
+        }
+    }
+
+    void Stop() noexcept override
+    {
+        m_subscription.reset();
+    }
+
+    [[nodiscard]] HMONITOR PrimaryMonitor() const noexcept override
+    {
+        return FindPrimaryMonitorHandle();
+    }
+
+  private:
+    engine::shell::ShellStateSource::Subscription m_subscription;
+};
+
+/// 透明任务栏功能模块 IFeature 实现：组装 DWM 层、XAML 层、状态机与 Shell 状态订阅，
+/// 保证启动失败按逆序完整回滚、子能力异常可平滑降级上报，并支持免重启热更新与开关启停。
 class TaskbarTransparencyFeature final : public engine::runtime::IFeature, private TransitionExecutor
 {
   public:
-    TaskbarTransparencyFeature() = default;
+    TaskbarTransparencyFeature()
+    {
+        auto dwm = std::make_unique<DefaultDwmLayer>(&m_transitions);
+        auto xaml = std::make_unique<DefaultXamlLayer>(dwm->Controller());
+        m_dwmLayer = std::move(dwm);
+        m_xamlLayer = std::move(xaml);
+        m_shellLayer = std::make_unique<DefaultShellLayer>();
+    }
+
+    TaskbarTransparencyFeature(std::unique_ptr<detail::IDwmLayer> dwmLayer,
+                               std::unique_ptr<detail::IXamlLayer> xamlLayer,
+                               std::unique_ptr<detail::IShellLayer> shellLayer, StateMachineOptions options)
+        : m_stateMachine(options), m_dwmLayer(std::move(dwmLayer)), m_xamlLayer(std::move(xamlLayer)),
+          m_shellLayer(std::move(shellLayer))
+    {
+    }
 
     ~TaskbarTransparencyFeature() noexcept override
     {
@@ -79,58 +275,99 @@ class TaskbarTransparencyFeature final : public engine::runtime::IFeature, priva
         {
             return S_OK;
         }
+        if (!m_dwmLayer || !m_xamlLayer || !m_shellLayer)
+        {
+            return E_POINTER;
+        }
+
+        // 记录已启动的子组件回滚动作；任意阶段失败或抛异常时严格按启动逆序 Stop。
+        using RollbackFn = void (TaskbarTransparencyFeature::*)() noexcept;
+        std::array<RollbackFn, 4> rollbacks{};
+        size_t startedCount = 0U;
+        auto rollbackGuard = base::core::MakeScopeExit([&]() noexcept {
+            while (startedCount > 0U)
+            {
+                (this->*rollbacks[--startedCount])();
+            }
+            m_degradedHr = S_OK;
+            m_running = false;
+        });
 
         const TransparencySettings settings = LoadSettings(context.Config());
         m_stateMachine.Start(settings);
+        rollbacks[startedCount++] = &TaskbarTransparencyFeature::StopStateMachine;
 
-        HRESULT hr = m_accentController.Start(context);
+        HRESULT degradedHr = S_OK;
+        const auto recordDegraded = [&](HRESULT hr) noexcept {
+            if (degradedHr == S_OK)
+            {
+                degradedHr = FAILED(hr) ? hr : E_FAIL;
+            }
+        };
+
+        HRESULT hr = m_dwmLayer->Start(context);
         if (FAILED(hr))
         {
-            m_stateMachine.Stop();
+            context.LogError("DWM layer start failed (hr=0x{:08X}); rolling back started subcomponents",
+                             static_cast<DWORD>(hr));
             return hr;
         }
+        rollbacks[startedCount++] = &TaskbarTransparencyFeature::StopDwmLayer;
+        if (hr == S_FALSE || FAILED(m_dwmLayer->DegradedReason()))
+        {
+            recordDegraded(m_dwmLayer->DegradedReason());
+        }
 
-        hr = m_xamlBackground.Start(context);
+        hr = m_xamlLayer->Start(context);
         if (FAILED(hr))
         {
-            m_accentController.Stop();
-            m_stateMachine.Stop();
+            context.LogError("XAML layer start failed (hr=0x{:08X}); rolling back started subcomponents",
+                             static_cast<DWORD>(hr));
             return hr;
         }
-
-        m_running = true;
-
-        if (auto* shellSource = context.Services().Get<engine::shell::ShellStateSource>(); shellSource != nullptr)
+        rollbacks[startedCount++] = &TaskbarTransparencyFeature::StopXamlLayer;
+        if (hr == S_FALSE || FAILED(m_xamlLayer->DegradedReason()))
         {
-            m_shellSubscription = shellSource->Subscribe(
-                [this](const engine::shell::ShellState& state, const engine::shell::ShellStateDiff& diff) noexcept {
-                    OnShellStateChanged(state, diff);
-                });
-            if (m_shellSubscription)
-            {
-                const HMONITOR primaryMonitor =
-                    m_stateMachine.Options().propagateStartSearchToPrimary ? FindPrimaryMonitorHandle() : nullptr;
-                (void)m_stateMachine.OnShellStateChanged(shellSource->Current(), primaryMonitor);
-            }
-            else
-            {
-                context.LogWarn("shell state subscription unavailable; keeping static Desktop appearance");
-            }
+            recordDegraded(m_xamlLayer->DegradedReason());
         }
 
-        if (!m_shellSubscription)
+        engine::shell::ShellState initialState;
+        hr = m_shellLayer->Start(
+            context,
+            [this](const engine::shell::ShellState& state, const engine::shell::ShellStateDiff& diff) noexcept {
+                OnShellStateChanged(state, diff);
+            },
+            initialState);
+        if (FAILED(hr))
         {
-            engine::shell::ShellState desktop;
-            for (const auto& monitor : engine::shell::EnumerateMonitors())
-            {
-                desktop.monitors.push_back({monitor.handle});
-            }
-            (void)m_stateMachine.OnShellStateChanged(desktop);
+            context.LogError("shell layer start failed (hr=0x{:08X}); rolling back started subcomponents",
+                             static_cast<DWORD>(hr));
+            return hr;
         }
+        rollbacks[startedCount++] = &TaskbarTransparencyFeature::StopShellAndSync;
+
+        const HMONITOR primaryMonitor =
+            m_stateMachine.Options().propagateStartSearchToPrimary ? m_shellLayer->PrimaryMonitor() : nullptr;
+        (void)m_stateMachine.OnShellStateChanged(initialState, primaryMonitor);
         Sync({}, {}, true, true);
 
-        context.LogInfo("feature started (shape={}, transitionMs={})", static_cast<uint32_t>(settings.shape),
-                        settings.transitionMs);
+        m_degradedHr = degradedHr;
+        m_running = true;
+        rollbackGuard.Dismiss();
+
+        if (FAILED(m_degradedHr))
+        {
+            context.ReportStatus(engine::runtime::FeatureStatus::Degraded, m_degradedHr);
+            context.LogWarn("feature started in degraded mode (hr=0x{:08X}, shape={}, transitionMs={})",
+                            static_cast<DWORD>(m_degradedHr), static_cast<uint32_t>(settings.shape),
+                            settings.transitionMs);
+        }
+        else
+        {
+            context.ReportStatus(engine::runtime::FeatureStatus::Running, S_OK);
+            context.LogInfo("feature started (shape={}, transitionMs={})", static_cast<uint32_t>(settings.shape),
+                            settings.transitionMs);
+        }
         return S_OK;
     }
 
@@ -141,12 +378,12 @@ class TaskbarTransparencyFeature final : public engine::runtime::IFeature, priva
             return;
         }
 
-        // 先退订 Shell 状态事件，再按启动逆序撤销各子组件，确保系统修改完整还原。
-        m_shellSubscription.reset();
-        m_transitions.Stop();
-        m_xamlBackground.Stop();
-        m_accentController.Stop();
-        m_stateMachine.Stop();
+        // 严格按启动逆序撤销各子组件：Shell 与过渡编排 → XAML（带动画还原）→ DWM → 状态机。
+        StopShellAndSync();
+        StopXamlLayer();
+        StopDwmLayer();
+        StopStateMachine();
+        m_degradedHr = S_OK;
         m_running = false;
     }
 
@@ -161,12 +398,33 @@ class TaskbarTransparencyFeature final : public engine::runtime::IFeature, priva
             return;
         }
 
-        m_accentController.OnSettingsChanged(settings);
-        m_xamlBackground.OnSettingsChanged(settings);
+        m_dwmLayer->OnSettingsChanged(settings);
+        m_xamlLayer->OnSettingsChanged(settings);
         Sync(changes, {}, HasStructuralSettingsChanged(previous, settings));
     }
 
   private:
+    void StopShellAndSync() noexcept
+    {
+        m_shellLayer->Stop();
+        m_transitions.Stop();
+    }
+
+    void StopXamlLayer() noexcept
+    {
+        m_xamlLayer->Stop();
+    }
+
+    void StopDwmLayer() noexcept
+    {
+        m_dwmLayer->Stop();
+    }
+
+    void StopStateMachine() noexcept
+    {
+        m_stateMachine.Stop();
+    }
+
     void OnShellStateChanged(const engine::shell::ShellState& shellState,
                              const engine::shell::ShellStateDiff& diff) noexcept
     try
@@ -180,11 +438,11 @@ class TaskbarTransparencyFeature final : public engine::runtime::IFeature, priva
             if (item.removed)
             {
                 m_transitions.Forget(item.monitor);
-                m_xamlBackground.Forget(item.monitor);
+                m_xamlLayer->Forget(item.monitor);
             }
         }
         const auto primary =
-            m_stateMachine.Options().propagateStartSearchToPrimary ? FindPrimaryMonitorHandle() : nullptr;
+            m_stateMachine.Options().propagateStartSearchToPrimary ? m_shellLayer->PrimaryMonitor() : nullptr;
         const auto changes = m_stateMachine.OnShellStateChanged(shellState, primary);
         Sync(changes, diff);
     }
@@ -206,7 +464,7 @@ class TaskbarTransparencyFeature final : public engine::runtime::IFeature, priva
             const bool changed = std::ranges::find(changes, monitor, &AppearanceChange::monitor) != changes.end();
             if (!entry.fullscreen && (force || changed || created))
             {
-                const bool snap = initial || created || diff.displayChanged || !m_xamlBackground.IsStarted();
+                const bool snap = initial || created || diff.displayChanged || !m_xamlLayer->IsStarted();
                 m_transitions.Change(monitor, {entry.shape, entry.effect}, snap ? 0U : settings.transitionMs);
             }
             else if (created || diff.displayChanged || diff.themeChanged)
@@ -218,42 +476,32 @@ class TaskbarTransparencyFeature final : public engine::runtime::IFeature, priva
 
     void ClearRegion(HMONITOR monitor) override
     {
-        for (const auto& bar : engine::shell::EnumerateTaskbars())
-        {
-            if (bar.monitor == monitor)
-            {
-                (void)m_accentController.UpdateRegion(bar.hwnd, {}, 0);
-            }
-        }
+        (void)m_dwmLayer->ClearRegion(monitor);
     }
 
     void ApplyDwm(HMONITOR monitor, VisualTarget target) override
     {
-        for (const auto& bar : engine::shell::EnumerateTaskbars())
-        {
-            if (bar.monitor == monitor)
-            {
-                (void)m_accentController.Apply(bar.hwnd, target.shape, target.effect, {});
-            }
-        }
+        (void)m_dwmLayer->Apply(monitor, target);
     }
 
     void ApplyXaml(HMONITOR monitor, VisualTarget target, Phase phase, uint32_t durationMs,
                    Completion completed) override
     {
-        const auto hr = m_xamlBackground.SetAppearance(
-            monitor, target.shape, target.effect, m_stateMachine.Settings().capsule, {durationMs}, phase, completed);
+        const auto hr = m_xamlLayer->SetAppearance(monitor, target.shape, target.effect,
+                                                   m_stateMachine.Settings().capsule, {durationMs}, phase, completed);
         if (FAILED(hr) && completed)
         {
             completed();
         }
     }
 
+    // 声明顺序决定析构逆序：先销毁 Shell → XAML → DWM → TransitionCoordinator → StateMachine。
     TransparencyStateMachine m_stateMachine;
     TransitionCoordinator m_transitions{*this};
-    AccentController m_accentController{&m_transitions};
-    XamlBackground m_xamlBackground{m_accentController};
-    engine::shell::ShellStateSource::Subscription m_shellSubscription;
+    std::unique_ptr<detail::IDwmLayer> m_dwmLayer;
+    std::unique_ptr<detail::IXamlLayer> m_xamlLayer;
+    std::unique_ptr<detail::IShellLayer> m_shellLayer;
+    HRESULT m_degradedHr = S_OK;
     bool m_running = false;
 };
 
@@ -263,5 +511,18 @@ std::unique_ptr<engine::runtime::IFeature> CreateTaskbarTransparencyFeature()
 {
     return std::make_unique<TaskbarTransparencyFeature>();
 }
+
+namespace detail
+{
+
+std::unique_ptr<engine::runtime::IFeature> CreateTaskbarTransparencyFeatureForTest(
+    std::unique_ptr<IDwmLayer> dwmLayer, std::unique_ptr<IXamlLayer> xamlLayer, std::unique_ptr<IShellLayer> shellLayer,
+    StateMachineOptions options)
+{
+    return std::make_unique<TaskbarTransparencyFeature>(std::move(dwmLayer), std::move(xamlLayer),
+                                                        std::move(shellLayer), options);
+}
+
+} // namespace detail
 
 } // namespace gp::features::taskbar_transparency
