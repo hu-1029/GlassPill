@@ -3,6 +3,7 @@
 #include <gp/base/os/os_info.h>
 #include <gp/contracts/settings/general.h>
 #include <gp/contracts/settings/taskbar_transparency.h>
+#include <gp/engine/hook/hook_registry.h>
 #include <gp/engine/runtime/feature.h>
 #include <gp/engine/runtime/feature_context.h>
 #include <gp/engine/runtime/service_registry.h>
@@ -13,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include <memory>
 #include <set>
 #include <string>
 
@@ -72,17 +74,19 @@ TEST(TaskbarTransparencyFeatureTest, IsEnabledRequiresBothGeneralAndFeatureFlags
 
 TEST(TaskbarTransparencyFeatureTest, SkeletonLifecycleStartSettingsChangedAndIdempotentStop)
 {
-    const auto feature = CreateTaskbarTransparencyFeature();
-    ASSERT_NE(feature, nullptr);
-
     ServiceRegistry services;
+    const auto registry = std::make_shared<gp::engine::hook::HookRegistry>();
+    services.Register(registry);
     ConfigStore store(CreateMemoryBackend());
     OsInfo osInfo{};
     osInfo.major = 10U;
     osInfo.build = 26100U;
-    FeatureContext context(feature->Info().id, services, store, osInfo);
+    FeatureContext context("taskbar_transparency", services, store, osInfo);
+    const auto feature = CreateTaskbarTransparencyFeature();
+    ASSERT_NE(feature, nullptr);
 
     EXPECT_EQ(feature->Start(context), S_OK);
+    EXPECT_TRUE(registry->IsInstalled("taskbar_transparency.dwm"));
     // 重复 Start 与热更新均不应失败。
     EXPECT_EQ(feature->Start(context), S_OK);
     ASSERT_TRUE(SUCCEEDED(store.Set(tb::kShape, gp::contracts::settings::TaskbarShape::CapsuleDock)));
@@ -91,6 +95,7 @@ TEST(TaskbarTransparencyFeatureTest, SkeletonLifecycleStartSettingsChangedAndIde
     // Stop 必须幂等且不抛异常。
     feature->Stop();
     feature->Stop();
+    EXPECT_FALSE(registry->IsInstalled("taskbar_transparency.dwm"));
 }
 
 TEST(TaskbarTransparencyRulesTest, DraftRulesSplitByBuildAndAllSelectorsParseCleanly)

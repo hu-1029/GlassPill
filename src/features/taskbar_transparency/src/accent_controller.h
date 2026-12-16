@@ -1,39 +1,59 @@
 #pragma once
 
-// 任务栏 DWM 层特效与防回滚控制器（B09-S1 骨架，完整实现在 B09-S2）。
-
 #include <gp/base/core/noncopyable.h>
 #include <gp/base/core/win32.h>
 #include <gp/engine/runtime/feature_context.h>
 
 #include "settings_model.h"
 
+#include <wil/resource.h>
+
+#include <cstdint>
+#include <span>
+
 namespace gp::features::taskbar_transparency
 {
 
-/// 负责任务栏窗口 DWM 特效、防回滚挂钩及椭圆形态点击穿透区域管理的子组件。
+/// 进程内挂钩累计诊断，计数包含控制器自身经过入口的调用。
+struct AccentHookStats
+{
+    uint64_t accentCalls;
+    engine::dwm::AccentPolicy lastAccent;
+    uint64_t backdropCalls;
+    DWORD lastAttribute;
+    DWORD lastValue;
+};
+
+/// 控制面只在引擎 STA 上串行使用。挂钩线程仅访问独立的静态原子快照。
 class AccentController final : private base::core::NonMovable
 {
   public:
     AccentController() = default;
-    ~AccentController() noexcept = default;
+    ~AccentController() noexcept;
 
-    /// 启动 DWM 控制器（B09-S1 空实现，仅记录启动状态）。
     [[nodiscard]] HRESULT Start(engine::runtime::FeatureContext& context) noexcept;
-
-    /// 停止 DWM 控制器并撤销全部修改（幂等，永不抛异常）。
     void Stop() noexcept;
-
-    /// 响应透明任务栏设置变更（B09-S1 空实现）。
     void OnSettingsChanged(const TransparencySettings& settings) noexcept;
 
+    /// XAML 上报物理屏幕坐标（已按所在屏幕 DPI 换算）。无有效布局时保留整条命中区。
+    [[nodiscard]] HRESULT Apply(HWND hwnd, contracts::settings::TaskbarShape effectiveShape,
+                                engine::dwm::WindowEffect effect, std::span<const RECT> activeCapsuleRects) noexcept;
+
+    [[nodiscard]] static AccentHookStats Stats() noexcept;
     [[nodiscard]] bool IsStarted() const noexcept
     {
-        return m_started;
+        return m_context != nullptr;
     }
 
   private:
-    bool m_started = false;
+    void Discover(HWND hwnd) noexcept;
+    static void CALLBACK OnWindowEvent(HWINEVENTHOOK hook, DWORD event, HWND hwnd, LONG object, LONG child, DWORD,
+                                       DWORD) noexcept;
+
+    engine::runtime::FeatureContext* m_context = nullptr;
+    TransparencySettings m_settings{};
+    wil::unique_hmodule m_view;
+    HWINEVENTHOOK m_events = nullptr;
 };
 
 } // namespace gp::features::taskbar_transparency

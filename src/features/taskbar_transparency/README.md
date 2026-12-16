@@ -17,7 +17,8 @@
 | `include/gp/features/taskbar_transparency/factory.h` | 唯一公开头文件，暴露 `CreateTaskbarTransparencyFeature()` 工厂函数 |
 | `src/feature.cpp` | 实现 `IFeature`（`Info`、`IsEnabledInSettings`、`Start`、`Stop`、`OnSettingsChanged`），组装各子组件 |
 | `src/settings_model.h` / `src/settings_model.cpp` | `TransparencySettings` 纯数据结构与 `LoadSettings()`（含形态、胶囊参数与 `Override` 继承解析） |
-| `src/accent_controller.h` / `src/accent_controller.cpp` | DWM 层效果、防回滚挂钩与胶囊空白区点击穿透（B09-S1 骨架，B09-S2 完善） |
+| `src/accent_controller.h` / `src/accent_controller.cpp` | 枚举本进程任务栏并监听窗口创建与销毁，通过原子快照拦截 DWM 重置，合并胶囊圆角区域实现空白区点击穿透 |
+| `rules/dwm_rules.h` | 合成属性的 IAT 模块与导入名。两个导入无法同时挂钩时回退至函数入口 |
 | `src/xaml_background.h` / `src/xaml_background.cpp` | XAML 层背景消除、分割线隐藏与胶囊形态渲染（B09-S1 骨架，B09-S3 完善） |
 | `src/state_machine.h` / `src/state_machine.cpp` | 多显示器 Shell 状态到目标形态与效果的映射状态机（B09-S1 骨架，B09-S4 完善） |
 | `rules/taskbar_rules.h` | 按 Windows Build 分组（22621/22631 与 26100+）的任务栏 XAML 元素匹配规则草案（待 B11 实机校准） |

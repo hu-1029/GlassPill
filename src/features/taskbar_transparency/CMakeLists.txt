@@ -20,6 +20,9 @@ gp_add_library(
         gp::engine_hook
         gp::engine_shell
         gp::engine_xaml
+        dwmapi
+        gdi32
+        user32
 )
 
 target_include_directories(gp_feature_taskbar_transparency PRIVATE

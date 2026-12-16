@@ -1,6 +1,7 @@
 gp_add_test(
     NAME feature_taskbar_transparency
     SOURCES
+        accent_controller_test.cpp
         feature_test.cpp
         settings_model_test.cpp
     DEPS
@@ -10,8 +11,13 @@ gp_add_test(
         gp::base_os
         gp::contracts_settings
         gp::engine_dwm
+        gp::engine_hook
         gp::engine_runtime
+        gp::engine_shell
         gp::engine_xaml
+        dwmapi
+        gdi32
+        user32
 )
 
 target_include_directories(gp_test_feature_taskbar_transparency PRIVATE
