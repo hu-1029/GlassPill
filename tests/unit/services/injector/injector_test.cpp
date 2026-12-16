@@ -94,12 +94,8 @@ TEST(InjectorTest, IsEngineLoadedEvaluatesPidAndStatus)
     EXPECT_FALSE(IsEngineLoaded(state, 4242U));
 
     constexpr std::array<EngineStatus, 6U> kLoadedStatuses = {
-        EngineStatus::Starting,
-        EngineStatus::Running,
-        EngineStatus::Degraded,
-        EngineStatus::SafeMode,
-        EngineStatus::Stopping,
-        EngineStatus::Faulted,
+        EngineStatus::Starting, EngineStatus::Running,  EngineStatus::Degraded,
+        EngineStatus::SafeMode, EngineStatus::Stopping, EngineStatus::Faulted,
     };
     for (const EngineStatus status : kLoadedStatuses)
     {
