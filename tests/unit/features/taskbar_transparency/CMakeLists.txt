@@ -4,6 +4,7 @@ gp_add_test(
         accent_controller_test.cpp
         feature_test.cpp
         settings_model_test.cpp
+        state_machine_test.cpp
         xaml_background_test.cpp
     DEPS
         gp::feature_taskbar_transparency

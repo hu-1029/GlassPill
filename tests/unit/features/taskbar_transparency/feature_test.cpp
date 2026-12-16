@@ -4,9 +4,11 @@
 #include <gp/contracts/settings/general.h>
 #include <gp/contracts/settings/taskbar_transparency.h>
 #include <gp/engine/hook/hook_registry.h>
+#include <gp/engine/runtime/engine_thread.h>
 #include <gp/engine/runtime/feature.h>
 #include <gp/engine/runtime/feature_context.h>
 #include <gp/engine/runtime/service_registry.h>
+#include <gp/engine/shell/shell_state.h>
 #include <gp/engine/xaml/selector.h>
 #include <gp/features/taskbar_transparency/factory.h>
 
@@ -96,6 +98,48 @@ TEST(TaskbarTransparencyFeatureTest, SkeletonLifecycleStartSettingsChangedAndIde
     feature->Stop();
     feature->Stop();
     EXPECT_FALSE(registry->IsInstalled("taskbar_transparency.dwm"));
+}
+
+TEST(TaskbarTransparencyFeatureTest, SubscribesShellStateSourceAndHandlesSettingsUpdates)
+{
+    gp::engine::runtime::EngineThread engine;
+    ASSERT_EQ(engine.Start(), S_OK);
+
+    ServiceRegistry services;
+    const auto registry = std::make_shared<gp::engine::hook::HookRegistry>();
+    const auto shellSource = std::make_shared<gp::engine::shell::ShellStateSource>();
+    services.Register(registry);
+    services.Register(shellSource);
+
+    ConfigStore store(CreateMemoryBackend());
+    OsInfo osInfo{};
+    osInfo.major = 10U;
+    osInfo.build = 26100U;
+    FeatureContext context("taskbar_transparency", services, store, osInfo);
+    const auto feature = CreateTaskbarTransparencyFeature();
+    ASSERT_NE(feature, nullptr);
+
+    ASSERT_EQ(engine.InvokeSync(
+                  [&] {
+                      ASSERT_EQ(shellSource->Start(engine), S_OK);
+                      ASSERT_EQ(feature->Start(context), S_OK);
+                      EXPECT_TRUE(registry->IsInstalled("taskbar_transparency.dwm"));
+
+                      // 状态材质热更新与结构参数热更新均应稳定通过。
+                      const auto color = gp::base::config::ColorFromArgb(0xDD112233U);
+                      ASSERT_TRUE(SUCCEEDED(store.Set(tb::kMaximizedColor, color)));
+                      feature->OnSettingsChanged(store);
+
+                      ASSERT_TRUE(SUCCEEDED(store.Set(tb::kHideBorder, false)));
+                      feature->OnSettingsChanged(store);
+
+                      feature->Stop();
+                      EXPECT_FALSE(registry->IsInstalled("taskbar_transparency.dwm"));
+                      shellSource->Stop();
+                  },
+                  5000),
+              S_OK);
+    EXPECT_EQ(engine.Stop(5000), S_OK);
 }
 
 TEST(TaskbarTransparencyRulesTest, DraftRulesSplitByBuildAndAllSelectorsParseCleanly)

@@ -20,7 +20,7 @@
 | `src/accent_controller.h` / `src/accent_controller.cpp` | 枚举本进程任务栏并监听窗口创建与销毁，通过原子快照拦截 DWM 重置，合并胶囊圆角区域实现空白区点击穿透 |
 | `rules/dwm_rules.h` | 合成属性的 IAT 模块与导入名。两个导入无法同时挂钩时回退至函数入口 |
 | `src/xaml_background.h` / `src/xaml_background.cpp` | 按宿主窗口分派背景、分割线和托盘动作，监听内容和圆角背景的实际尺寸，逐帧同步物理命中区，启动 5 秒后检查规则命中 |
-| `src/state_machine.h` / `src/state_machine.cpp` | 多显示器 Shell 状态到目标形态与效果的映射状态机（B09-S1 骨架，B09-S4 完善） |
+| `src/state_machine.h` / `src/state_machine.cpp` | 纯逻辑状态机：`ResolveState` 优先级决议、`EffectFor` 继承映射、`EffectiveShapeFor` 胶囊展开规则与 `TransparencyStateMachine` 多显示器增量变化计算（全屏冻结） |
 | `rules/taskbar_rules.h` | 按 Windows Build 分组（22621/22631 与 26100+）的任务栏 XAML 元素匹配规则草案（待 B11 实机校准） |
 
 ## XAML 布局与还原
