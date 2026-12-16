@@ -1,0 +1,352 @@
+#include <gp/base/log/log.h>
+#include <gp/base/os/registry.h>
+
+#include "resource.h"
+#include "tray_icon.h"
+
+#include <cwchar>
+#include <shellapi.h>
+#include <utility>
+#include <windowsx.h>
+
+namespace gp::apps::host
+{
+
+namespace
+{
+
+// 固定托盘图标 GUID，用于让 Windows 持久记住用户对托盘显示位置的设置。
+// {9B4E2B61-7A1E-4D9C-8B47-6D3B8E2C1A54}
+constexpr GUID kTrayIconGuid = {
+    0x9B4E2B61UL,
+    0x7A1EU,
+    0x4D9CU,
+    {0x8BU, 0x47U, 0x6DU, 0x3BU, 0x8EU, 0x2CU, 0x1AU, 0x54U},
+};
+
+constexpr UINT kFallbackTrayIconId = 1U;
+
+constexpr UINT kMenuOpenSettings = 1001U;
+constexpr UINT kMenuTogglePause = 1002U;
+constexpr UINT kMenuReload = 1003U;
+constexpr UINT kMenuExportDiagnostics = 1004U;
+constexpr UINT kMenuAbout = 1005U;
+constexpr UINT kMenuQuit = 1006U;
+
+bool IsSystemTaskbarLightTheme() noexcept
+{
+    const auto keyRes = gp::base::os::RegKey::Open(
+        HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", KEY_READ);
+    if (keyRes.Failed())
+    {
+        return false;
+    }
+    const auto valueRes = keyRes.Value().ReadDword(L"SystemUsesLightTheme");
+    return valueRes.Ok() && valueRes.Value() != 0U;
+}
+
+void CopyTooltip(wchar_t (&dest)[128], std::wstring_view text) noexcept
+{
+    const size_t copyLen = (text.size() < 127U) ? text.size() : 127U;
+    if (copyLen > 0U)
+    {
+        std::wmemcpy(dest, text.data(), copyLen);
+    }
+    dest[copyLen] = L'\0';
+}
+
+} // namespace
+
+TrayIcon::~TrayIcon() noexcept
+{
+    Destroy();
+}
+
+HRESULT TrayIcon::Create(HINSTANCE instance, HWND ownerHwnd, UINT callbackMessage, TrayIconCallbacks callbacks) noexcept
+{
+    if (instance == nullptr || ownerHwnd == nullptr || callbackMessage == 0U)
+    {
+        return E_INVALIDARG;
+    }
+
+    m_instance = instance;
+    m_hwnd = ownerHwnd;
+    m_callbackMessage = callbackMessage;
+    m_callbacks = std::move(callbacks);
+
+    (void)ReloadThemeIconHandle();
+    if (!AddIcon())
+    {
+        GP_LOG_WARN("host", "Shell_NotifyIconW(NIM_ADD) failed; will retry on TaskbarCreated");
+    }
+    return S_OK;
+}
+
+void TrayIcon::Destroy() noexcept
+{
+    if (m_added && m_hwnd != nullptr)
+    {
+        NOTIFYICONDATAW nid = {};
+        nid.cbSize = sizeof(nid);
+        nid.hWnd = m_hwnd;
+        if (m_useGuid)
+        {
+            nid.uFlags = NIF_GUID;
+            nid.guidItem = kTrayIconGuid;
+        }
+        else
+        {
+            nid.uID = kFallbackTrayIconId;
+        }
+        (void)::Shell_NotifyIconW(NIM_DELETE, &nid);
+        m_added = false;
+    }
+
+    m_icon.reset();
+    m_hwnd = nullptr;
+    m_instance = nullptr;
+    m_callbacks = {};
+}
+
+void TrayIcon::OnTaskbarCreated() noexcept
+{
+    m_added = false;
+    (void)ReloadThemeIconHandle();
+    if (AddIcon())
+    {
+        GP_LOG_INFO("host", "re-added tray icon after TaskbarCreated");
+    }
+    else
+    {
+        GP_LOG_WARN("host", "failed to re-add tray icon after TaskbarCreated");
+    }
+}
+
+void TrayIcon::RefreshThemeIcon() noexcept
+{
+    if (!ReloadThemeIconHandle() || !m_added || m_hwnd == nullptr)
+    {
+        return;
+    }
+
+    NOTIFYICONDATAW nid = {};
+    nid.cbSize = sizeof(nid);
+    nid.hWnd = m_hwnd;
+    nid.uFlags = NIF_ICON | (m_useGuid ? NIF_GUID : 0U);
+    if (m_useGuid)
+    {
+        nid.guidItem = kTrayIconGuid;
+    }
+    else
+    {
+        nid.uID = kFallbackTrayIconId;
+    }
+    nid.hIcon = m_icon.get();
+    if (::Shell_NotifyIconW(NIM_MODIFY, &nid) == FALSE)
+    {
+        GP_LOG_WARN("host", "failed to update tray icon on theme change");
+    }
+}
+
+void TrayIcon::SetTooltip(std::wstring_view tooltip) noexcept
+{
+    try
+    {
+        m_tooltip.assign(tooltip.empty() ? L"GlassPill" : tooltip);
+    }
+    catch (...)
+    {
+        return;
+    }
+
+    if (!m_added || m_hwnd == nullptr)
+    {
+        return;
+    }
+
+    NOTIFYICONDATAW nid = {};
+    nid.cbSize = sizeof(nid);
+    nid.hWnd = m_hwnd;
+    nid.uFlags = NIF_TIP | NIF_SHOWTIP | (m_useGuid ? NIF_GUID : 0U);
+    if (m_useGuid)
+    {
+        nid.guidItem = kTrayIconGuid;
+    }
+    else
+    {
+        nid.uID = kFallbackTrayIconId;
+    }
+    CopyTooltip(nid.szTip, m_tooltip);
+    (void)::Shell_NotifyIconW(NIM_MODIFY, &nid);
+}
+
+void TrayIcon::HandleCallback(WPARAM wParam, LPARAM lParam) noexcept
+{
+    try
+    {
+        const UINT event = LOWORD(lParam);
+        if (event == WM_CONTEXTMENU)
+        {
+            POINT anchor = {GET_X_LPARAM(wParam), GET_Y_LPARAM(wParam)};
+            if (wParam == 0U)
+            {
+                (void)::GetCursorPos(&anchor);
+            }
+            ShowContextMenu(anchor);
+            return;
+        }
+
+        if (event == NIN_SELECT || event == NIN_KEYSELECT || event == WM_LBUTTONDBLCLK)
+        {
+            if (m_callbacks.onOpenSettings)
+            {
+                m_callbacks.onOpenSettings();
+            }
+        }
+    }
+    catch (...)
+    {
+        GP_LOG_ERROR("host", "unhandled exception in TrayIcon::HandleCallback");
+    }
+}
+
+bool TrayIcon::AddIcon() noexcept
+{
+    if (m_hwnd == nullptr)
+    {
+        return false;
+    }
+
+    auto tryAdd = [&](bool withGuid) noexcept -> bool {
+        NOTIFYICONDATAW nid = {};
+        nid.cbSize = sizeof(nid);
+        nid.hWnd = m_hwnd;
+        nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP | (withGuid ? NIF_GUID : 0U);
+        nid.uCallbackMessage = m_callbackMessage;
+        nid.hIcon = m_icon.get();
+        CopyTooltip(nid.szTip, m_tooltip);
+        if (withGuid)
+        {
+            nid.guidItem = kTrayIconGuid;
+        }
+        else
+        {
+            nid.uID = kFallbackTrayIconId;
+        }
+
+        if (::Shell_NotifyIconW(NIM_ADD, &nid) == FALSE)
+        {
+            return false;
+        }
+
+        nid.uVersion = NOTIFYICON_VERSION_4;
+        (void)::Shell_NotifyIconW(NIM_SETVERSION, &nid);
+        m_useGuid = withGuid;
+        m_added = true;
+        return true;
+    };
+
+    if (tryAdd(true))
+    {
+        return true;
+    }
+    // 极少数开发目录移动场景下固定 GUID 可能绑定旧路径，回退到传统 uID 避免托盘不可见。
+    return tryAdd(false);
+}
+
+bool TrayIcon::ReloadThemeIconHandle() noexcept
+{
+    if (m_instance == nullptr)
+    {
+        return false;
+    }
+
+    // 浅色任务栏选用深色图标、深色任务栏选用浅色图标，确保清晰可见。
+    const UINT iconResource = IsSystemTaskbarLightTheme() ? IDI_TRAY_DARK : IDI_TRAY_LIGHT;
+    const int iconWidth = ::GetSystemMetrics(SM_CXSMICON);
+    const int iconHeight = ::GetSystemMetrics(SM_CYSMICON);
+    HICON loaded = static_cast<HICON>(
+        ::LoadImageW(m_instance, MAKEINTRESOURCEW(iconResource), IMAGE_ICON, iconWidth, iconHeight, LR_DEFAULTCOLOR));
+    if (loaded == nullptr)
+    {
+        return false;
+    }
+    m_icon.reset(loaded);
+    return true;
+}
+
+void TrayIcon::ShowContextMenu(POINT anchor) noexcept
+{
+    if (m_hwnd == nullptr)
+    {
+        return;
+    }
+
+    wil::unique_hmenu menu(::CreatePopupMenu());
+    if (!menu)
+    {
+        return;
+    }
+
+    (void)::AppendMenuW(menu.get(), MF_STRING, kMenuOpenSettings, L"打开设置");
+    (void)::AppendMenuW(menu.get(), MF_SEPARATOR, 0U, nullptr);
+    (void)::AppendMenuW(menu.get(), MF_STRING | (m_effectsPaused ? MF_CHECKED : MF_UNCHECKED), kMenuTogglePause,
+                        L"暂停效果");
+    (void)::AppendMenuW(menu.get(), MF_STRING, kMenuReload, L"重新加载");
+    (void)::AppendMenuW(menu.get(), MF_STRING, kMenuExportDiagnostics, L"导出诊断信息...");
+    (void)::AppendMenuW(menu.get(), MF_SEPARATOR, 0U, nullptr);
+    (void)::AppendMenuW(menu.get(), MF_STRING, kMenuAbout, L"关于 GlassPill");
+    (void)::AppendMenuW(menu.get(), MF_STRING, kMenuQuit, L"退出");
+    (void)::SetMenuDefaultItem(menu.get(), kMenuOpenSettings, FALSE);
+
+    (void)::SetForegroundWindow(m_hwnd);
+    const UINT chosen = static_cast<UINT>(
+        ::TrackPopupMenuEx(menu.get(), TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY, anchor.x, anchor.y, m_hwnd,
+                           nullptr));
+    (void)::PostMessageW(m_hwnd, WM_NULL, 0U, 0L);
+
+    switch (chosen)
+    {
+    case kMenuOpenSettings:
+        if (m_callbacks.onOpenSettings)
+        {
+            m_callbacks.onOpenSettings();
+        }
+        break;
+    case kMenuTogglePause:
+        m_effectsPaused = !m_effectsPaused;
+        if (m_callbacks.onTogglePause)
+        {
+            m_callbacks.onTogglePause(m_effectsPaused);
+        }
+        break;
+    case kMenuReload:
+        if (m_callbacks.onReload)
+        {
+            m_callbacks.onReload();
+        }
+        break;
+    case kMenuExportDiagnostics:
+        if (m_callbacks.onExportDiagnostics)
+        {
+            m_callbacks.onExportDiagnostics();
+        }
+        break;
+    case kMenuAbout:
+        if (m_callbacks.onAbout)
+        {
+            m_callbacks.onAbout();
+        }
+        break;
+    case kMenuQuit:
+        if (m_callbacks.onQuit)
+        {
+            m_callbacks.onQuit();
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+} // namespace gp::apps::host

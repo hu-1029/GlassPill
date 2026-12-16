@@ -210,6 +210,26 @@ jobs:
         if: matrix.run_tests
         run: python tests/unit/tools/sym_probe/test_cli.py "build/${{ matrix.preset }}/bin"
 
+      - name: 验证 GlassPill.exe /quit 离线正常退出
+        if: matrix.run_tests
+        run: |
+          $hostExe = "build/${{ matrix.preset }}/bin/GlassPill.exe"
+          if (-not (Test-Path $hostExe)) {
+            Write-Error "找不到宿主可执行文件: $hostExe"
+            exit 1
+          }
+          $proc = Start-Process -FilePath $hostExe -ArgumentList "/quit" -PassThru
+          if (-not $proc.WaitForExit(10000)) {
+            $proc.Kill()
+            Write-Error "GlassPill.exe /quit 在 10 秒内未退出（可能弹窗阻塞或挂起）"
+            exit 1
+          }
+          if ($proc.ExitCode -ne 0) {
+            Write-Error "GlassPill.exe /quit 退出码异常: $($proc.ExitCode)"
+            exit 1
+          }
+          Write-Output "GlassPill.exe /quit 正常退出（退出码 0）。"
+
       - name: 运行单元测试 (${{ matrix.preset }})
         if: matrix.run_tests
         timeout-minutes: 10

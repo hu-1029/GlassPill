@@ -1,0 +1,24 @@
+set(_host_src "${PROJECT_SOURCE_DIR}/src/apps/host/src")
+
+gp_add_test(
+    NAME apps_host
+    SOURCES
+        host_test.cpp
+        "${_host_src}/cli.cpp"
+        "${_host_src}/event_loop.cpp"
+        "${_host_src}/host_ipc.cpp"
+        "${_host_src}/message_window.cpp"
+    DEPS
+        gp::base_core
+        gp::base_ipc
+        gp::base_log
+        gp::base_os
+        gp::build_version
+        gp::contracts_ids
+        gp::contracts_ipc
+        ole32
+        user32
+)
+
+target_include_directories(gp_test_apps_host PRIVATE "${_host_src}")
+add_dependencies(gp_test_apps_host gp_host)

@@ -1,0 +1,5 @@
+#pragma code_page(65001)
+#include "src/resource.h"
+
+IDI_TRAY_LIGHT ICON "tray_light.ico"
+IDI_TRAY_DARK ICON "tray_dark.ico"

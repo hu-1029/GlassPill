@@ -1,0 +1,30 @@
+gp_add_executable(
+    NAME host
+    WIN32
+    OUTPUT_NAME GlassPill
+    VERSION_DESCRIPTION "GlassPill"
+    SOURCES
+        host.manifest
+        host.rc
+        src/cli.cpp
+        src/event_loop.cpp
+        src/host_ipc.cpp
+        src/main.cpp
+        src/message_window.cpp
+        src/tray_icon.cpp
+    DEPS
+        gp::base_core
+        gp::base_ipc
+        gp::base_log
+        gp::base_os
+        gp::build_version
+        gp::contracts_ids
+        gp::contracts_ipc
+        gp::services_autostart
+        gp::services_injector
+        gp::services_registration
+        shell32
+        user32
+)
+
+target_include_directories(gp_host PRIVATE "${PROJECT_SOURCE_DIR}/resources/icons")

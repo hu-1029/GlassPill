@@ -1,0 +1,70 @@
+#pragma once
+
+// 宿主系统托盘图标与右键菜单管理：NOTIFYICON_VERSION_4、固定 GUID、深浅色主题自适应与 TaskbarCreated 恢复。
+
+#include <gp/base/core/noncopyable.h>
+#include <gp/base/core/win32.h>
+
+#include <wil/resource.h>
+
+#include <functional>
+#include <string>
+#include <string_view>
+
+namespace gp::apps::host
+{
+
+/// 托盘菜单动作回调集合。
+struct TrayIconCallbacks
+{
+    std::function<void()> onOpenSettings;
+    std::function<void(bool paused)> onTogglePause;
+    std::function<void()> onReload;
+    std::function<void()> onExportDiagnostics;
+    std::function<void()> onAbout;
+    std::function<void()> onQuit;
+};
+
+/// 宿主托盘图标控制器。
+class TrayIcon : private gp::base::core::NonCopyable
+{
+  public:
+    TrayIcon() noexcept = default;
+    ~TrayIcon() noexcept;
+
+    /// 添加托盘图标并设置 NOTIFYICON_VERSION_4。
+    [[nodiscard]] HRESULT Create(HINSTANCE instance, HWND ownerHwnd, UINT callbackMessage,
+                                 TrayIconCallbacks callbacks) noexcept;
+
+    /// 移除托盘图标并释放图标句柄；幂等、永不抛异常。
+    void Destroy() noexcept;
+
+    /// 收到 TaskbarCreated 广播后重新注册托盘图标。
+    void OnTaskbarCreated() noexcept;
+
+    /// 主题切换后重新检测 SystemUsesLightTheme 并刷新深浅色图标。
+    void RefreshThemeIcon() noexcept;
+
+    /// 更新托盘悬停提示文字（供 B08-S4 状态监护扩展）。
+    void SetTooltip(std::wstring_view tooltip) noexcept;
+
+    /// 处理窗口收到的托盘回调消息（NOTIFYICON_VERSION_4 语义）。
+    void HandleCallback(WPARAM wParam, LPARAM lParam) noexcept;
+
+  private:
+    [[nodiscard]] bool AddIcon() noexcept;
+    [[nodiscard]] bool ReloadThemeIconHandle() noexcept;
+    void ShowContextMenu(POINT anchor) noexcept;
+
+    HINSTANCE m_instance = nullptr;
+    HWND m_hwnd = nullptr;
+    UINT m_callbackMessage = 0U;
+    bool m_added = false;
+    bool m_useGuid = true;
+    bool m_effectsPaused = false;
+    std::wstring m_tooltip = L"GlassPill";
+    wil::unique_hicon m_icon;
+    TrayIconCallbacks m_callbacks;
+};
+
+} // namespace gp::apps::host
