@@ -1,7 +1,7 @@
+#include "cli.h"
+
 #include <gp/base/core/strings.h>
 #include <gp/contracts/ids/ids.h>
-
-#include "cli.h"
 
 #include <string_view>
 

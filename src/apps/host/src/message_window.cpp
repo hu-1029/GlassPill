@@ -1,9 +1,9 @@
+#include "message_window.h"
+
 #include <gp/base/core/error.h>
 #include <gp/base/core/strings.h>
 #include <gp/base/log/log.h>
 #include <gp/contracts/ids/ids.h>
-
-#include "message_window.h"
 
 #include <utility>
 
@@ -191,9 +191,12 @@ LRESULT MessageWindow::HandleMessage(HWND hwnd, UINT message, WPARAM wParam, LPA
 
         if (message == WM_SETTINGCHANGE)
         {
-            const bool isThemeChange =
-                (lParam == 0) ||
-                gp::base::core::EqualsIgnoreCase(reinterpret_cast<PCWSTR>(lParam), L"ImmersiveColorSet");
+            bool isThemeChange = (lParam == 0);
+            if (!isThemeChange)
+            {
+                const auto* area = reinterpret_cast<PCWSTR>(lParam);
+                isThemeChange = gp::base::core::EqualsIgnoreCase(area, L"ImmersiveColorSet");
+            }
             if (isThemeChange && m_callbacks.onThemeChanged)
             {
                 m_callbacks.onThemeChanged();

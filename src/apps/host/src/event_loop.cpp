@@ -1,6 +1,6 @@
-#include <gp/base/log/log.h>
-
 #include "event_loop.h"
+
+#include <gp/base/log/log.h>
 
 #include <utility>
 

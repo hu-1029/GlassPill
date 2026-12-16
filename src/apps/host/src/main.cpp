@@ -20,7 +20,6 @@
 
 #include <wil/resource.h>
 
-#include <format>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <string>
@@ -164,11 +163,10 @@ void LaunchSettingsApp(HWND ownerHwnd) noexcept
 
 void ShowAboutDialog(HWND ownerHwnd) noexcept
 {
-    const std::wstring text =
-        std::format(L"GlassPill 宿主程序\n版本：{}\n\n"
-                    L"说明：「退出」默认仅退出托盘宿主程序（GlassPill.exe），\n"
-                    L"已加载的任务栏与桌面外观效果不依赖宿主常驻，将继续保持运行。",
-                    GP_VERSION_WSTRING);
+    std::wstring text = L"GlassPill 宿主程序\n版本：";
+    text.append(GP_VERSION_WSTRING);
+    text.append(L"\n\n说明：「退出」默认仅退出托盘宿主程序（GlassPill.exe），\n");
+    text.append(L"已加载的任务栏与桌面外观效果不依赖宿主常驻，将继续保持运行。");
     ::MessageBoxW(ownerHwnd, text.c_str(), L"关于 GlassPill", MB_OK | MB_ICONINFORMATION);
 }
 

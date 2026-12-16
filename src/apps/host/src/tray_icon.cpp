@@ -1,8 +1,9 @@
+#include "tray_icon.h"
+
 #include <gp/base/log/log.h>
 #include <gp/base/os/registry.h>
 
 #include "resource.h"
-#include "tray_icon.h"
 
 #include <cwchar>
 #include <shellapi.h>
@@ -300,9 +301,9 @@ void TrayIcon::ShowContextMenu(POINT anchor) noexcept
     (void)::SetMenuDefaultItem(menu.get(), kMenuOpenSettings, FALSE);
 
     (void)::SetForegroundWindow(m_hwnd);
-    const UINT chosen = static_cast<UINT>(
-        ::TrackPopupMenuEx(menu.get(), TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY, anchor.x, anchor.y, m_hwnd,
-                           nullptr));
+    constexpr UINT kMenuFlags = TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY;
+    const BOOL rawChoice = ::TrackPopupMenuEx(menu.get(), kMenuFlags, anchor.x, anchor.y, m_hwnd, nullptr);
+    const UINT chosen = static_cast<UINT>(rawChoice);
     (void)::PostMessageW(m_hwnd, WM_NULL, 0U, 0L);
 
     switch (chosen)

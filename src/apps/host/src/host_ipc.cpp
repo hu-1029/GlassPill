@@ -1,11 +1,11 @@
+#include "host_ipc.h"
+
 #include <gp/base/ipc/named_objects.h>
 #include <gp/base/ipc/shared_memory.h>
 #include <gp/base/log/log.h>
 #include <gp/contracts/ids/ids.h>
 #include <gp/contracts/ipc/protocol.h>
 #include <gp/version.h>
-
-#include "host_ipc.h"
 
 #include <wil/resource.h>
 
@@ -52,9 +52,8 @@ HRESULT SendHostCommand(gp::contracts::ipc::HostCommand command, std::wstring_vi
     {
         const std::wstring stateName = sharedStateName.empty() ? std::wstring(gp::contracts::ids::kSharedStateName)
                                                                : std::wstring(sharedStateName);
-        const std::wstring eventName = commandEventName.empty()
-                                           ? std::wstring(gp::contracts::ids::kEngineCommandEvent)
-                                           : std::wstring(commandEventName);
+        const std::wstring eventName = commandEventName.empty() ? std::wstring(gp::contracts::ids::kEngineCommandEvent)
+                                                                : std::wstring(commandEventName);
 
         auto sectionRes = SharedStateSection::CreateOrOpen(stateName, gp::contracts::ipc::kSharedStateMagic,
                                                            gp::contracts::ipc::kSharedStateVersion);
