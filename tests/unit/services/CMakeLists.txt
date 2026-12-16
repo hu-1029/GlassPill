@@ -1,2 +1,3 @@
+add_subdirectory(injector)
 add_subdirectory(registration)
 add_subdirectory(symbol_resolver)
