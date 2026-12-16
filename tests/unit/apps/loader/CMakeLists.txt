@@ -19,6 +19,7 @@ gp_add_test(
         gp::engine_shell
         gp::engine_symbols
         gp::engine_xaml
+        gp::feature_taskbar_transparency
         gp::services_registration
         advapi32
         ole32

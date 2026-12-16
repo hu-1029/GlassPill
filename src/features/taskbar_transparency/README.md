@@ -2,19 +2,22 @@
 
 | 项 | 内容 |
 |---|---|
-| 负责 | 让 Win11 原生任务栏（主屏和副屏）呈现透明、RGBA 纯色、亚克力、模糊效果，并按状态（桌面、窗口最大化、开始菜单、搜索）自动切换 |
+| 负责 | 让 Win11 原生任务栏（主屏和副屏）在标准全宽、Mac 风格单椭圆悬浮胶囊 Dock、双椭圆分段胶囊三种形态间自由切换，呈现透明、RGBA 纯色、亚克力、模糊效果，并按状态（桌面、窗口最大化、开始菜单、搜索、任务视图）自动切换 |
 | 不负责 | 任务栏布局、图标、按钮行为（属于以后的 `taskbar_classic`） |
 | 支持 Build | ≥ 22621（22H2 / 23H2 / 24H2 / 25H2，测试阶段逐一校准） |
-| 用到的引擎能力 | `xaml`（隐藏背景元素）、`dwm`（ACCENT_POLICY）、`hook`（拦截 explorer 重置效果）、`shell`（状态事件、窗口定位）、`runtime`（生命周期） |
-| 设置契约 | `src/contracts/settings/taskbar_transparency.h` |
+| 用到的引擎能力 | `xaml`（背景元素隐藏与胶囊包裹）、`dwm`（`ACCENT_POLICY` 与 HostBackdrop）、`hook`（拦截 explorer 重置效果）、`shell`（状态事件、窗口定位）、`runtime`（生命周期） |
+| 设置契约 | `src/contracts/settings/include/gp/contracts/settings/taskbar_transparency.h` |
 | 设置页 | `src/apps/settings/pages/taskbar_transparency/` |
 
-## 内部结构（规划）
+## 内部结构
 
 | 文件 | 职责 |
 |---|---|
-| `src/feature.cpp` | 实现 IFeature，组装下面各部分 |
-| `src/accent_controller.cpp` | DWM 层效果，以及对 `SetWindowCompositionAttribute` 的拦截 |
-| `src/xaml_background.cpp` | XAML 层背景和分割线的隐藏与着色 |
-| `src/state_machine.cpp` | 状态 → 效果的映射与过渡 |
-| `rules/taskbar_rules.h` | 各 Build 的 XAML 元素匹配规则（系统更新时只改这里） |
+| `CMakeLists.txt` | 构建静态库 `gp_feature_taskbar_transparency`（别名 `gp::feature_taskbar_transparency`） |
+| `include/gp/features/taskbar_transparency/factory.h` | 唯一公开头文件，暴露 `CreateTaskbarTransparencyFeature()` 工厂函数 |
+| `src/feature.cpp` | 实现 `IFeature`（`Info`、`IsEnabledInSettings`、`Start`、`Stop`、`OnSettingsChanged`），组装各子组件 |
+| `src/settings_model.h` / `src/settings_model.cpp` | `TransparencySettings` 纯数据结构与 `LoadSettings()`（含形态、胶囊参数与 `Override` 继承解析） |
+| `src/accent_controller.h` / `src/accent_controller.cpp` | DWM 层效果、防回滚挂钩与胶囊空白区点击穿透（B09-S1 骨架，B09-S2 完善） |
+| `src/xaml_background.h` / `src/xaml_background.cpp` | XAML 层背景消除、分割线隐藏与胶囊形态渲染（B09-S1 骨架，B09-S3 完善） |
+| `src/state_machine.h` / `src/state_machine.cpp` | 多显示器 Shell 状态到目标形态与效果的映射状态机（B09-S1 骨架，B09-S4 完善） |
+| `rules/taskbar_rules.h` | 按 Windows Build 分组（22621/22631 与 26100+）的任务栏 XAML 元素匹配规则草案（待 B11 实机校准） |

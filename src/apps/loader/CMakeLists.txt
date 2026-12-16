@@ -24,6 +24,7 @@ gp_add_shared_library(
         gp::engine_shell
         gp::engine_symbols
         gp::engine_xaml
+        gp::feature_taskbar_transparency
         gp::services_registration
         Microsoft::CppWinRT
         shell32
