@@ -5,6 +5,7 @@
 #include <gp/contracts/ids/ids.h>
 #include <gp/contracts/ipc/protocol.h>
 #include <gp/contracts/ipc/shared_state.h>
+#include <gp/version.h>
 
 #include "cli.h"
 #include "event_loop.h"
@@ -144,6 +145,81 @@ TEST(HostIpcTest, SendHostCommandPublishesSeqLockCommandAndSignalsEvent)
     EXPECT_EQ(eventRes.Value().Wait(1000U), gp::base::ipc::WaitResult::Signaled);
     EXPECT_EQ(stateRes.Value().Get()->host.command, HostCommand::StartAllFeatures);
     EXPECT_EQ(stateRes.Value().Get()->host.commandSeq, 4ULL);
+}
+
+TEST(HostIpcTest, PublishesLifetimeAndReadsOnlyStableEngineSnapshots)
+{
+    const auto token = MakeUniqueToken();
+    const std::wstring stateName = L"Local\\GlassPill.HostTest.State." + token;
+    const std::wstring statusName = L"Local\\GlassPill.HostTest.Status." + token;
+    auto state =
+        gp::base::ipc::SharedSection<SharedStateV1>::CreateOrOpen(stateName, kSharedStateMagic, kSharedStateVersion);
+    ASSERT_TRUE(state.Ok());
+    auto& host = state.Value().Get()->host;
+    auto& engine = state.Value().Get()->engine;
+    host.commandSeq = 5;
+    {
+        gp::apps::host::HostIpc ipc;
+        ASSERT_EQ(ipc.Open(stateName, statusName), S_OK);
+        EXPECT_EQ(host.hostPid, ::GetCurrentProcessId());
+        EXPECT_EQ(host.hostVersion[0], static_cast<uint32_t>(GP_VERSION_MAJOR));
+        EXPECT_EQ(host.hostVersion[1], static_cast<uint32_t>(GP_VERSION_MINOR));
+        EXPECT_EQ(host.hostVersion[2], static_cast<uint32_t>(GP_VERSION_PATCH));
+        EXPECT_EQ(host.hostVersion[3], static_cast<uint32_t>(GP_VERSION_BUILD));
+        EXPECT_EQ(host.commandSeq, 6ULL);
+        auto status = gp::base::ipc::NamedEvent::Open(statusName);
+        ASSERT_TRUE(status.Ok());
+        ASSERT_EQ(status.Value().Set(), S_OK);
+        EXPECT_EQ(::WaitForSingleObject(ipc.StatusEvent(), 0), WAIT_OBJECT_0);
+        EXPECT_EQ(::WaitForSingleObject(ipc.StatusEvent(), 0), WAIT_TIMEOUT);
+
+        gp::contracts::ipc::EngineSection snapshot{};
+        engine.enginePid = 17;
+        engine.statusSeq = 1;
+        EXPECT_FALSE(ipc.ReadEngine(snapshot));
+        EXPECT_EQ(snapshot.enginePid, 0U);
+        engine.status = gp::contracts::ipc::EngineStatus::Degraded;
+        engine.featureCount = 100;
+        engine.features[0] = {"sample", gp::contracts::ipc::FeatureStatus::Faulted, E_FAIL};
+        engine.statusSeq = 2;
+        ASSERT_TRUE(ipc.ReadEngine(snapshot));
+        EXPECT_EQ(snapshot.enginePid, 17U);
+        EXPECT_EQ(snapshot.statusSeq, 2ULL);
+        EXPECT_EQ(snapshot.status, engine.status);
+        EXPECT_EQ(snapshot.featureCount, gp::contracts::ipc::kMaxFeatureSlots);
+        EXPECT_STREQ(snapshot.features[0].id, "sample");
+        EXPECT_EQ(snapshot.features[0].status, gp::contracts::ipc::FeatureStatus::Faulted);
+        ASSERT_EQ(SendHostCommand(HostCommand::ReloadSettings, stateName, statusName + L".Cmd"), S_OK);
+        EXPECT_EQ(host.commandSeq, 8ULL);
+    }
+    EXPECT_EQ(host.hostPid, 0U);
+    EXPECT_EQ(host.commandSeq, 10ULL);
+    EXPECT_EQ(host.command, HostCommand::None);
+    for (auto version : host.hostVersion)
+    {
+        EXPECT_EQ(version, 0U);
+    }
+    EXPECT_EQ(engine.enginePid, 17U);
+    ASSERT_EQ(SendHostCommand(HostCommand::EnterSafeMode, stateName, statusName + L".Cmd", false), S_OK);
+    EXPECT_EQ(host.hostPid, 0U);
+    EXPECT_EQ(host.command, HostCommand::EnterSafeMode);
+}
+
+TEST(HostEventLoopTest, OneShotDeadlineSurvivesKernelWakeAndCanBeRearmed)
+{
+    HostEventLoop loop;
+    wil::unique_handle event(::CreateEventW(nullptr, FALSE, TRUE, nullptr));
+    ASSERT_TRUE(event.is_valid());
+    bool signaled = false;
+    loop.SetWaitEntries({{event.get(), [&] {
+                              signaled = true;
+                              loop.SetWaitEntries({});
+                          }}});
+    loop.SetDeadline(::GetTickCount64(), [&] {
+        EXPECT_TRUE(signaled);
+        loop.SetDeadline(::GetTickCount64(), [&] { loop.RequestQuit(33); });
+    });
+    EXPECT_EQ(loop.Run(), 33);
 }
 
 TEST(HostEventLoopTest, WakesUpOnSignaledKernelHandleWithoutPolling)

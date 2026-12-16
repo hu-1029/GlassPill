@@ -2,6 +2,7 @@
 
 #include <gp/base/log/log.h>
 
+#include <algorithm>
 #include <utility>
 
 namespace gp::apps::host
@@ -12,12 +13,19 @@ void HostEventLoop::SetWaitEntries(std::vector<WaitEntry> entries)
     m_entries = std::move(entries);
 }
 
+void HostEventLoop::SetDeadline(ULONGLONG deadline, std::function<void()> callback)
+{
+    m_deadline = deadline;
+    m_onTimeout = std::move(callback);
+}
+
 void HostEventLoop::RequestQuit(int exitCode) noexcept
 {
     ::PostQuitMessage(exitCode);
 }
 
 int HostEventLoop::Run() noexcept
+try
 {
     constexpr size_t kMaxWaitHandles = MAXIMUM_WAIT_OBJECTS - 1U;
     std::vector<HANDLE> handles;
@@ -50,8 +58,24 @@ int HostEventLoop::Run() noexcept
 
         const DWORD count = static_cast<DWORD>(handles.size());
         const HANDLE* handlePtr = handles.empty() ? nullptr : handles.data();
+        DWORD timeout = INFINITE;
+        if (m_onTimeout)
+        {
+            const auto now = ::GetTickCount64();
+            timeout = now >= m_deadline ? 0U : static_cast<DWORD>(std::min<ULONGLONG>(m_deadline - now, INFINITE - 1U));
+        }
         const DWORD waitResult =
-            ::MsgWaitForMultipleObjectsEx(count, handlePtr, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            ::MsgWaitForMultipleObjectsEx(count, handlePtr, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+
+        if (waitResult == WAIT_TIMEOUT)
+        {
+            if (m_onTimeout && ::GetTickCount64() >= m_deadline)
+            {
+                auto callback = std::exchange(m_onTimeout, nullptr);
+                callback();
+            }
+            continue;
+        }
 
         if (waitResult == WAIT_OBJECT_0 + count)
         {
@@ -88,6 +112,11 @@ int HostEventLoop::Run() noexcept
             return 1;
         }
     }
+}
+catch (...)
+{
+    GP_LOG_ERROR("host", "unhandled exception in host event loop");
+    return 1;
 }
 
 } // namespace gp::apps::host

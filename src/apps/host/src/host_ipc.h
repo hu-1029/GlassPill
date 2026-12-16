@@ -3,6 +3,8 @@
 // 宿主侧跨进程命令下发辅助：按 contracts/ipc SeqLock 协议向引擎发布 HostCommand 并触发命名事件。
 
 #include <gp/base/core/win32.h>
+#include <gp/base/ipc/named_objects.h>
+#include <gp/base/ipc/shared_memory.h>
 #include <gp/contracts/ipc/shared_state.h>
 
 #include <string_view>
@@ -10,10 +12,30 @@
 namespace gp::apps::host
 {
 
+/// 常驻宿主持有映射直到退出。只读引擎段，使用与命令相同的序列号发布在线状态。
+class HostIpc : private gp::base::core::NonMovable
+{
+  public:
+    HostIpc() noexcept = default;
+    ~HostIpc() noexcept;
+
+    [[nodiscard]] HRESULT Open(std::wstring_view sharedStateName = {}, std::wstring_view statusEventName = {}) noexcept;
+    [[nodiscard]] HANDLE StatusEvent() const noexcept
+    {
+        return m_status.Get();
+    }
+    [[nodiscard]] bool ReadEngine(gp::contracts::ipc::EngineSection& snapshot) noexcept;
+
+  private:
+    gp::base::ipc::SharedSection<gp::contracts::ipc::SharedStateV1> m_state;
+    gp::base::ipc::NamedEvent m_status;
+};
+
 /// 向引擎发送一条控制命令（写共享状态 HostSection 并触发 kEngineCommandEvent）。
+/// 一次性命令将 resident 设为 false，以免引擎把即将退出的进程误认为常驻宿主。
 /// 可传入自定义对象名以支持单元测试隔离；默认使用 contracts/ids 中的正式跨进程名称。
 /// 失败行为：共享内存版本不兼容或系统调用失败返回对应 HRESULT；永不抛异常。
 [[nodiscard]] HRESULT SendHostCommand(gp::contracts::ipc::HostCommand command, std::wstring_view sharedStateName = {},
-                                      std::wstring_view commandEventName = {}) noexcept;
+                                      std::wstring_view commandEventName = {}, bool resident = true) noexcept;
 
 } // namespace gp::apps::host

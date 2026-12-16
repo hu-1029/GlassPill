@@ -45,8 +45,11 @@ class TrayIcon : private gp::base::core::NonCopyable
     /// 主题切换后重新检测 SystemUsesLightTheme 并刷新深浅色图标。
     void RefreshThemeIcon() noexcept;
 
-    /// 更新托盘悬停提示文字（供 B08-S4 状态监护扩展）。
+    /// 更新托盘悬停提示文字。
     void SetTooltip(std::wstring_view tooltip) noexcept;
+
+    /// 通过同一托盘图标发送一次警告气泡。
+    void ShowWarning(std::wstring_view title, std::wstring_view message) noexcept;
 
     /// 处理窗口收到的托盘回调消息（NOTIFYICON_VERSION_4 语义）。
     void HandleCallback(WPARAM wParam, LPARAM lParam) noexcept;

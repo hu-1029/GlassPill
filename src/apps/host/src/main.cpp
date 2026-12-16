@@ -16,6 +16,7 @@
 #include "event_loop.h"
 #include "host_ipc.h"
 #include "message_window.h"
+#include "supervisor.h"
 #include "tray_icon.h"
 
 #include <wil/resource.h>
@@ -257,15 +258,19 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     }
     if (cli.action == HostCommandAction::EnterSafeMode)
     {
-        return SUCCEEDED(SendHostCommand(gp::contracts::ipc::HostCommand::EnterSafeMode)) ? 0 : 1;
+        return SUCCEEDED(SendHostCommand(gp::contracts::ipc::HostCommand::EnterSafeMode, {}, {}, false)) ? 0 : 1;
     }
 
     HostEventLoop eventLoop;
     MessageWindow messageWindow;
     TrayIcon trayIcon;
+    gp::apps::host::Supervisor supervisor(eventLoop, trayIcon);
 
     MessageWindowCallbacks windowCallbacks;
-    windowCallbacks.onTaskbarCreated = [&trayIcon] { trayIcon.OnTaskbarCreated(); };
+    windowCallbacks.onTaskbarCreated = [&] {
+        trayIcon.OnTaskbarCreated();
+        supervisor.OnTaskbarCreated();
+    };
     windowCallbacks.onThemeChanged = [&trayIcon] { trayIcon.RefreshThemeIcon(); };
     windowCallbacks.onTrayCallback = [&trayIcon](WPARAM wParam, LPARAM lParam) {
         trayIcon.HandleCallback(wParam, lParam);
@@ -322,6 +327,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     {
         GP_LOG_ERROR("host", "failed to initialize tray icon: 0x{:08X}", static_cast<DWORD>(trayHr));
         return 1;
+    }
+
+    const HRESULT supervisorHr = supervisor.Start();
+    if (FAILED(supervisorHr))
+    {
+        GP_LOG_WARN("host", "engine supervision unavailable: 0x{:08X}", static_cast<DWORD>(supervisorHr));
+        trayIcon.SetTooltip(L"GlassPill · 无法连接引擎");
     }
 
     GP_LOG_INFO("host", "GlassPill host started (version={}, autostart={})", GP_VERSION_STRING, cli.autostart);

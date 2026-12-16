@@ -7,10 +7,12 @@ gp_add_executable(
         host.manifest
         host.rc
         src/cli.cpp
+        src/engine_supervisor.cpp
         src/event_loop.cpp
         src/host_ipc.cpp
         src/main.cpp
         src/message_window.cpp
+        src/supervisor.cpp
         src/tray_icon.cpp
     DEPS
         gp::base_core

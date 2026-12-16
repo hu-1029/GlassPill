@@ -46,9 +46,9 @@ bool IsSystemTaskbarLightTheme() noexcept
     return valueRes.Ok() && valueRes.Value() != 0U;
 }
 
-void CopyTooltip(wchar_t (&dest)[128], std::wstring_view text) noexcept
+template <size_t N> void CopyText(wchar_t (&dest)[N], std::wstring_view text) noexcept
 {
-    const size_t copyLen = (text.size() < 127U) ? text.size() : 127U;
+    const size_t copyLen = (text.size() < N) ? text.size() : N - 1U;
     if (copyLen > 0U)
     {
         std::wmemcpy(dest, text.data(), copyLen);
@@ -177,8 +177,29 @@ void TrayIcon::SetTooltip(std::wstring_view tooltip) noexcept
     {
         nid.uID = kFallbackTrayIconId;
     }
-    CopyTooltip(nid.szTip, m_tooltip);
+    CopyText(nid.szTip, m_tooltip);
     (void)::Shell_NotifyIconW(NIM_MODIFY, &nid);
+}
+
+void TrayIcon::ShowWarning(std::wstring_view title, std::wstring_view message) noexcept
+{
+    if (!m_added || !m_hwnd)
+    {
+        return;
+    }
+    NOTIFYICONDATAW nid{};
+    nid.cbSize = sizeof(nid);
+    nid.hWnd = m_hwnd;
+    nid.uFlags = NIF_INFO | (m_useGuid ? NIF_GUID : 0U);
+    nid.uID = m_useGuid ? 0U : kFallbackTrayIconId;
+    nid.guidItem = kTrayIconGuid;
+    nid.dwInfoFlags = NIIF_WARNING;
+    CopyText(nid.szInfoTitle, title);
+    CopyText(nid.szInfo, message);
+    if (!::Shell_NotifyIconW(NIM_MODIFY, &nid))
+    {
+        GP_LOG_WARN("host", "failed to display tray warning");
+    }
 }
 
 void TrayIcon::HandleCallback(WPARAM wParam, LPARAM lParam) noexcept
@@ -225,7 +246,7 @@ bool TrayIcon::AddIcon() noexcept
         nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP | (withGuid ? NIF_GUID : 0U);
         nid.uCallbackMessage = m_callbackMessage;
         nid.hIcon = m_icon.get();
-        CopyTooltip(nid.szTip, m_tooltip);
+        CopyText(nid.szTip, m_tooltip);
         if (withGuid)
         {
             nid.guidItem = kTrayIconGuid;

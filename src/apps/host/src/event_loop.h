@@ -11,14 +11,14 @@
 namespace gp::apps::host
 {
 
-/// 需要加入主循环等待的内核对象句柄及其唤醒回调（为 B08-S4 监护 explorer 与引擎状态事件预留）。
+/// 需要加入主循环等待的内核对象句柄及其唤醒回调。
 struct WaitEntry
 {
     HANDLE handle = nullptr;
     std::function<void()> onSignaled;
 };
 
-/// 宿主主线程事件循环：仅在消息到达或内核对象有信号时唤醒，不使用任何定时轮询。
+/// 宿主主线程事件循环：等待窗口消息、内核对象或一次性期限，不使用任何定时轮询。
 class HostEventLoop : private gp::base::core::NonCopyable
 {
   public:
@@ -28,6 +28,9 @@ class HostEventLoop : private gp::base::core::NonCopyable
     /// 替换当前等待的内核对象列表（最多 MAXIMUM_WAIT_OBJECTS - 1 个有效句柄）。
     void SetWaitEntries(std::vector<WaitEntry> entries);
 
+    /// 使用 GetTickCount64 时间轴上的绝对期限，窗口消息和无关事件不会延长等待。空回调取消。
+    void SetDeadline(ULONGLONG deadline, std::function<void()> callback);
+
     /// 请求退出主循环（投递 WM_QUIT）。
     void RequestQuit(int exitCode = 0) noexcept;
 
@@ -36,6 +39,8 @@ class HostEventLoop : private gp::base::core::NonCopyable
 
   private:
     std::vector<WaitEntry> m_entries;
+    ULONGLONG m_deadline = 0;
+    std::function<void()> m_onTimeout;
 };
 
 } // namespace gp::apps::host

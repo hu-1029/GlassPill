@@ -4,6 +4,8 @@ gp_add_test(
     NAME apps_host
     SOURCES
         host_test.cpp
+        supervisor_test.cpp
+        "${_host_src}/engine_supervisor.cpp"
         "${_host_src}/cli.cpp"
         "${_host_src}/event_loop.cpp"
         "${_host_src}/host_ipc.cpp"
