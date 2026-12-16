@@ -10,6 +10,7 @@
 #include <gp/contracts/ipc/shared_state.h>
 #include <gp/services/injector/injector.h>
 #include <gp/services/registration/registration.h>
+#include <gp/services/symbol_resolver/request_processor.h>
 #include <gp/version.h>
 
 #include "cli.h"
@@ -25,6 +26,7 @@
 #include <shlobj.h>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace
 {
@@ -56,6 +58,39 @@ void InitializeHostLogging() noexcept
                                               gp::contracts::ids::kLogsFolder);
     config.fileBaseName = L"host";
     gp::base::log::InitializeLogging(config);
+}
+
+void StartSymbolResolver(gp::services::symbol_resolver::RequestProcessor& processor) noexcept
+{
+    const auto localAppData = gp::base::os::GetKnownFolder(FOLDERID_LocalAppData);
+    if (localAppData.Failed())
+    {
+        GP_LOG_WARN("host", "symbol resolver skipped: cannot resolve LocalAppData (0x{:08X})",
+                    static_cast<DWORD>(localAppData.Error()));
+        return;
+    }
+
+    const std::wstring cacheDir = gp::base::os::JoinPath(localAppData.Value(), gp::contracts::ids::kAppDataFolder,
+                                                         gp::contracts::ids::kCacheFolder);
+
+    gp::services::symbol_resolver::ProcessorPaths paths;
+    paths.requestFilePath = gp::base::os::JoinPath(cacheDir, gp::contracts::ids::kSymbolRequestFile);
+    paths.cacheFilePath = gp::base::os::JoinPath(cacheDir, gp::contracts::ids::kSymbolCacheFile);
+    paths.localSymbolStore = gp::base::os::JoinPath(localAppData.Value(), gp::contracts::ids::kAppDataFolder,
+                                                    gp::contracts::ids::kSymbolsFolder);
+
+    gp::services::symbol_resolver::ProcessorEventNames eventNames;
+    eventNames.requestEventName = gp::contracts::ids::kSymbolRequestEvent;
+    eventNames.responseEventName = gp::contracts::ids::kSymbolResponseEvent;
+    eventNames.requestMutexName = gp::contracts::ids::kSymbolRequestMutex;
+    eventNames.cacheMutexName = gp::contracts::ids::kSymbolCacheMutex;
+
+    // RequestProcessor::Start 会在后台线程池立即消费一次请求队列中的既有未处理请求，不阻塞宿主主线程。
+    const HRESULT hr = processor.Start(std::move(paths), std::move(eventNames));
+    if (FAILED(hr))
+    {
+        GP_LOG_WARN("host", "failed to start symbol resolver: 0x{:08X}", static_cast<DWORD>(hr));
+    }
 }
 
 int RunElevatedSelf(std::wstring_view flag) noexcept
@@ -264,6 +299,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     HostEventLoop eventLoop;
     MessageWindow messageWindow;
     TrayIcon trayIcon;
+    gp::services::symbol_resolver::RequestProcessor symbolResolver;
     gp::apps::host::Supervisor supervisor(eventLoop, trayIcon);
 
     MessageWindowCallbacks windowCallbacks;
@@ -329,6 +365,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         return 1;
     }
 
+    StartSymbolResolver(symbolResolver);
+
     const HRESULT supervisorHr = supervisor.Start();
     if (FAILED(supervisorHr))
     {
@@ -336,8 +374,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         trayIcon.SetTooltip(L"GlassPill · 无法连接引擎");
     }
 
+    // 启动初始化完成后执行一次工作集修剪，回收一次性初始化页（无定时轮询）。
+    (void)::SetProcessWorkingSetSize(::GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
+
     GP_LOG_INFO("host", "GlassPill host started (version={}, autostart={})", GP_VERSION_STRING, cli.autostart);
     const int exitCode = eventLoop.Run();
+    symbolResolver.Stop();
     trayIcon.Destroy();
     messageWindow.Destroy();
     return exitCode;

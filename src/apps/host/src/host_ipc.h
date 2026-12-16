@@ -25,10 +25,13 @@ class HostIpc : private gp::base::core::NonMovable
         return m_status.Get();
     }
     [[nodiscard]] bool ReadEngine(gp::contracts::ipc::EngineSection& snapshot) noexcept;
+    /// 更新共享状态中的冲突软件检测位掩码（通过 SeqLock 原子发布，不触发命令事件）。
+    void PublishConflicts(uint32_t conflictFlags) noexcept;
 
   private:
     gp::base::ipc::SharedSection<gp::contracts::ipc::SharedStateV1> m_state;
     gp::base::ipc::NamedEvent m_status;
+    uint32_t m_conflictFlags = gp::contracts::ipc::kConflictNone;
 };
 
 /// 向引擎发送一条控制命令（写共享状态 HostSection 并触发 kEngineCommandEvent）。

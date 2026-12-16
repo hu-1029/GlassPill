@@ -54,7 +54,7 @@ gp::Result<SharedStateSection> OpenState(const std::wstring& name) noexcept
     return state;
 }
 
-uint64_t Publish(ipc::HostSection& host, uint32_t pid, ipc::HostCommand command) noexcept
+uint64_t Publish(ipc::HostSection& host, uint32_t pid, ipc::HostCommand command, uint32_t conflictFlags) noexcept
 {
     std::atomic_ref<uint64_t> sequence(host.commandSeq);
     const uint64_t odd = sequence.load(std::memory_order_relaxed) | 1ULL;
@@ -67,6 +67,7 @@ uint64_t Publish(ipc::HostSection& host, uint32_t pid, ipc::HostCommand command)
     StoreRelaxed(host.hostVersion[2], pid == 0U ? 0U : static_cast<uint32_t>(GP_VERSION_PATCH));
     StoreRelaxed(host.hostVersion[3], pid == 0U ? 0U : static_cast<uint32_t>(GP_VERSION_BUILD));
     StoreRelaxed(host.command, command);
+    StoreRelaxed(host.conflictFlags, conflictFlags);
 
     for (auto& word : host.reserved)
     {
@@ -97,7 +98,7 @@ HostIpc::~HostIpc() noexcept
     if (m_state.IsValid())
     {
         // 不能将序号归零，否则重启后的命令可能小于引擎已确认的序号。
-        Publish(m_state.Get()->host, 0U, ipc::HostCommand::None);
+        Publish(m_state.Get()->host, 0U, ipc::HostCommand::None, ipc::kConflictNone);
     }
 }
 
@@ -118,7 +119,7 @@ try
     }
     m_state = std::move(state).Value();
     m_status = std::move(status).Value();
-    Publish(m_state.Get()->host, ::GetCurrentProcessId(), ipc::HostCommand::None);
+    Publish(m_state.Get()->host, ::GetCurrentProcessId(), ipc::HostCommand::None, m_conflictFlags);
     return S_OK;
 }
 catch (...)
@@ -169,6 +170,15 @@ bool HostIpc::ReadEngine(ipc::EngineSection& snapshot) noexcept
     return false;
 }
 
+void HostIpc::PublishConflicts(uint32_t conflictFlags) noexcept
+{
+    m_conflictFlags = conflictFlags;
+    if (m_state.IsValid())
+    {
+        (void)Publish(m_state.Get()->host, ::GetCurrentProcessId(), ipc::HostCommand::None, m_conflictFlags);
+    }
+}
+
 HRESULT SendHostCommand(gp::contracts::ipc::HostCommand command, std::wstring_view sharedStateName,
                         std::wstring_view commandEventName, bool resident) noexcept
 {
@@ -195,7 +205,9 @@ HRESULT SendHostCommand(gp::contracts::ipc::HostCommand command, std::wstring_vi
             return eventRes.Error();
         }
 
-        const auto sequence = Publish(sectionRes.Value().Get()->host, resident ? ::GetCurrentProcessId() : 0U, command);
+        auto& host = sectionRes.Value().Get()->host;
+        const uint32_t conflictFlags = resident ? Load(host.conflictFlags) : ipc::kConflictNone;
+        const auto sequence = Publish(host, resident ? ::GetCurrentProcessId() : 0U, command, conflictFlags);
         const HRESULT setHr = eventRes.Value().Set();
         if (FAILED(setHr))
         {

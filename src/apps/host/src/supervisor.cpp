@@ -8,12 +8,14 @@
 #include <gp/services/injector/injector.h>
 #include <gp/services/registration/registration.h>
 
+#include "conflict_detector.h"
 #include "event_loop.h"
 #include "tray_icon.h"
 
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace gp::apps::host
 {
@@ -110,6 +112,10 @@ try
     {
         WatchExplorer();
     }
+    if (!m_conflictScannedOnce)
+    {
+        ScanConflicts(0U);
+    }
     return S_OK;
 }
 catch (...)
@@ -149,6 +155,7 @@ void Supervisor::WatchExplorer()
         {
             m_engine.OnExplorerAppeared(pid.Value());
             GP_LOG_INFO("host", "watching explorer pid={}", pid.Value());
+            ScanConflicts(pid.Value());
         }
     }
     UpdateWaitEntries();
@@ -264,5 +271,50 @@ void Supervisor::OnTimeout()
                            L"已连续三次加载失败，自动重试已停止。请检查安装文件和宿主日志。");
     }
     ArmDeadline();
+}
+
+void Supervisor::ScanConflicts(DWORD explorerPid) noexcept
+{
+    m_conflictScannedOnce = true;
+    const ConflictScanResult scan = DetectLiveConflicts(explorerPid);
+
+    if (scan.flags != m_publishedConflictFlags)
+    {
+        m_ipc.PublishConflicts(scan.flags);
+        m_publishedConflictFlags = scan.flags;
+    }
+
+    if (scan.conflicts.empty())
+    {
+        return;
+    }
+
+    std::vector<DetectedConflict> newlyDetected;
+    try
+    {
+        for (const auto& item : scan.conflicts)
+        {
+            GP_LOG_WARN("host", "detected conflicting software '{}' (flag=0x{:08X}, evidence='{}')", item.displayName,
+                        item.flag, item.evidence);
+            if ((item.flag & ~m_notifiedConflictFlags) != 0U)
+            {
+                newlyDetected.push_back(item);
+            }
+        }
+    }
+    catch (...)
+    {
+        return;
+    }
+
+    if (!newlyDetected.empty())
+    {
+        m_notifiedConflictFlags |= scan.flags;
+        const std::wstring message = FormatConflictWarningMessage(newlyDetected);
+        if (!message.empty())
+        {
+            m_tray.ShowWarning(L"GlassPill 检测到冲突软件", message);
+        }
+    }
 }
 } // namespace gp::apps::host

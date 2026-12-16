@@ -35,6 +35,15 @@ inline constexpr uint32_t kLoadPathShellServiceObject = 0U;
 /// EngineSection::loadPath 取值：通过宿主兜底注入（InitializeXamlDiagnosticsEx）加载。
 inline constexpr uint32_t kLoadPathInjected = 1U;
 
+/// HostSection::conflictFlags 冲突软件位标志（R7：底层位值冻结，仅允许在未使用高位新增）。
+inline constexpr uint32_t kConflictNone = 0U;
+inline constexpr uint32_t kConflictStartAllBack = 1U << 0U;
+inline constexpr uint32_t kConflictExplorerPatcher = 1U << 1U;
+inline constexpr uint32_t kConflictWindhawk = 1U << 2U;
+inline constexpr uint32_t kConflictTranslucentTB = 1U << 3U;
+inline constexpr uint32_t kConflictRoundedTB = 1U << 4U;
+inline constexpr uint32_t kConflictTaskbarX = 1U << 5U;
+
 /// 引擎整体运行状态（底层数值冻结，禁止在中间插入或重排）。
 enum class EngineStatus : uint32_t
 {
@@ -92,14 +101,16 @@ struct FeatureSlot
     HRESULT lastError;
 };
 
-/// 宿主段：仅由宿主进程写入，引擎只读（固定 72 字节；commandSeq 采用 seqlock 奇偶语义）。
+/// 宿主段：仅由宿主进程写入，引擎与设置中心只读（固定 72 字节；commandSeq 采用 seqlock 奇偶语义）。
 struct HostSection
 {
     uint32_t hostPid;
     uint32_t hostVersion[4];
     uint64_t commandSeq;
     HostCommand command;
-    uint32_t reserved[8];
+    /// 宿主检测到的同类 Shell/任务栏美化软件冲突位掩码（按位或组合 kConflict* 常量，自原 reserved[0] 划出）。
+    uint32_t conflictFlags;
+    uint32_t reserved[7];
 };
 
 /// 引擎段：仅由 explorer 内引擎写入，宿主与设置中心只读（固定 1064 字节；statusSeq 采用 seqlock 奇偶语义）。
@@ -147,7 +158,8 @@ static_assert(offsetof(HostSection, hostPid) == 0U, "HostSection::hostPid 偏移
 static_assert(offsetof(HostSection, hostVersion) == 4U, "HostSection::hostVersion 偏移锁定为 4。");
 static_assert(offsetof(HostSection, commandSeq) == 24U, "HostSection::commandSeq 偏移锁定为 24。");
 static_assert(offsetof(HostSection, command) == 32U, "HostSection::command 偏移锁定为 32。");
-static_assert(offsetof(HostSection, reserved) == 36U, "HostSection::reserved 偏移锁定为 36。");
+static_assert(offsetof(HostSection, conflictFlags) == 36U, "HostSection::conflictFlags 偏移锁定为 36。");
+static_assert(offsetof(HostSection, reserved) == 40U, "HostSection::reserved 偏移锁定为 40。");
 
 static_assert(std::is_trivially_copyable_v<EngineSection>, "EngineSection 必须为 trivially copyable 类型。");
 static_assert(std::is_standard_layout_v<EngineSection>, "EngineSection 必须为 standard-layout 类型。");

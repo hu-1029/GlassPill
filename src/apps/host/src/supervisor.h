@@ -27,11 +27,15 @@ class Supervisor : private base::core::NonMovable
     void ReadStatus();
     void ArmDeadline();
     void OnTimeout();
+    void ScanConflicts(DWORD explorerPid) noexcept;
 
     HostEventLoop& m_loop;
     TrayIcon& m_tray;
     HostIpc m_ipc;
     EngineSupervisor m_engine;
     wil::unique_handle m_process;
+    bool m_conflictScannedOnce = false;
+    uint32_t m_publishedConflictFlags = contracts::ipc::kConflictNone;
+    uint32_t m_notifiedConflictFlags = contracts::ipc::kConflictNone;
 };
 } // namespace gp::apps::host

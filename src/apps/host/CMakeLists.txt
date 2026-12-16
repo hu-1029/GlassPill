@@ -7,6 +7,7 @@ gp_add_executable(
         host.manifest
         host.rc
         src/cli.cpp
+        src/conflict_detector.cpp
         src/engine_supervisor.cpp
         src/event_loop.cpp
         src/host_ipc.cpp
@@ -25,6 +26,8 @@ gp_add_executable(
         gp::services_autostart
         gp::services_injector
         gp::services_registration
+        gp::services_symbol_resolver
+        psapi
         shell32
         user32
 )

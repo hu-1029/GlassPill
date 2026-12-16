@@ -26,6 +26,13 @@ using gp::contracts::ipc::HostCommand;
 using gp::contracts::ipc::HostSection;
 using gp::contracts::ipc::IsSeqSnapshotConsistent;
 using gp::contracts::ipc::IsSeqWriteInProgress;
+using gp::contracts::ipc::kConflictExplorerPatcher;
+using gp::contracts::ipc::kConflictNone;
+using gp::contracts::ipc::kConflictRoundedTB;
+using gp::contracts::ipc::kConflictStartAllBack;
+using gp::contracts::ipc::kConflictTaskbarX;
+using gp::contracts::ipc::kConflictTranslucentTB;
+using gp::contracts::ipc::kConflictWindhawk;
 using gp::contracts::ipc::kErrorSourceCapacity;
 using gp::contracts::ipc::kFeatureIdCapacity;
 using gp::contracts::ipc::kLoadPathInjected;
@@ -76,6 +83,14 @@ static_assert(static_cast<uint32_t>(SafeModeReason::UserForced) == 3U);
 static_assert(static_cast<uint32_t>(SafeModeReason::HostCommanded) == 4U);
 static_assert(static_cast<uint32_t>(SafeModeReason::UnsupportedBuild) == 5U);
 
+static_assert(kConflictNone == 0U);
+static_assert(kConflictStartAllBack == (1U << 0U));
+static_assert(kConflictExplorerPatcher == (1U << 1U));
+static_assert(kConflictWindhawk == (1U << 2U));
+static_assert(kConflictTranslucentTB == (1U << 3U));
+static_assert(kConflictRoundedTB == (1U << 4U));
+static_assert(kConflictTaskbarX == (1U << 5U));
+
 std::wstring MakeUniqueTestSectionName()
 {
     GUID guid = {};
@@ -101,6 +116,7 @@ TEST(ContractIpcTest, ValueInitializedSharedStateIsZeroedAndFitsAllFeatureIds)
     }
     EXPECT_EQ(state.host.commandSeq, 0ULL);
     EXPECT_EQ(state.host.command, HostCommand::None);
+    EXPECT_EQ(state.host.conflictFlags, kConflictNone);
     for (const uint32_t slot : state.host.reserved)
     {
         EXPECT_EQ(slot, 0U);

@@ -191,10 +191,24 @@ TEST(HostIpcTest, PublishesLifetimeAndReadsOnlyStableEngineSnapshots)
         EXPECT_EQ(snapshot.features[0].status, gp::contracts::ipc::FeatureStatus::Faulted);
         ASSERT_EQ(SendHostCommand(HostCommand::ReloadSettings, stateName, statusName + L".Cmd"), S_OK);
         EXPECT_EQ(host.commandSeq, 8ULL);
+
+        const uint32_t expectedConflicts =
+            gp::contracts::ipc::kConflictStartAllBack | gp::contracts::ipc::kConflictTranslucentTB;
+        ipc.PublishConflicts(expectedConflicts);
+        EXPECT_EQ(host.conflictFlags, expectedConflicts);
+        EXPECT_EQ(host.command, HostCommand::None);
+        EXPECT_EQ(host.commandSeq, 10ULL);
+
+        // 宿主发送新命令时必须保留既有的冲突软件标志位。
+        ASSERT_EQ(SendHostCommand(HostCommand::StopAllFeatures, stateName, statusName + L".Cmd"), S_OK);
+        EXPECT_EQ(host.conflictFlags, expectedConflicts);
+        EXPECT_EQ(host.command, HostCommand::StopAllFeatures);
+        EXPECT_EQ(host.commandSeq, 12ULL);
     }
     EXPECT_EQ(host.hostPid, 0U);
-    EXPECT_EQ(host.commandSeq, 10ULL);
+    EXPECT_EQ(host.commandSeq, 14ULL);
     EXPECT_EQ(host.command, HostCommand::None);
+    EXPECT_EQ(host.conflictFlags, gp::contracts::ipc::kConflictNone);
     for (auto version : host.hostVersion)
     {
         EXPECT_EQ(version, 0U);
