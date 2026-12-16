@@ -118,6 +118,8 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
     HWND desktop = nullptr;
     std::function<void()> onShellExit;
     bool taskbarCreated = false;
+    bool displayChanged = false;
+    bool themeChanged = false;
     std::vector<std::weak_ptr<Callback>> subscribers;
 
     explicit Impl(runtime::EngineThread& thread)
@@ -194,8 +196,13 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
                 active->NotifyExit();
                 return 0;
             }
-            if (message == WM_DISPLAYCHANGE || message == WM_SETTINGCHANGE || message == WM_DPICHANGED)
+            if (message == WM_DISPLAYCHANGE || message == WM_SETTINGCHANGE || message == WM_DPICHANGED ||
+                message == WM_THEMECHANGED)
             {
+                active->displayChanged |= message == WM_DISPLAYCHANGE || message == WM_DPICHANGED;
+                active->themeChanged |= message == WM_THEMECHANGED ||
+                                        (message == WM_SETTINGCHANGE && lParam &&
+                                         std::wstring_view(reinterpret_cast<LPCWSTR>(lParam)) == L"ImmersiveColorSet");
                 (void)active->frame.Queue(nullptr);
             }
             if (message == WM_CLOSE)
@@ -292,7 +299,8 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
     void Flush()
     {
         const auto changes = frame.Take();
-        if (!changes.layout || RefreshLayout() != S_OK)
+        const bool layoutChanged = changes.layout && RefreshLayout() == S_OK;
+        if (!layoutChanged)
         {
             for (const HWND hwnd : changes.windows)
             {
@@ -302,7 +310,19 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
         }
         auto diff = aggregate.Commit();
         diff.taskbarCreated = std::exchange(taskbarCreated, false);
-        if (diff.monitors.empty() && !diff.taskbarCreated)
+        diff.displayChanged = std::exchange(displayChanged, false) || layoutChanged;
+        diff.themeChanged = std::exchange(themeChanged, false);
+        if (diff.taskbarCreated)
+        {
+            for (const auto hwnd : changes.windows)
+            {
+                if (IsTaskbarCreation(hwnd, hwnd))
+                {
+                    diff.taskbarMonitors.push_back(::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+                }
+            }
+        }
+        if (diff.monitors.empty() && !diff.taskbarCreated && !diff.displayChanged && !diff.themeChanged)
         {
             return;
         }

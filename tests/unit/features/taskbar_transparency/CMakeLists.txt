@@ -5,6 +5,7 @@ gp_add_test(
         feature_test.cpp
         settings_model_test.cpp
         state_machine_test.cpp
+        transition_coordinator_test.cpp
         xaml_background_test.cpp
     DEPS
         gp::feature_taskbar_transparency

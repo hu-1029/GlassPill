@@ -11,13 +11,13 @@ namespace gp::engine::xaml::detail
 {
 using Ticks = std::chrono::duration<int64_t, std::ratio<1, 10000000>>;
 
-constexpr Ticks Duration(TransitionSpec spec) noexcept
+constexpr Ticks Duration(const TransitionSpec& spec) noexcept
 {
     return std::chrono::milliseconds(spec.durationMs);
 }
 
 // 布局逐帧插值与 Storyboard 的 CubicEase 使用相同的三次曲线。
-constexpr double Progress(TransitionSpec spec, Ticks elapsed) noexcept
+constexpr double Progress(const TransitionSpec& spec, Ticks elapsed) noexcept
 {
     if (!spec.durationMs)
     {
@@ -37,7 +37,7 @@ constexpr double Progress(TransitionSpec spec, Ticks elapsed) noexcept
     }
 }
 
-constexpr TransitionSpec ForProperty(PropertyId id, TransitionSpec spec) noexcept
+inline TransitionSpec ForProperty(PropertyId id, TransitionSpec spec) noexcept
 {
     switch (id)
     {

@@ -9,6 +9,7 @@
 #include <gp/engine/shell/taskbar_locator.h>
 
 #include "rules/dwm_rules.h"
+#include "transition_coordinator.h"
 
 #include <algorithm>
 #include <array>
@@ -398,7 +399,12 @@ void AccentController::Discover(HWND hwnd) noexcept
 {
     if (IsTaskbar(hwnd, m_settings.applyToSecondary) && Find(hwnd) == g_slots.size())
     {
-        (void)Apply(hwnd, m_settings.shape, m_settings.EffectFor(TaskbarState::Desktop), {});
+        VisualTarget target{m_settings.shape, m_settings.EffectFor(TaskbarState::Desktop)};
+        if (m_transitions)
+        {
+            target = m_transitions->Target(::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), target);
+        }
+        (void)Apply(hwnd, target.shape, target.effect, {});
     }
 }
 
@@ -440,10 +446,14 @@ void AccentController::OnSettingsChanged(const TransparencySettings& settings) n
             Restore(i, *m_context);
             continue;
         }
-        const auto saved = g_windows[i];
-        const auto count = saved.shape == settings.shape ? saved.count : 0U;
-        (void)Apply(hwnd, settings.shape, settings.EffectFor(TaskbarState::Desktop),
-                    std::span<const RECT>(saved.rects).first(count));
+        // 已接管窗口的材质由协调器按各屏状态切换，避免先重置到 Desktop。
+        if (!m_transitions)
+        {
+            const auto saved = g_windows[i];
+            const auto count = saved.shape == settings.shape ? saved.count : 0U;
+            (void)Apply(hwnd, settings.shape, settings.EffectFor(TaskbarState::Desktop),
+                        std::span<const RECT>(saved.rects).first(count));
+        }
     }
     ::EnumWindows(
         [](HWND hwnd, LPARAM param) noexcept -> BOOL {

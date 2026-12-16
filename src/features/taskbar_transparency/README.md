@@ -21,6 +21,7 @@
 | `rules/dwm_rules.h` | 合成属性的 IAT 模块与导入名。两个导入无法同时挂钩时回退至函数入口 |
 | `src/xaml_background.h` / `src/xaml_background.cpp` | 按宿主窗口分派背景、分割线和托盘动作，监听内容和圆角背景的实际尺寸，逐帧同步物理命中区，启动 5 秒后检查规则命中 |
 | `src/state_machine.h` / `src/state_machine.cpp` | 纯逻辑状态机：`ResolveState` 优先级决议、`EffectFor` 继承映射、`EffectiveShapeFor` 胶囊展开规则与 `TransparencyStateMachine` 多显示器增量变化计算（全屏冻结） |
+| `src/transition_coordinator.h` / `src/transition_coordinator.cpp` | 按显示器编排 DWM、XAML 和命中区交接。等待 UI 动画组释放，打断时废弃旧回调，重建或显示参数变化时直接同步目标 |
 | `rules/taskbar_rules.h` | 按 Windows Build 分组（22621/22631 与 26100+）的任务栏 XAML 元素匹配规则草案（待 B11 实机校准） |
 
 ## XAML 布局与还原

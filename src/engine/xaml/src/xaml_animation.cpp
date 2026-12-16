@@ -287,7 +287,10 @@ void ChangeValue(const x::FrameworkElement& element, PropertyId id, const x::Dep
             const auto to = winrt::unbox_value<double>(after);
             const bool width = id == PropertyId::Width;
             // Auto 在依赖属性中为 NaN，动画端点使用布局实测宽度。
-            current->Begin<animation::DoubleAnimation>(element, width ? L"Width" : L"Opacity",
+            current->Begin<animation::DoubleAnimation>(element,
+                                                       width                      ? L"Width"
+                                                       : id == PropertyId::Height ? L"Height"
+                                                                                  : L"Opacity",
                                                        width && std::isnan(from) ? actualWidth : from,
                                                        width && std::isnan(to) ? autoWidth : to);
         }

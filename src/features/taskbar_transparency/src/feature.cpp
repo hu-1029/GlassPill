@@ -11,8 +11,10 @@
 #include "accent_controller.h"
 #include "settings_model.h"
 #include "state_machine.h"
+#include "transition_coordinator.h"
 #include "xaml_background.h"
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <span>
@@ -43,7 +45,7 @@ constexpr std::array<std::string_view, 1> kConflictsWith = {"taskbar_classic"};
 }
 
 /// 透明任务栏功能模块 IFeature 实现：组装 DWM 层、XAML 层、状态机与 Shell 状态订阅。
-class TaskbarTransparencyFeature final : public engine::runtime::IFeature
+class TaskbarTransparencyFeature final : public engine::runtime::IFeature, private TransitionExecutor
 {
   public:
     TaskbarTransparencyFeature() = default;
@@ -101,21 +103,31 @@ class TaskbarTransparencyFeature final : public engine::runtime::IFeature
         if (auto* shellSource = context.Services().Get<engine::shell::ShellStateSource>(); shellSource != nullptr)
         {
             m_shellSubscription = shellSource->Subscribe(
-                [this](const engine::shell::ShellState& state, const engine::shell::ShellStateDiff&) noexcept {
-                    OnShellStateChanged(state);
+                [this](const engine::shell::ShellState& state, const engine::shell::ShellStateDiff& diff) noexcept {
+                    OnShellStateChanged(state, diff);
                 });
             if (m_shellSubscription)
             {
                 const HMONITOR primaryMonitor =
                     m_stateMachine.Options().propagateStartSearchToPrimary ? FindPrimaryMonitorHandle() : nullptr;
                 (void)m_stateMachine.OnShellStateChanged(shellSource->Current(), primaryMonitor);
-                SyncTrackedMonitors(settings);
             }
             else
             {
                 context.LogWarn("shell state subscription unavailable; keeping static Desktop appearance");
             }
         }
+
+        if (!m_shellSubscription)
+        {
+            engine::shell::ShellState desktop;
+            for (const auto& monitor : engine::shell::EnumerateMonitors())
+            {
+                desktop.monitors.push_back({monitor.handle});
+            }
+            (void)m_stateMachine.OnShellStateChanged(desktop);
+        }
+        Sync({}, {}, true, true);
 
         context.LogInfo("feature started (shape={}, transitionMs={})", static_cast<uint32_t>(settings.shape),
                         settings.transitionMs);
@@ -131,6 +143,7 @@ class TaskbarTransparencyFeature final : public engine::runtime::IFeature
 
         // 先退订 Shell 状态事件，再按启动逆序撤销各子组件，确保系统修改完整还原。
         m_shellSubscription.reset();
+        m_transitions.Stop();
         m_xamlBackground.Stop();
         m_accentController.Stop();
         m_stateMachine.Stop();
@@ -148,107 +161,97 @@ class TaskbarTransparencyFeature final : public engine::runtime::IFeature
             return;
         }
 
-        // 未接入 ShellStateSource 时退回直接刷新子组件的静态桌面外观。
-        if (!m_shellSubscription)
-        {
-            m_accentController.OnSettingsChanged(settings);
-            m_xamlBackground.OnSettingsChanged(settings);
-            return;
-        }
-
-        // 副屏开关、顶部分割线、胶囊尺寸或动画时长变更时先刷新子组件全局参数，
-        // 再把状态机记录的各显示器生效外观同步回去，避免非 Desktop 显示器被重置。
-        if (HasStructuralSettingsChanged(previous, settings))
-        {
-            m_accentController.OnSettingsChanged(settings);
-            m_xamlBackground.OnSettingsChanged(settings);
-            SyncTrackedMonitors(settings);
-            return;
-        }
-
-        ApplyChanges(changes, settings);
+        m_accentController.OnSettingsChanged(settings);
+        m_xamlBackground.OnSettingsChanged(settings);
+        Sync(changes, {}, HasStructuralSettingsChanged(previous, settings));
     }
 
   private:
-    void OnShellStateChanged(const engine::shell::ShellState& shellState) noexcept
+    void OnShellStateChanged(const engine::shell::ShellState& shellState,
+                             const engine::shell::ShellStateDiff& diff) noexcept
+    try
     {
-        try
-        {
-            if (!m_running)
-            {
-                return;
-            }
-
-            const HMONITOR primaryMonitor =
-                m_stateMachine.Options().propagateStartSearchToPrimary ? FindPrimaryMonitorHandle() : nullptr;
-            const auto changes = m_stateMachine.OnShellStateChanged(shellState, primaryMonitor);
-            ApplyChanges(changes, m_stateMachine.Settings());
-        }
-        catch (...)
-        {
-            // 订阅回调边界不允许异常逸出。
-        }
-    }
-
-    void ApplyChanges(std::span<const AppearanceChange> changes, const TransparencySettings& settings) noexcept
-    {
-        for (const AppearanceChange& change : changes)
-        {
-            ApplyMonitorAppearance(change.monitor, change.toShape, change.toEffect, settings);
-        }
-    }
-
-    void SyncTrackedMonitors(const TransparencySettings& settings) noexcept
-    {
-        try
-        {
-            for (const MonitorAppearance& entry : m_stateMachine.CurrentAppearances())
-            {
-                if (!entry.fullscreen)
-                {
-                    ApplyMonitorAppearance(entry.monitor, entry.shape, entry.effect, settings);
-                }
-            }
-        }
-        catch (...)
-        {
-            // 同步遍历异常时保持现状，不向事件源边界抛异常。
-        }
-    }
-
-    void ApplyMonitorAppearance(HMONITOR monitor, contracts::settings::TaskbarShape shape,
-                                engine::dwm::WindowEffect effect, const TransparencySettings& settings) noexcept
-    {
-        if (monitor == nullptr)
+        if (!m_running)
         {
             return;
         }
-
-        bool accentUpdated = false;
-        if (m_xamlBackground.IsStarted())
+        for (const auto& item : diff.monitors)
         {
-            const engine::xaml::TransitionSpec transition{settings.transitionMs};
-            if (SUCCEEDED(m_xamlBackground.SetAppearance(monitor, shape, effect, settings.capsule, transition)))
+            if (item.removed)
             {
-                // XamlBackground::SetAppearance 内部已携带最新胶囊物理矩形同步调用 AccentController::Apply。
-                accentUpdated = true;
+                m_transitions.Forget(item.monitor);
+                m_xamlBackground.Forget(item.monitor);
             }
         }
+        const auto primary =
+            m_stateMachine.Options().propagateStartSearchToPrimary ? FindPrimaryMonitorHandle() : nullptr;
+        const auto changes = m_stateMachine.OnShellStateChanged(shellState, primary);
+        Sync(changes, diff);
+    }
+    catch (...)
+    {
+        // 订阅回调边界不允许异常逸出。
+    }
 
-        if (!accentUpdated && m_accentController.IsStarted())
+    void Sync(std::span<const AppearanceChange> changes, const engine::shell::ShellStateDiff& diff, bool force = false,
+              bool initial = false)
+    {
+        const auto& settings = m_stateMachine.Settings();
+        for (const auto& entry : m_stateMachine.CurrentAppearances())
         {
-            for (const auto& taskbar : engine::shell::EnumerateTaskbars())
+            const auto monitor = entry.monitor;
+            const auto item = std::ranges::find(diff.monitors, monitor, &engine::shell::MonitorShellDiff::monitor);
+            const bool created = (item != diff.monitors.end() && item->added) ||
+                                 std::ranges::find(diff.taskbarMonitors, monitor) != diff.taskbarMonitors.end();
+            const bool changed = std::ranges::find(changes, monitor, &AppearanceChange::monitor) != changes.end();
+            if (!entry.fullscreen && (force || changed || created))
             {
-                if (taskbar.monitor == monitor)
-                {
-                    (void)m_accentController.Apply(taskbar.hwnd, shape, effect, {});
-                }
+                const bool snap = initial || created || diff.displayChanged || !m_xamlBackground.IsStarted();
+                m_transitions.Change(monitor, {entry.shape, entry.effect}, snap ? 0U : settings.transitionMs);
             }
+            else if (created || diff.displayChanged || diff.themeChanged)
+            {
+                m_transitions.Refresh(monitor, !created && !diff.displayChanged);
+            }
+        }
+    }
+
+    void ClearRegion(HMONITOR monitor) override
+    {
+        for (const auto& bar : engine::shell::EnumerateTaskbars())
+        {
+            if (bar.monitor == monitor)
+            {
+                (void)m_accentController.UpdateRegion(bar.hwnd, {}, 0);
+            }
+        }
+    }
+
+    void ApplyDwm(HMONITOR monitor, VisualTarget target) override
+    {
+        for (const auto& bar : engine::shell::EnumerateTaskbars())
+        {
+            if (bar.monitor == monitor)
+            {
+                (void)m_accentController.Apply(bar.hwnd, target.shape, target.effect, {});
+            }
+        }
+    }
+
+    void ApplyXaml(HMONITOR monitor, VisualTarget target, Phase phase, uint32_t durationMs,
+                   Completion completed) override
+    {
+        const auto hr = m_xamlBackground.SetAppearance(
+            monitor, target.shape, target.effect, m_stateMachine.Settings().capsule, {durationMs}, phase, completed);
+        if (FAILED(hr) && completed)
+        {
+            completed();
         }
     }
 
     TransparencyStateMachine m_stateMachine;
-    AccentController m_accentController;
+    TransitionCoordinator m_transitions{*this};
+    AccentController m_accentController{&m_transitions};
     XamlBackground m_xamlBackground{m_accentController};
     engine::shell::ShellStateSource::Subscription m_shellSubscription;
     bool m_running = false;

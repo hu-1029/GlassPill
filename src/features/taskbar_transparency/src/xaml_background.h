@@ -4,7 +4,7 @@
 #include <gp/engine/runtime/feature_context.h>
 #include <gp/engine/xaml/rule_engine.h>
 
-#include "settings_model.h"
+#include "transition_coordinator.h"
 
 #include <memory>
 #include <span>
@@ -44,11 +44,13 @@ struct Appearance
     CapsuleMetrics metrics;
     engine::xaml::TransitionSpec transition;
     bool hideBorder;
+    Phase phase = Phase::Normal;
 };
 
 using Actions = std::vector<engine::xaml::PropertyAction>;
 [[nodiscard]] Actions ElementActions(Part part, const Appearance& appearance, bool hovered);
 [[nodiscard]] Actions BackdropActions(RECT content, const Appearance& appearance, bool visible, UINT dpi);
+[[nodiscard]] Actions FullWidthBackdrop(RECT bounds, Appearance appearance, UINT dpi);
 [[nodiscard]] RECT PhysicalBounds(RECT bounds, POINT origin, UINT dpi) noexcept;
 } // namespace detail
 
@@ -61,9 +63,11 @@ class XamlBackground final : private base::core::NonMovable
     [[nodiscard]] HRESULT Start(engine::runtime::FeatureContext& context) noexcept;
     void Stop() noexcept;
     void OnSettingsChanged(const TransparencySettings& settings) noexcept;
+    void Forget(HMONITOR monitor) noexcept;
     [[nodiscard]] HRESULT SetAppearance(HMONITOR monitor, contracts::settings::TaskbarShape effectiveShape,
                                         engine::dwm::WindowEffect effect, CapsuleMetrics metrics,
-                                        engine::xaml::TransitionSpec transition) noexcept;
+                                        engine::xaml::TransitionSpec transition, Phase phase = Phase::Normal,
+                                        TransitionExecutor::Completion completed = {}) noexcept;
     [[nodiscard]] bool IsStarted() const noexcept
     {
         return m_state != nullptr;

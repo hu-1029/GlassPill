@@ -51,6 +51,10 @@ struct ShellStateDiff
     std::vector<MonitorShellDiff> monitors;
     // 本进程任务栏或其 XAML 宿主创建、显示。即使显示器快照不变也会通知。
     bool taskbarCreated = false;
+    // 外观变化可能不改变任何窗口状态，仍需通知订阅者。
+    bool displayChanged = false;
+    bool themeChanged = false;
+    std::vector<HMONITOR> taskbarMonitors;
 };
 
 /// 由装配方注册到 ServiceRegistry。启动、使用、停止及运行中的析构均在引擎 STA 上进行。

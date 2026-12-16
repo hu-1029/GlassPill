@@ -14,6 +14,8 @@
 namespace gp::features::taskbar_transparency
 {
 
+class TransitionCoordinator;
+
 /// 进程内挂钩累计诊断，计数包含控制器自身经过入口的调用。
 struct AccentHookStats
 {
@@ -28,7 +30,9 @@ struct AccentHookStats
 class AccentController final : private base::core::NonMovable
 {
   public:
-    AccentController() = default;
+    explicit AccentController(const TransitionCoordinator* transitions = nullptr) noexcept : m_transitions(transitions)
+    {
+    }
     ~AccentController() noexcept;
 
     [[nodiscard]] HRESULT Start(engine::runtime::FeatureContext& context) noexcept;
@@ -53,6 +57,7 @@ class AccentController final : private base::core::NonMovable
                                        DWORD) noexcept;
 
     engine::runtime::FeatureContext* m_context = nullptr;
+    const TransitionCoordinator* m_transitions;
     TransparencySettings m_settings{};
     wil::unique_hmodule m_view;
     HWINEVENTHOOK m_events = nullptr;

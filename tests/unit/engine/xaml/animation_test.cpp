@@ -92,6 +92,21 @@ TEST(TransitionTest, DurationUsesWideHundredNanosecondTicks)
     EXPECT_EQ(42949672950000LL, detail::Duration({std::numeric_limits<uint32_t>::max()}).count());
 }
 
+TEST(TransitionTest, GroupSurvivesUntilTheLastAnimatedPropertyIsReleased)
+{
+    TransitionSpec batch{180};
+    batch.group = std::make_shared<int>(0);
+    const std::weak_ptr<void> group = batch.group;
+    auto opacity = detail::ForProperty(PropertyId::Opacity, batch);
+    auto margin = detail::ForProperty(PropertyId::Margin, batch);
+    EXPECT_FALSE(detail::ForProperty(PropertyId::Visibility, batch).group);
+    batch = {};
+    opacity = {};
+    EXPECT_FALSE(group.expired());
+    margin = {};
+    EXPECT_TRUE(group.expired());
+}
+
 TEST(TransitionTest, CubicEaseMatchesStoryboardAndClampsElapsedTime)
 {
     using Easing = TransitionSpec::Easing;

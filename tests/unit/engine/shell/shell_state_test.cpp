@@ -96,6 +96,44 @@ TEST(ShellStateTest, ServiceRegistrationAndRestartOnEngineThread)
     EXPECT_EQ(S_OK, engine.Stop(5000));
 }
 
+TEST(ShellStateTest, ForwardsDisplayAndThemeBroadcastsEvenWhenWindowStateIsUnchanged)
+{
+    EngineThread engine;
+    ShellStateSource source;
+    ShellStateSource::Subscription listener;
+    std::counting_semaphore<> received{0};
+    ASSERT_EQ(S_OK, engine.Start());
+    const auto stop = gp::base::core::MakeScopeExit([&]() noexcept {
+        (void)engine.InvokeSync([&] { source.Stop(); }, 5000);
+        (void)engine.Stop(5000);
+    });
+    const auto setup = [&] {
+        ASSERT_EQ(S_OK, source.Start(engine));
+        listener = source.Subscribe([&](const ShellState&, const ShellStateDiff& diff) {
+            if (diff.displayChanged && diff.themeChanged)
+            {
+                received.release();
+            }
+        });
+        ASSERT_TRUE(listener);
+        // 只向本测试 STA 的隐藏接收窗发送消息，避免影响桌面。
+        ::EnumThreadWindows(
+            ::GetCurrentThreadId(),
+            [](HWND hwnd, LPARAM) noexcept -> BOOL {
+                wchar_t name[32]{};
+                if (::GetClassNameW(hwnd, name, 32) && ::lstrcmpiW(name, L"STATIC") == 0)
+                {
+                    ::SendMessageW(hwnd, WM_DISPLAYCHANGE, 32, MAKELPARAM(1920, 1080));
+                    ::SendMessageW(hwnd, WM_THEMECHANGED, 0, 0);
+                }
+                return TRUE;
+            },
+            0);
+    };
+    ASSERT_EQ(S_OK, engine.InvokeSync(setup, 5000));
+    EXPECT_TRUE(received.try_acquire_for(5s));
+}
+
 TEST(ShellStateTest, LateXamlChildNotifiesEvenWithoutMonitorChanges)
 {
     using namespace gp::engine::shell;
@@ -130,6 +168,8 @@ TEST(ShellStateTest, LateXamlChildNotifiesEvenWithoutMonitorChanges)
             if (diff.taskbarCreated)
             {
                 EXPECT_TRUE(engine.IsCurrentThread());
+                EXPECT_NE(std::ranges::find(diff.taskbarMonitors, ::MonitorFromWindow(tray, MONITOR_DEFAULTTONEAREST)),
+                          diff.taskbarMonitors.end());
                 created.release();
             }
         });

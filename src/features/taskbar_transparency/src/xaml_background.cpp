@@ -78,6 +78,24 @@ const Host* ResolveHost(const xaml::ElementMirror& mirror, ElementHandle element
 Actions ElementActions(Part part, const Appearance& appearance, bool hovered)
 {
     const bool capsule = appearance.shape != TaskbarShape::FullWidth;
+    if ((appearance.phase == Phase::Restore || appearance.phase == Phase::Cover ||
+         (appearance.phase == Phase::Expand && appearance.effect.type == TaskbarEffect::SystemDefault)) &&
+        part == Part::Fill)
+    {
+        // 保持原绑定直到真正交接，反向淡出才能从当前帧继续。
+        return {{PropertyId::Opacity, 1.0}};
+    }
+    if (appearance.phase == Phase::Expand)
+    {
+        if (part == Part::Icons)
+        {
+            return {{PropertyId::Margin, xaml::Thickness{}}};
+        }
+        if (part == Part::Tray)
+        {
+            return {{PropertyId::Margin, xaml::Thickness{}}, {PropertyId::Opacity, 1.0}};
+        }
+    }
     if (!capsule && appearance.effect.type == TaskbarEffect::SystemDefault)
     {
         return {};
@@ -136,6 +154,13 @@ Actions BackdropActions(RECT content, const Appearance& appearance, bool visible
             {PropertyId::Opacity, visible ? 1.0 : 0.0}};
 }
 
+Actions FullWidthBackdrop(RECT bounds, Appearance appearance, UINT dpi)
+{
+    appearance.shape = TaskbarShape::CapsuleDock;
+    appearance.metrics = {0, 0, 0, {}};
+    return BackdropActions(bounds, appearance, true, dpi);
+}
+
 RECT PhysicalBounds(RECT bounds, POINT origin, UINT dpi) noexcept
 {
     const auto scale = [dpi](LONG value) { return ::MulDiv(value, static_cast<int>(dpi ? dpi : 96U), 96); };
@@ -183,6 +208,39 @@ std::vector<Host> EnumerateHosts()
     }
     return hosts;
 }
+
+RECT IslandBounds(HWND island, UINT dpi) noexcept
+{
+    const auto previous = ::SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    GP_SCOPE_EXIT
+    {
+        if (previous)
+        {
+            ::SetThreadDpiAwarenessContext(previous);
+        }
+    };
+    RECT bounds{};
+    (void)::GetClientRect(island, &bounds);
+    const int scale = static_cast<int>(dpi ? dpi : 96U);
+    return {0, 0, ::MulDiv(bounds.right, 96, scale), ::MulDiv(bounds.bottom, 96, scale)};
+}
+
+struct AnimationGroup
+{
+    TransitionExecutor::Completion onRelease;
+
+    ~AnimationGroup() noexcept
+    {
+        try
+        {
+            onRelease();
+        }
+        catch (...)
+        {
+            // UI 线程释放最后一项时不得让投递异常逸出。
+        }
+    }
+};
 
 struct Entry
 {
@@ -253,15 +311,11 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         }
     }
 
-    void Sync(const Host& target, bool apply = false)
+    void Sync(const Host& target)
     {
         const auto appearance = Current(target.monitor);
-        if (appearance.shape == TaskbarShape::FullWidth)
+        if (appearance.shape == TaskbarShape::FullWidth || appearance.phase == Phase::Contract)
         {
-            if (apply)
-            {
-                (void)accent.Apply(target.window, appearance.shape, appearance.effect, {});
-            }
             return;
         }
         const auto previous = ::SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -309,14 +363,7 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         }
         // 主图标尚未完成首帧布局时不可仅留下托盘区域。
         const auto active = std::span<const RECT>(rects).first(icons ? count : 0U);
-        if (apply)
-        {
-            (void)accent.Apply(target.window, appearance.shape, appearance.effect, active);
-        }
-        if (!apply || appearance.metrics.cornerRadius != settings.capsule.cornerRadius)
-        {
-            (void)accent.UpdateRegion(target.window, active, appearance.metrics.cornerRadius);
-        }
+        (void)accent.UpdateRegion(target.window, active, appearance.metrics.cornerRadius);
     }
 
     void Paint(Entry& entry, const Appearance& appearance, bool layoutOnly = false)
@@ -327,8 +374,22 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         }
         const bool visible =
             entry.part == Part::Icons || appearance.shape == TaskbarShape::SegmentedCapsule || entry.hovered;
-        auto actions =
-            detail::BackdropActions(entry.content, appearance, visible, ::GetDpiForWindow(entry.host.island));
+        const auto dpi = ::GetDpiForWindow(entry.host.island);
+        if (appearance.phase == Phase::Expand)
+        {
+            if (entry.part == Part::Tray)
+            {
+                const xaml::PropertyAction fade[]{{PropertyId::Opacity, 0.0}};
+                (void)entry.backdrop->Update(fade, appearance.transition);
+            }
+            else
+            {
+                const auto full = detail::FullWidthBackdrop(IslandBounds(entry.host.island, dpi), appearance, dpi);
+                (void)entry.backdrop->Update(full, appearance.transition);
+            }
+            return;
+        }
+        auto actions = detail::BackdropActions(entry.content, appearance, visible, dpi);
         if (actions.empty())
         {
             entry.rendered = {};
@@ -419,17 +480,18 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         context.ReportStatus(FeatureStatus::Degraded, hr);
     }
 
-    HRESULT Render(ElementHandle handle, Entry& entry)
+    HRESULT Render(ElementHandle handle, Entry& entry, TransitionSpec transition)
     {
         entry.failed = false;
-        const auto appearance = Current(entry.host.monitor);
+        auto appearance = Current(entry.host.monitor);
+        appearance.transition = transition;
         const auto actions = detail::ElementActions(entry.part, appearance, entry.hovered);
         RETURN_IF_FAILED(engine.SetElementValues(entry.owner, entry.id, handle, actions, appearance.transition));
         if (entry.part == Part::Fill || entry.part == Part::Stroke)
         {
             return S_OK;
         }
-        if (appearance.shape == TaskbarShape::FullWidth)
+        if (appearance.shape == TaskbarShape::FullWidth && appearance.phase != Phase::Expand)
         {
             Clear(entry, appearance.transition);
             return S_OK;
@@ -481,6 +543,13 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
                 }));
             entry.generation = generation;
             entry.backdrop = std::move(backdrop);
+            // 仅首次创建衬底时设定全宽起点。反向动画由属性写入器从当前值接续。
+            if (appearance.phase == Phase::Contract && entry.part == Part::Icons)
+            {
+                const auto dpi = ::GetDpiForWindow(entry.host.island);
+                const auto full = detail::FullWidthBackdrop(IslandBounds(entry.host.island, dpi), appearance, dpi);
+                RETURN_IF_FAILED(entry.backdrop->Update(full, {}));
+            }
         }
         Paint(entry, appearance);
         return S_OK;
@@ -500,7 +569,18 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
             {
                 const bool layoutOnly = !::IsRectEmpty(&entry.content);
                 entry.content = rect;
-                Paint(entry, Current(entry.host.monitor), layoutOnly);
+                auto appearance = Current(entry.host.monitor);
+                // Margin 动画本身会触发布局。只记最新内容尺寸，交接时一次校正，
+                // 不让每个 LayoutUpdated 重启动画或提前撤掉完成令牌。
+                if (appearance.phase == Phase::Expand || (layoutOnly && appearance.phase == Phase::Contract))
+                {
+                    return;
+                }
+                if (!layoutOnly)
+                {
+                    appearance.transition = {};
+                }
+                Paint(entry, appearance, layoutOnly);
                 if (entry.backdrop)
                 {
                     Sync(entry.host);
@@ -509,7 +589,7 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         }
     }
 
-    void Refresh(bool force, HMONITOR only = nullptr)
+    void Refresh(bool force, HMONITOR only = nullptr, TransitionSpec transition = {})
     {
         const auto hosts = EnumerateHosts();
         std::map<ElementHandle, Entry> matches;
@@ -571,7 +651,7 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
             }
             if (added || (force && (!only || only == entry.host.monitor)))
             {
-                const auto hr = Render(handle, entry);
+                const auto hr = Render(handle, entry, added ? TransitionSpec{} : transition);
                 if (FAILED(hr) && hr != E_NOT_SET)
                 {
                     Unavailable(handle, hr);
@@ -584,7 +664,7 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
             if ((target.primary || settings.applyToSecondary) &&
                 (dirty.contains(target.window) || (force && (!only || only == target.monitor))))
             {
-                Sync(target, true);
+                Sync(target);
             }
         }
     }
@@ -767,8 +847,7 @@ try
     if (m_state)
     {
         m_state->settings = settings;
-        m_state->overrides.clear();
-        m_state->Refresh(true);
+        m_state->Refresh(false);
     }
 }
 catch (...)
@@ -776,15 +855,37 @@ catch (...)
     m_state->context.ReportStatus(FeatureStatus::Degraded, wil::ResultFromCaughtException());
 }
 
+void XamlBackground::Forget(HMONITOR monitor) noexcept
+{
+    if (m_state)
+    {
+        m_state->overrides.erase(monitor);
+    }
+}
+
 HRESULT XamlBackground::SetAppearance(HMONITOR monitor, TaskbarShape effectiveShape, engine::dwm::WindowEffect effect,
-                                      CapsuleMetrics metrics, TransitionSpec transition) noexcept
+                                      CapsuleMetrics metrics, TransitionSpec transition, Phase phase,
+                                      TransitionExecutor::Completion completed) noexcept
 try
 {
     RETURN_HR_IF(E_NOT_VALID_STATE, !m_state);
     RETURN_HR_IF(E_INVALIDARG, !monitor || !contracts::settings::IsValidTaskbarShape(effectiveShape) ||
                                    !contracts::settings::IsValidTaskbarEffect(effect.type));
-    m_state->overrides[monitor] = {effectiveShape, effect, metrics, transition, m_state->settings.hideBorder};
-    m_state->Refresh(true, monitor);
+    // 常驻目标只保存后续尺寸与悬停动画的时长。交接令牌仅属于本批 UI 写入。
+    m_state->overrides[monitor] = {
+        effectiveShape, effect, metrics, {m_state->settings.transitionMs}, m_state->settings.hideBorder, phase};
+    if (completed)
+    {
+        auto group = std::make_shared<AnimationGroup>();
+        group->onRelease = [weak = std::weak_ptr<State>(m_state), done = std::move(completed)] {
+            if (const auto state = weak.lock())
+            {
+                state->Post([done](State&) { done(); });
+            }
+        };
+        transition.group = std::move(group);
+    }
+    m_state->Refresh(true, monitor, transition);
     return S_OK;
 }
 CATCH_RETURN()

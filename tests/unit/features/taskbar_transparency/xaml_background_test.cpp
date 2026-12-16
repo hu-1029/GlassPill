@@ -106,6 +106,26 @@ TEST(XamlBackgroundTest, CapsulesUseMeasuredWidthPaddingPhysicalStrokeAndHostBac
     EXPECT_EQ(physical.bottom, 1083);
 }
 
+TEST(XamlBackgroundTest, ExpansionReachesBothEdgesAndReleasesMarginsBeforeHandoff)
+{
+    Appearance style{TaskbarShape::FullWidth, {TaskbarEffect::Acrylic}, {22, 5, 12, {}}, {200}, true,
+                     tb::Phase::Expand};
+    const auto full = tb::detail::FullWidthBackdrop({0, 0, 1280, 48}, style, 144);
+    EXPECT_DOUBLE_EQ(Value<double>(full, PropertyId::Width), 1280);
+    EXPECT_DOUBLE_EQ(Value<double>(full, PropertyId::Height), 48);
+    EXPECT_DOUBLE_EQ(Value<xaml::Thickness>(full, PropertyId::Margin).left, 0);
+    EXPECT_DOUBLE_EQ(Value<xaml::CornerRadius>(full, PropertyId::CornerRadius).bottomLeft, 0);
+    for (const auto part : {Part::Icons, Part::Tray})
+    {
+        EXPECT_DOUBLE_EQ(Value<xaml::Thickness>(ElementActions(part, style, false), PropertyId::Margin).bottom, 0);
+    }
+    EXPECT_DOUBLE_EQ(Value<double>(ElementActions(Part::Fill, style, false), PropertyId::Opacity), 0);
+    style.effect = {};
+    EXPECT_DOUBLE_EQ(Value<double>(ElementActions(Part::Fill, style, false), PropertyId::Opacity), 1);
+    style.phase = tb::Phase::Restore;
+    EXPECT_DOUBLE_EQ(Value<double>(ElementActions(Part::Fill, style, false), PropertyId::Opacity), 1);
+}
+
 TEST(XamlBackgroundTest, AncestorIslandTakesPriorityAndAmbiguousThreadsAreRejected)
 {
     using tb::detail::Host;

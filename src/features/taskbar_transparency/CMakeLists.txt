@@ -7,6 +7,7 @@ gp_add_library(
         src/feature.cpp
         src/settings_model.cpp
         src/state_machine.cpp
+        src/transition_coordinator.cpp
         src/xaml_background.cpp
     PUBLIC_DEPS
         gp::engine_runtime

@@ -514,8 +514,8 @@ struct ElementBackdrop::Impl
                 margin.top -= origin.Y;
             }
             const auto spec = initial && id != PropertyId::Opacity ? TransitionSpec{} : transition;
-            detail::ChangeValue(border, id, property, detail::Box(action.value), false, detail::ForProperty(id, spec),
-                                0);
+            detail::ChangeValue(border, id, property, detail::Box(action.value), false,
+                                id == PropertyId::Height ? spec : detail::ForProperty(id, spec), 0);
         }
         if (std::ranges::find(actions, PropertyId::Width, &PropertyAction::property) != actions.end())
         {
