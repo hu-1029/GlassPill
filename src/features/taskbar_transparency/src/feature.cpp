@@ -33,6 +33,15 @@ constexpr std::array<std::string_view, 1> kConflictsWith = {"taskbar_classic"};
     return primary != nullptr ? primary->handle : nullptr;
 }
 
+[[nodiscard]] bool HasStructuralSettingsChanged(const TransparencySettings& a, const TransparencySettings& b) noexcept
+{
+    if (a.applyToSecondary != b.applyToSecondary || a.hideBorder != b.hideBorder)
+    {
+        return true;
+    }
+    return a.capsule != b.capsule || a.transitionMs != b.transitionMs;
+}
+
 /// 透明任务栏功能模块 IFeature 实现：组装 DWM 层、XAML 层、状态机与 Shell 状态订阅。
 class TaskbarTransparencyFeature final : public engine::runtime::IFeature
 {
@@ -149,11 +158,7 @@ class TaskbarTransparencyFeature final : public engine::runtime::IFeature
 
         // 副屏开关、顶部分割线、胶囊尺寸或动画时长变更时先刷新子组件全局参数，
         // 再把状态机记录的各显示器生效外观同步回去，避免非 Desktop 显示器被重置。
-        const bool structuralChanged = previous.applyToSecondary != settings.applyToSecondary ||
-                                       previous.hideBorder != settings.hideBorder ||
-                                       previous.capsule != settings.capsule ||
-                                       previous.transitionMs != settings.transitionMs;
-        if (structuralChanged)
+        if (HasStructuralSettingsChanged(previous, settings))
         {
             m_accentController.OnSettingsChanged(settings);
             m_xamlBackground.OnSettingsChanged(settings);

@@ -8,7 +8,7 @@
 
 #include <gtest/gtest.h>
 
-#include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace
@@ -124,18 +124,11 @@ TEST(TaskbarStateMachineTest, EffectForInheritsDesktopWhenOverrideDisabled)
 
 TEST(TaskbarStateMachineTest, EffectiveShapeRespectsUserShapeAndExpandOnMaximize)
 {
-    constexpr std::array<TaskbarState, 5> kAllStates = {
-        TaskbarState::Desktop,
-        TaskbarState::Maximized,
-        TaskbarState::StartOpen,
-        TaskbarState::SearchOpen,
-        TaskbarState::TaskViewOpen,
-    };
-
     // FullWidth 模式下所有状态恒为 FullWidth。
     const TransparencySettings fullWidth = MakeBaseSettings(TaskbarShape::FullWidth, true);
-    for (const TaskbarState state : kAllStates)
+    for (size_t i = 0U; i < gp::contracts::settings::kTaskbarStateCount; ++i)
     {
+        const auto state = static_cast<TaskbarState>(i);
         EXPECT_EQ(EffectiveShapeFor(state, fullWidth, false), TaskbarShape::FullWidth);
         EXPECT_EQ(EffectiveShapeFor(state, fullWidth, true), TaskbarShape::FullWidth);
     }
@@ -156,8 +149,9 @@ TEST(TaskbarStateMachineTest, EffectiveShapeRespectsUserShapeAndExpandOnMaximize
 
         // ExpandToFullOnMaximize == false 时始终保持用户选定的胶囊形态。
         const TransparencySettings fixedCapsule = MakeBaseSettings(capsuleShape, false);
-        for (const TaskbarState state : kAllStates)
+        for (size_t i = 0U; i < gp::contracts::settings::kTaskbarStateCount; ++i)
         {
+            const auto state = static_cast<TaskbarState>(i);
             EXPECT_EQ(EffectiveShapeFor(state, fixedCapsule, false), capsuleShape);
             EXPECT_EQ(EffectiveShapeFor(state, fixedCapsule, true), capsuleShape);
         }
@@ -366,8 +360,8 @@ TEST(TaskbarStateMachineTest, FullscreenMonitorProducesNoChangesUntilExit)
 
     // 首次出现即全屏的新显示器不产生变化，退出全屏后才产生首次切换。
     const HMONITOR m3 = FakeMonitor(0x403U);
-    state.monitors.push_back(
-        MonitorShellState{.monitor = m3, .hasMaximizedWindow = true, .hasFullscreenWindow = true});
+    const MonitorShellState m3Fullscreen{.monitor = m3, .hasMaximizedWindow = true, .hasFullscreenWindow = true};
+    state.monitors.push_back(m3Fullscreen);
     EXPECT_TRUE(sm.OnShellStateChanged(state, m1).empty());
 
     state.monitors[2].hasFullscreenWindow = false;
