@@ -295,14 +295,14 @@ class RangePattern final : public Pattern<IRangeValueProvider>
 {
   public:
     using Pattern::Pattern;
-    HRESULT STDMETHODCALLTYPE SetValue(double value) noexcept override
+    HRESULT STDMETHODCALLTYPE SetValue(double requested) noexcept override
     try
     {
         RETURN_IF_FAILED(m_node.Ready(true));
         auto& range = *m_node.As<RangeControl>();
-        if (value < range.Minimum() || value > range.Maximum())
+        if (requested < range.Minimum() || requested > range.Maximum())
             return E_INVALIDARG;
-        RETURN_IF_FAILED(range.SetValue(value));
+        RETURN_IF_FAILED(range.SetValue(requested));
         return S_OK;
     }
     CATCH_RETURN()
@@ -343,11 +343,11 @@ class ValuePattern final : public Pattern<IValueProvider>
 {
   public:
     using Pattern::Pattern;
-    HRESULT STDMETHODCALLTYPE SetValue(LPCWSTR value) noexcept override
+    HRESULT STDMETHODCALLTYPE SetValue(LPCWSTR text) noexcept override
     try
     {
         RETURN_IF_FAILED(m_node.Ready(true));
-        return value ? m_node.As<HexInput>()->SetText(value) : E_INVALIDARG;
+        return text ? m_node.As<HexInput>()->SetText(text) : E_INVALIDARG;
     }
     CATCH_RETURN()
     HRESULT STDMETHODCALLTYPE get_IsReadOnly(BOOL* out) noexcept override
