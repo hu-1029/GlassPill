@@ -1,6 +1,7 @@
 #pragma once
 #include <gp/ui/framework/element.h>
 
+#include <Objbase.h>
 #include <UIAutomation.h>
 
 namespace gp::ui::framework

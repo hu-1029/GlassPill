@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include <Objbase.h>
 #include <UIAutomation.h>
 #include <wrl/client.h>
 

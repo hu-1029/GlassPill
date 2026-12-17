@@ -260,5 +260,3 @@ class ScrollViewer final : public Element
     float m_offset{};
 };
 } // namespace gp::ui::framework
-
-namespace gp::ui::framework
