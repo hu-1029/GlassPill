@@ -1,0 +1,76 @@
+# Win11 实机校准便携包使用指南
+
+## 准备虚拟机
+
+每个版本先准备一台 x64 虚拟机，有条件再用原生 ARM64 设备或虚拟机补测。请用带交互桌面的干净系统，在虚拟机内操作。注册会影响整台测试机，重启 Explorer 会关闭文件夹窗口，操作前请保存工作并结束文件传输。
+
+| Windows 11 | Build | 建议架构 |
+| --- | --- | --- |
+| 22H2 | 22621 | x64，可补 ARM64 |
+| 23H2 | 22631 | x64，可补 ARM64 |
+| 24H2 | 26100 | x64，可补 ARM64 |
+| 25H2 | 26200 | x64，可补 ARM64 |
+
+1. 用同一个可通过 UAC 提权的测试账号登录。关闭 TranslucentTB、StartAllBack、ExplorerPatcher、Windhawk 等工具。记录补丁号 UBR、主副屏布局、缩放和深浅色。
+2. 在 GitHub Actions 的 **Build → 对应提交 → Artifacts** 下载匹配系统的 `GlassPill-testkit-x64-release.zip` 或 `GlassPill-testkit-arm64-release.zip`。核对仓库和提交，完整解压到本地可写目录，例如 `C:\Lab\Kit`。根目录应有四个脚本、本指南和 `bin`。不要把包解压到部署目标 `C:\GlassPillTest`。
+3. 按下节准备恢复入口。安装更新后重新建立干净快照。**每次测试前必须打快照**，命名建议为 `Win11-<build>.<ubr>-<arch>-<提交短号>-pre-<场景>`。基线快照中不得有 GlassPill 注册或诊断 TAP。先拷出结果再还原快照，避免在不同版本之间沿用 DLL 和设置。
+
+## 先准备应急恢复入口
+
+在包根目录的普通 Windows PowerShell 5.1 中运行以下命令，复制独立脚本并创建快捷方式。脚本与快捷方式请保存在仅测试账号可写的本地桌面，防止他人替换。
+
+```powershell
+$desktop = [Environment]::GetFolderPath('DesktopDirectory')
+$reset = Join-Path $desktop 'emergency-reset.ps1'
+Copy-Item -LiteralPath .\emergency-reset.ps1 -Destination $reset -Force
+$link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $desktop 'GlassPill 应急恢复.lnk'))
+$link.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+$link.Arguments = '-NoProfile -NoExit -ExecutionPolicy Bypass -File "{0}"' -f $reset
+$link.WorkingDirectory = $desktop
+$link.Save()
+$link.TargetPath + ' ' + $link.Arguments
+```
+
+右键快捷方式 → 属性 → 快捷方式 → 高级 → 勾选「用管理员身份运行」→ 确定并应用。把上面最后一行输出的完整命令存到虚拟机外，核对实际桌面路径。测试前可预留一个同账号的管理员 PowerShell 窗口。
+
+如果桌面反复重启，按 **Ctrl+Shift+Esc** 打开任务管理器 → 运行新任务，勾选「以系统管理权限创建此任务」，粘贴刚才保存的命令。也可以在已打开的管理员 PowerShell 中直接运行：
+
+```powershell
+& (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'emergency-reset.ps1')
+```
+
+脚本先写入 `HKCU\Software\GlassPill\General\ForceSafeMode`（DWORD 1），直接删除 HKLM 64 位视图下 GlassLoader 的 ShellServiceObjects 与 CLSID 子键，停止本会话宿主并重启 Explorer。即使产品已损坏，也会尝试把已有的 `crashes` 和 `logs` 复制到 `%LOCALAPPDATA%\GlassPill\recovery-<时间>`。检查报错和任务栏是否稳定。恢复后保留安全模式，先备份诊断文件，再还原干净快照。不要直接重新注入。
+
+## 采集原生基线并回传
+
+在**部署前**，从普通用户终端进入解压目录，使用与系统架构相同的 Windows PowerShell。不要以管理员身份启动采集，XAML 诊断工具需要与 Explorer 权限一致。
+
+```powershell
+Set-Location C:\Lab\Kit
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\collect-baseline.ps1
+```
+
+- 默认写到包根目录，可用 `-OutputDirectory C:\Lab\Run2` 分开保存多轮采集。同名 ZIP 不会被覆盖。
+- `baseline-<build>.<ubr>-<arch>.zip` 内含 `system.json`（系统 DPI、显示器数量、系统主题等）、四份 `sym_probe info` 结果和 `xaml.json`。若 `failed` 非空，保留部分结果与控制台错误，核对缺失模块或任务栏状态后补采。检查 XAML 根节点非空。
+- 先在机内检查文件，移除用户名、机器名、个人路径和私密窗口内容。通过虚拟机共享目录将 ZIP 复制到开发机的 `D:\Desktop\GlassPill-baselines\`，附上提交号、显示器布局、各屏缩放和异常说明。不同轮次分目录保存。不要把原始包或崩溃转储提交到公开仓库。
+- `xaml_dump_tap.dll` 会留在当前 Explorer 中。拷出结果后还原快照或重启 Explorer，再进行部署测试。
+
+## 部署与重启计时
+
+回到解压目录，从普通用户 PowerShell 选择一种部署方式，接受注册时的 UAC 提示。
+
+```powershell
+# 复制到 C:\GlassPillTest 并注册，下次 Explorer 启动时加载
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy-test.ps1
+
+# 或在注册后立即对当前 Explorer 调用 /inject
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy-test.ps1 -InjectNow
+```
+
+部署会停止本会话的旧宿主和设置中心。若旧 DLL 被占用，先还原快照或执行应急恢复并还原干净环境。按需从 `C:\GlassPillTest` 手动启动 `GlassPill.exe` 和 `GlassPillSettings.exe`。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\restart-explorer.ps1
+```
+
+脚本请求当前任务栏所属的 Explorer 正常退出。`TaskbarReadyMs` 从新 Explorer 进程创建算到首次观测到其 `Shell_TrayWnd` 可见，约每 25 ms 检查一次，默认等 30 秒。该值用于粗测，无法据此判断 XAML 已绘制或首帧无闪烁。若桌面无法恢复，使用上面预留的应急入口。

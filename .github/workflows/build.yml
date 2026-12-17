@@ -42,6 +42,26 @@ jobs:
       - name: 运行 i18n_check 自测
         run: python -m unittest discover scripts/tests -v
 
+      - name: 检查 PowerShell 5.1 脚本语法及测试包脚本编码
+        shell: powershell
+        run: |
+          $failed = $false
+          foreach ($file in Get-ChildItem scripts -Filter *.ps1 -File -Recurse) {
+            $tokens = $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile(
+                $file.FullName, [ref]$tokens, [ref]$errors)
+            foreach ($issue in $errors) {
+              Write-Output "$($file.FullName):$($issue.Extent.StartLineNumber) $($issue.Message)"
+              $failed = $true
+            }
+            if ($file.Directory.Name -eq 'testlab' -and
+                [BitConverter]::ToString([IO.File]::ReadAllBytes($file.FullName), 0, 3) -ne 'EF-BB-BF') {
+              Write-Output "$($file.Name) must use UTF-8 with BOM"
+              $failed = $true
+            }
+          }
+          if ($failed) { throw 'PowerShell validation failed' }
+
       - name: 安装固定版本 clang-format (18.x)
         run: python -m pip install --quiet "clang-format==18.*"
 
@@ -340,6 +360,25 @@ jobs:
           path: |
             build/${{ matrix.preset }}/bin/**
             !build/${{ matrix.preset }}/bin/**/*.pdb
+          if-no-files-found: error
+
+      - name: 组装 Win11 实机校准便携包
+        run: |
+          $bin = "build/${{ matrix.preset }}/bin"
+          New-Item -ItemType Directory -Path testkit/bin | Out-Null
+          foreach ($file in 'GlassPill.exe', 'GlassPillSettings.exe', 'GlassLoader.dll',
+                            'sym_probe.exe', 'xaml_dump.exe', 'xaml_dump_tap.dll') {
+            Copy-Item -LiteralPath "$bin/$file" -Destination testkit/bin
+          }
+          Copy-Item scripts/testlab/*.ps1 -Destination testkit
+          Copy-Item docs/testing/lab-setup.md -Destination testkit
+
+      # upload-artifact 直接将目录打成同名 ZIP，下载后只需解压一次。
+      - name: 上传 GlassPill-testkit-${{ matrix.preset }}.zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: GlassPill-testkit-${{ matrix.preset }}
+          path: testkit/
           if-no-files-found: error
 
       - name: 上传符号文件 (PDB)
