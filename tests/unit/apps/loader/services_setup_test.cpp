@@ -10,6 +10,34 @@
 
 namespace
 {
+TEST(LoaderServices, FailedShellStartLeavesOnlyModuleNotifications)
+{
+    using namespace gp::engine;
+    runtime::EngineThread thread;
+    ASSERT_EQ(S_OK, thread.Start());
+    ASSERT_EQ(S_OK, thread.InvokeSync(
+                        [&] {
+                            auto active = std::make_shared<shell::ShellStateSource>();
+                            ASSERT_EQ(S_OK, active->Start(thread));
+                            const auto subscribe = gp::apps::loader::MakeTaskbarSubscription(S_OK, active);
+                            ASSERT_TRUE(subscribe);
+                            EXPECT_TRUE(subscribe([] {}));
+
+                            // 同一 STA 上第二个事件源无法启动，宿主仍可等待 XAML 模块。
+                            auto duplicate = std::make_shared<shell::ShellStateSource>();
+                            const auto started = duplicate->Start(thread);
+                            ASSERT_TRUE(FAILED(started));
+                            EXPECT_FALSE(gp::apps::loader::MakeTaskbarSubscription(started, duplicate));
+                            runtime::ServiceRegistry services;
+                            gp::apps::loader::RegisterEngineServices(services, thread);
+                            EXPECT_FALSE(services.Contains<shell::ShellStateSource>());
+                            EXPECT_TRUE(services.Contains<xaml::XamlHost>());
+                            EXPECT_TRUE(services.Contains<xaml::RuleEngine>());
+                        },
+                        5000));
+    EXPECT_EQ(S_OK, thread.Stop(5000));
+}
+
 TEST(LoaderServices, RegistersAndClearsOnEngineThreadWithoutLoadingXaml)
 {
     using namespace gp::engine;

@@ -10,6 +10,11 @@
 namespace gp::engine::xaml
 {
 class XamlHost;
+namespace detail
+{
+struct IPropertyWriter;
+struct EarlyTreeTest;
+} // namespace detail
 
 struct RuleStats
 {
@@ -29,6 +34,9 @@ class RuleEngine final : private base::core::NonMovable
 
     /// 同一 owner 再次应用时替换原规则集。无效选择器不会撤销原规则。
     HRESULT ApplyRuleSet(std::string_view owner, std::span<const ElementRule> rules) noexcept;
+    /// 只替换后续新命中的默认动作，空列表取消预写。现有命中、属性层与原值快照不变。
+    HRESULT SetDefaultActions(std::string_view owner, std::wstring_view ruleId,
+                              std::span<const PropertyAction> actions) noexcept;
     /// 只更新给定动作，保留其余值和当前命中集。
     HRESULT UpdateValues(std::string_view owner, std::wstring_view ruleId,
                          std::span<const PropertyAction> actions) noexcept;
@@ -46,6 +54,8 @@ class RuleEngine final : private base::core::NonMovable
     [[nodiscard]] std::vector<RuleStats> Stats(std::string_view owner) const;
 
   private:
+    friend struct detail::EarlyTreeTest;
+    RuleEngine(XamlHost& host, uint32_t build, std::unique_ptr<detail::IPropertyWriter> writer);
     struct Impl;
     std::unique_ptr<Impl> m_impl;
 };

@@ -15,6 +15,23 @@
 
 namespace gp::apps::loader
 {
+engine::xaml::XamlHost::SubscribeTaskbar MakeTaskbarSubscription(
+    HRESULT started, const std::shared_ptr<engine::shell::ShellStateSource>& source)
+{
+    if (FAILED(started))
+    {
+        return {};
+    }
+    return [source](std::function<void()> retry) {
+        return source->Subscribe([retry = std::move(retry)](const auto&, const engine::shell::ShellStateDiff& diff) {
+            if (diff.taskbarCreated)
+            {
+                retry();
+            }
+        });
+    };
+}
+
 void RegisterEngineServices(engine::runtime::ServiceRegistry& services, engine::runtime::EngineThread& thread)
 {
     using namespace engine;
@@ -46,16 +63,8 @@ void RegisterEngineServices(engine::runtime::ServiceRegistry& services, engine::
     const bool early = os && startup && startup->loadPath == runtime::LoadPath::ShellServiceObject &&
                        startup->config.Get(contracts::settings::general::kEarlyAttachMode) ==
                            contracts::settings::EarlyAttachMode::XamlHostHook;
-    const HRESULT hr = host->AttachWhenReady(
-        [&](std::function<void()> retry) {
-            return source->Subscribe([retry = std::move(retry)](const auto&, const shell::ShellStateDiff& diff) {
-                if (diff.taskbarCreated)
-                {
-                    retry();
-                }
-            });
-        },
-        early ? services.Get<hook::HookRegistry>() : nullptr);
+    const HRESULT hr = host->AttachWhenReady(MakeTaskbarSubscription(started, source),
+                                             early ? services.Get<hook::HookRegistry>() : nullptr);
     if (FAILED(hr) && hr != E_NOT_VALID_STATE)
     {
         GP_LOG_WARN("loader", "XAML attach deferred: 0x{:08X}", static_cast<DWORD>(hr));

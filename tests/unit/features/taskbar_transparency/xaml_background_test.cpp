@@ -3,6 +3,7 @@
 #include <gp/engine/xaml/xaml_host.h>
 
 #include "accent_controller.h"
+#include "early_tree_test.h"
 #include "xaml_background.h"
 
 #include <gtest/gtest.h>
@@ -153,6 +154,99 @@ TEST(XamlBackgroundTest, AncestorIslandTakesPriorityAndAmbiguousThreadsAreReject
     EXPECT_EQ(ResolveHost(tree, 3, hosts), &hosts[0]);
     ASSERT_EQ(S_OK, tree.OnRemove(1));
     EXPECT_EQ(ResolveHost(tree, 3, hosts), nullptr);
+}
+
+TEST(XamlBackgroundTest, EarlyAddHidesInlineAndRestoresOriginalOnSettingsChangeAndStop)
+{
+    using namespace gp::engine::runtime;
+    EngineThread thread;
+    ASSERT_EQ(S_OK, thread.Start());
+    const auto run = [&] {
+        gp::base::os::OsInfo os{};
+        os.build = 26100;
+        auto tree = std::make_shared<xaml::detail::EarlyTreeTest>(thread, os.build);
+        ASSERT_EQ(S_OK, tree->host->AttachExternal());
+        ServiceRegistry services;
+        services.Register(tree->host);
+        services.Register(std::shared_ptr<xaml::RuleEngine>(tree, &tree->engine));
+        gp::base::config::ConfigStore config(gp::base::config::CreateMemoryBackend());
+        FeatureContext context("taskbar_transparency", services, config, os);
+        tb::AccentController accent;
+        static int display;
+        const auto monitor = reinterpret_cast<HMONITOR>(&display);
+        tb::XamlBackground background(accent, [] {
+            return std::vector<tb::detail::Host>{
+                {nullptr, nullptr, reinterpret_cast<HMONITOR>(&display), ::GetCurrentThreadId(), false}};
+        });
+        ASSERT_EQ(S_OK, background.Start(context));
+        auto settings = tb::LoadSettings(config);
+        auto& writer = tree->writer;
+        const xaml::test::Key fill{3, PropertyId::Opacity};
+        const xaml::test::Key stroke{4, PropertyId::Opacity};
+        const auto original = std::make_shared<xaml::PropertyValue>(0.63);
+        writer.values[fill] = original;
+        writer.defer = true;
+        ASSERT_EQ(S_OK, tree->Add(1, L"Taskbar.TaskbarBackground"));
+        ASSERT_EQ(S_OK, tree->Add(2, L"Grid", 1));
+        ASSERT_EQ(S_OK, tree->Add(3, L"Rectangle", 2, L"BackgroundFill"));
+        // STA 尚未返回消息循环，普通属性写入只会入队，主备双命中也只能写一次。
+        EXPECT_TRUE(writer.queue.empty());
+        EXPECT_EQ(1, writer.writes);
+        EXPECT_DOUBLE_EQ(0.0, writer.Number(3, PropertyId::Opacity));
+        ASSERT_EQ(S_OK, tree->Add(4, L"Rectangle", 2, L"BackgroundStroke"));
+        EXPECT_DOUBLE_EQ(0.0, writer.Number(4, PropertyId::Opacity));
+        ASSERT_EQ(S_OK, tree->Add(5, L"Rectangle", 0, L"BackgroundFill"));
+        EXPECT_EQ(2, writer.writes);
+        writer.defer = false;
+
+        const auto transparent = settings.EffectFor(gp::contracts::settings::TaskbarState::Desktop);
+        ASSERT_EQ(S_OK, background.SetAppearance(monitor, TaskbarShape::FullWidth, transparent, {}, {}));
+        settings.hideBorder = false;
+        background.OnSettingsChanged(settings);
+        EXPECT_FALSE(writer.values.contains(stroke));
+        EXPECT_EQ(1U, writer.reads[fill]);
+        ASSERT_EQ(S_OK, tree->Add(6, L"Rectangle", 2, L"BackgroundStroke"));
+        EXPECT_FALSE(writer.values.contains({6, PropertyId::Opacity}));
+
+        auto& desktop = settings.states[static_cast<size_t>(gp::contracts::settings::TaskbarState::Desktop)].effect;
+        desktop.type = TaskbarEffect::SystemDefault;
+        background.OnSettingsChanged(settings);
+        ASSERT_EQ(S_OK,
+                  background.SetAppearance(monitor, TaskbarShape::FullWidth, {}, {}, {160}, tb::Phase::Restore, [] {}));
+        EXPECT_DOUBLE_EQ(1.0, writer.Number(3, PropertyId::Opacity));
+        ASSERT_EQ(S_OK, background.SetAppearance(monitor, TaskbarShape::FullWidth, {}, {}, {}));
+        EXPECT_EQ(original, writer.values.at(fill));
+        EXPECT_EQ(1U, writer.reads[fill]);
+        ASSERT_EQ(S_OK, tree->Add(7, L"Rectangle", 2, L"BackgroundFill"));
+        EXPECT_FALSE(writer.values.contains({7, PropertyId::Opacity}));
+
+        desktop = transparent;
+        background.OnSettingsChanged(settings);
+        ASSERT_EQ(S_OK, background.SetAppearance(monitor, TaskbarShape::FullWidth, transparent, {}, {}));
+        EXPECT_DOUBLE_EQ(0.0, writer.Number(3, PropertyId::Opacity));
+        ASSERT_EQ(S_OK, background.SetAppearance(monitor, TaskbarShape::FullWidth, {}, {}, {}, tb::Phase::Restore));
+        EXPECT_EQ(original, writer.values.at(fill));
+        ASSERT_EQ(S_OK, background.SetAppearance(monitor, TaskbarShape::FullWidth, transparent, {}, {}));
+        ASSERT_EQ(S_OK, tree->Add(10, L"Rectangle", 2, L"BackgroundFill"));
+        EXPECT_DOUBLE_EQ(0.0, writer.Number(10, PropertyId::Opacity));
+        settings.applyToSecondary = false;
+        background.OnSettingsChanged(settings);
+        EXPECT_EQ(original, writer.values.at(fill));
+        EXPECT_FALSE(writer.values.contains({10, PropertyId::Opacity}));
+        ASSERT_EQ(S_OK, tree->Add(8, L"Rectangle", 2, L"BackgroundFill"));
+        EXPECT_FALSE(writer.values.contains({8, PropertyId::Opacity}));
+
+        settings.applyToSecondary = true;
+        background.OnSettingsChanged(settings);
+        EXPECT_DOUBLE_EQ(0.0, writer.Number(3, PropertyId::Opacity));
+        ASSERT_EQ(S_OK, tree->Add(9, L"Rectangle", 2, L"BackgroundFill"));
+        EXPECT_DOUBLE_EQ(0.0, writer.Number(9, PropertyId::Opacity));
+        background.Stop();
+        EXPECT_EQ(original, writer.values.at(fill));
+        EXPECT_FALSE(writer.values.contains({9, PropertyId::Opacity}));
+    };
+    EXPECT_EQ(S_OK, thread.InvokeSync(run, 5000));
+    EXPECT_EQ(S_OK, thread.Stop(5000));
 }
 
 TEST(XamlBackgroundTest, EmptyExternalTreeReportsDegradedAndStopRemovesRules)

@@ -176,6 +176,18 @@ constexpr std::string_view kFallback = "taskbar_transparency.xaml.fallback";
 constexpr DWORD kHideDelayMs = 450;
 constexpr DWORD kCheckDelayMs = 5000;
 
+bool PreHide(std::wstring_view id, const TransparencySettings& settings) noexcept
+{
+    if (!settings.applyToSecondary)
+    {
+        return false;
+    }
+    const bool capsule = settings.shape != TaskbarShape::FullWidth;
+    const auto desktop = settings.EffectFor(contracts::settings::TaskbarState::Desktop);
+    return (id == rules::kRuleIdBackgroundFill && (capsule || desktop.type != TaskbarEffect::SystemDefault)) ||
+           (id == rules::kRuleIdBackgroundStroke && (capsule || settings.hideBorder));
+}
+
 Part Identify(std::wstring_view id) noexcept
 {
     if (id == rules::kRuleIdBackgroundFill)
@@ -265,6 +277,7 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
     xaml::XamlHost& host;
     xaml::RuleEngine& engine;
     EngineThread& thread;
+    HostEnumerator enumerateHosts;
     TransparencySettings settings;
     xaml::XamlHost::Subscription subscription;
     EngineThread::TimerId check = 0;
@@ -277,9 +290,9 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
     uint64_t nextGeneration = 0;
 
     State(engine::runtime::FeatureContext& ctx, AccentController& controller, xaml::XamlHost& source,
-          xaml::RuleEngine& rulesEngine)
+          xaml::RuleEngine& rulesEngine, HostEnumerator enumerate)
         : context(ctx), accent(controller), host(source), engine(rulesEngine), thread(source.Engine()),
-          settings(LoadSettings(ctx.Config()))
+          enumerateHosts(enumerate ? enumerate : EnumerateHosts), settings(LoadSettings(ctx.Config()))
     {
     }
 
@@ -589,27 +602,33 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         }
     }
 
-    void Refresh(bool force, HMONITOR only = nullptr, TransitionSpec transition = {})
+    void Refresh(bool force, HMONITOR only = nullptr, TransitionSpec transition = {}, bool settingsChanged = false)
     {
-        const auto hosts = EnumerateHosts();
+        const auto hosts = enumerateHosts();
         std::map<ElementHandle, Entry> matches;
         // 先按窗口选主规则，另一屏仍可使用备选。副屏关闭时也参与消歧。
         for (const auto owner : {kOwner, kFallback})
         {
             for (const auto& stat : engine.Stats(owner))
             {
+                const auto part = Identify(stat.id);
+                // 没有窗口归属时仅保留桌面仍需的预写。全宽系统默认外观连分割线也要还原。
+                const bool keepUnresolved =
+                    PreHide(rules::kRuleIdBackgroundFill, settings) && PreHide(stat.id, settings);
                 for (const auto handle : stat.elements)
                 {
                     const auto target = detail::ResolveHost(host.Mirror(), handle, hosts);
-                    if (!target || (!target->primary && !settings.applyToSecondary))
-                    {
-                        continue;
-                    }
-                    const auto part = Identify(stat.id);
-                    if (std::ranges::any_of(matches, [&](const auto& item) {
+                    if (!target || (!target->primary && !settings.applyToSecondary) ||
+                        std::ranges::any_of(matches, [&](const auto& item) {
                             return item.second.host.window == target->window && item.second.part == part;
                         }))
                     {
+                        // 早期 Add 可先于窗口枚举。未进入 entries 的预写也必须在失去接管资格时撤销。
+                        if (owner == kOwner && (part == Part::Fill || part == Part::Stroke) &&
+                            !entries.contains(handle) && (target || !keepUnresolved))
+                        {
+                            (void)engine.SetElementValues(owner, stat.id, handle, {});
+                        }
                         continue;
                     }
                     auto& match = matches[handle];
@@ -649,7 +668,10 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
                     entry.content = saved->second;
                 }
             }
-            if (added || (force && (!only || only == entry.host.monitor)))
+            // 已有显示器的形态和材质由过渡编排交接，尚无覆盖的元素直接跟随桌面设置。
+            if (added || (force && (!only || only == entry.host.monitor)) ||
+                (settingsChanged &&
+                 (entry.part == Part::Stroke || (entry.part == Part::Fill && !overrides.contains(entry.host.monitor)))))
             {
                 const auto hr = Render(handle, entry, added ? TransitionSpec{} : transition);
                 if (FAILED(hr) && hr != E_NOT_SET)
@@ -735,10 +757,12 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         const std::array selectors{fallback.backgroundFill, fallback.backgroundStroke, fallback.iconContainer,
                                    fallback.systemTray};
         std::vector<xaml::ElementRule> group(definitions.begin(), definitions.end());
-        // 注册只提供命中集，确认窗口归属之前不可写全局动作。
         for (auto& rule : group)
         {
-            rule.actions = {};
+            if (!PreHide(rule.id, settings))
+            {
+                rule.actions = {};
+            }
         }
         for (const auto owner : {kOwner, kFallback})
         {
@@ -747,6 +771,8 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
                 for (size_t i = 0; i < group.size(); ++i)
                 {
                     group[i].selector = selectors.at(i);
+                    // 宽泛选择器只能收集命中。与主规则同时命中时不能再压入一层隐藏动作。
+                    group[i].actions = {};
                 }
             }
             RETURN_IF_FAILED(engine.ApplyRuleSet(owner, group));
@@ -822,7 +848,7 @@ try
         context.ReportStatus(FeatureStatus::Degraded, m_degradedHr);
         return S_FALSE;
     }
-    auto state = std::make_shared<State>(context, m_accent, *host, *engine);
+    auto state = std::make_shared<State>(context, m_accent, *host, *engine, m_enumerate);
     auto rollback = base::core::MakeScopeExit([&]() noexcept { state->Stop(); });
     const auto hr = state->Start();
     if (FAILED(hr))
@@ -853,6 +879,16 @@ try
 {
     if (m_state)
     {
+        // 不重新注册规则，保留已接管元素的原始本地值和当前动画。
+        for (const auto& rule : rules::GetTaskbarRulesForBuild(m_state->context.Os().build))
+        {
+            if (rule.id == rules::kRuleIdBackgroundFill || rule.id == rules::kRuleIdBackgroundStroke)
+            {
+                const auto actions =
+                    PreHide(rule.id, settings) ? rule.actions : std::span<const xaml::PropertyAction>{};
+                THROW_IF_FAILED(m_state->engine.SetDefaultActions(kOwner, rule.id, actions));
+            }
+        }
         m_state->settings = settings;
         // 同步刷新各显示器常驻外观中的过渡时长、胶囊参数与边框设置，确保 TransitionMs 变化立即生效。
         for (auto& [monitor, appearance] : m_state->overrides)
@@ -861,7 +897,7 @@ try
             appearance.transition = {settings.transitionMs};
             appearance.hideBorder = settings.hideBorder;
         }
-        m_state->Refresh(false);
+        m_state->Refresh(false, nullptr, {settings.transitionMs}, true);
     }
 }
 catch (...)
@@ -885,6 +921,11 @@ try
     RETURN_HR_IF(E_NOT_VALID_STATE, !m_state);
     RETURN_HR_IF(E_INVALIDARG, !monitor || !contracts::settings::IsValidTaskbarShape(effectiveShape) ||
                                    !contracts::settings::IsValidTaskbarEffect(effect.type));
+    // 没有交接回调时不会再收到 Normal，直接还原本地值，避免停在过渡用的 Opacity = 1。
+    if (phase == Phase::Restore && !completed)
+    {
+        phase = Phase::Normal;
+    }
     // 常驻目标只保存后续尺寸与悬停动画的时长。交接令牌仅属于本批 UI 写入。
     m_state->overrides[monitor] = {
         effectiveShape, effect, metrics, {m_state->settings.transitionMs}, m_state->settings.hideBorder, phase};

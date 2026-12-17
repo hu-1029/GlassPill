@@ -58,7 +58,11 @@ using Actions = std::vector<engine::xaml::PropertyAction>;
 class XamlBackground final : private base::core::NonMovable
 {
   public:
-    explicit XamlBackground(AccentController& accent) noexcept : m_accent(accent) {}
+    using HostEnumerator = std::vector<detail::Host> (*)();
+    explicit XamlBackground(AccentController& accent, HostEnumerator enumerate = nullptr) noexcept
+        : m_accent(accent), m_enumerate(enumerate)
+    {
+    }
     ~XamlBackground() noexcept;
     [[nodiscard]] HRESULT Start(engine::runtime::FeatureContext& context) noexcept;
     void Stop() noexcept;
@@ -81,6 +85,7 @@ class XamlBackground final : private base::core::NonMovable
     struct State;
     std::shared_ptr<State> m_state;
     AccentController& m_accent;
+    HostEnumerator m_enumerate;
     HRESULT m_degradedHr = S_OK;
 };
 } // namespace gp::features::taskbar_transparency

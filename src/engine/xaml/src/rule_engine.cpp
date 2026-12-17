@@ -12,7 +12,8 @@ namespace gp::engine::xaml
 {
 struct RuleEngine::Impl
 {
-    explicit Impl(XamlHost& host, uint32_t build) : tree(host.State()), store(tree.mirror, build, *writer)
+    Impl(XamlHost& host, uint32_t build, std::unique_ptr<detail::IPropertyWriter> propertyWriter)
+        : tree(host.State()), writer(std::move(propertyWriter)), store(tree.mirror, build, *writer)
     {
         const std::lock_guard guard(tree.rulesMutex);
         tree.stores.push_back(&store);
@@ -26,11 +27,15 @@ struct RuleEngine::Impl
 
     // 先退订再撤销属性，最后释放写入器。
     detail::TreeState& tree;
-    std::unique_ptr<detail::IPropertyWriter> writer = detail::MakePropertyWriter();
+    std::unique_ptr<detail::IPropertyWriter> writer;
     detail::RuleStore store;
 };
 
-RuleEngine::RuleEngine(XamlHost& host, uint32_t build) : m_impl(std::make_unique<Impl>(host, build)) {}
+RuleEngine::RuleEngine(XamlHost& host, uint32_t build) : RuleEngine(host, build, detail::MakePropertyWriter()) {}
+RuleEngine::RuleEngine(XamlHost& host, uint32_t build, std::unique_ptr<detail::IPropertyWriter> writer)
+    : m_impl(std::make_unique<Impl>(host, build, std::move(writer)))
+{
+}
 RuleEngine::~RuleEngine() noexcept = default;
 
 HRESULT RuleEngine::ApplyRuleSet(std::string_view owner, std::span<const ElementRule> rules) noexcept
@@ -38,6 +43,15 @@ try
 {
     const std::lock_guard guard(m_impl->tree.rulesMutex);
     return m_impl->store.Apply(owner, rules);
+}
+CATCH_RETURN()
+
+HRESULT RuleEngine::SetDefaultActions(std::string_view owner, std::wstring_view ruleId,
+                                      std::span<const PropertyAction> actions) noexcept
+try
+{
+    const std::lock_guard guard(m_impl->tree.rulesMutex);
+    return m_impl->store.SetDefaultActions(owner, ruleId, actions);
 }
 CATCH_RETURN()
 

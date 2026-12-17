@@ -157,6 +157,17 @@ HRESULT RuleStore::Apply(std::string_view owner, std::span<const ElementRule> ru
     return S_OK;
 }
 
+HRESULT RuleStore::SetDefaultActions(std::string_view owner, std::wstring_view id,
+                                     std::span<const PropertyAction> actions)
+{
+    const auto rule =
+        std::ranges::find_if(m_rules, [&](const Rule& item) { return item.owner == owner && item.id == id; });
+    RETURN_HR_IF(E_NOT_SET, rule == m_rules.end());
+    RETURN_HR_IF(E_INVALIDARG, !std::ranges::all_of(actions, Compatible));
+    rule->actions.assign(actions.begin(), actions.end());
+    return S_OK;
+}
+
 HRESULT RuleStore::Update(std::string_view owner, std::wstring_view id, std::span<const PropertyAction> actions,
                           TransitionSpec transition)
 {

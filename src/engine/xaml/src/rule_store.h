@@ -17,6 +17,7 @@ class RuleStore final : private base::core::NonMovable
     ~RuleStore() noexcept;
 
     HRESULT Apply(std::string_view owner, std::span<const ElementRule> rules);
+    HRESULT SetDefaultActions(std::string_view owner, std::wstring_view id, std::span<const PropertyAction> actions);
     HRESULT Update(std::string_view owner, std::wstring_view id, std::span<const PropertyAction> actions,
                    TransitionSpec transition = {});
     HRESULT Observe(std::string_view owner, std::wstring_view selector, RuleEngine::BoundsCallback callback);

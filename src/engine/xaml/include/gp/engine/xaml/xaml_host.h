@@ -20,7 +20,8 @@ namespace gp::engine::xaml
 namespace detail
 {
 struct TreeState;
-}
+struct EarlyTreeTest;
+} // namespace detail
 
 struct TreeChange
 {
@@ -67,6 +68,7 @@ class XamlHost final : private base::core::NonMovable
 
   private:
     friend class RuleEngine;
+    friend struct detail::EarlyTreeTest;
     detail::TreeState& State() noexcept;
     struct AttachRequest;
     static HRESULT Attach(const AttachRequest& request) noexcept;

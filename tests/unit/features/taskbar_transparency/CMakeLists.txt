@@ -26,6 +26,11 @@ gp_add_test(
 )
 set_property(TARGET gp_test_feature_taskbar_transparency PROPERTY GP_INLINE_HOOKS ON)
 
+set_property(SOURCE xaml_background_test.cpp APPEND PROPERTY INCLUDE_DIRECTORIES
+    "${PROJECT_SOURCE_DIR}/tests/unit/engine/xaml"
+    "${PROJECT_SOURCE_DIR}/src/engine/xaml/src"
+)
+
 target_include_directories(gp_test_feature_taskbar_transparency PRIVATE
     "${PROJECT_SOURCE_DIR}/src/features/taskbar_transparency"
     "${PROJECT_SOURCE_DIR}/src/features/taskbar_transparency/src"
