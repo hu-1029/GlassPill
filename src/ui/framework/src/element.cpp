@@ -27,6 +27,7 @@ try
     child->ClearFocus();
     m_children.push_back(std::move(child));
     m_children.back()->m_parent = this;
+    OnChildAdded(*m_children.back());
     Invalidate();
     return S_OK;
 }
@@ -52,7 +53,10 @@ void Element::SetVisible(bool visible) noexcept
     {
         m_visible = visible;
         if (!visible)
+        {
             ClearFocus();
+            UpdateHover(nullptr);
+        }
         Invalidate();
     }
 }
@@ -64,19 +68,98 @@ void Element::SetFocusable(bool focusable) noexcept
         ClearFocus();
 }
 
-bool Element::Focus() noexcept
+HWND Element::Window() const noexcept
+{
+    return m_parent ? m_parent->Window() : m_window;
+}
+
+void Element::SetEnabled(bool enabled) noexcept
+{
+    if (enabled != m_enabled)
+    {
+        m_enabled = enabled;
+        if (!enabled)
+        {
+            ClearFocus();
+            CancelInput();
+            UpdateHover(nullptr);
+        }
+        Invalidate();
+    }
+}
+
+bool Element::Enabled() const noexcept
+{
+    return m_enabled && (!m_parent || m_parent->Enabled());
+}
+
+void Element::UpdateHover(Element* hit) noexcept
+{
+    const bool hovered = this == hit && Enabled();
+    if (hovered != m_hovered)
+    {
+        m_hovered = hovered;
+        OnHover(hovered);
+    }
+    for (const auto& child : m_children)
+        child->UpdateHover(hit);
+}
+
+bool Element::MoveFocus(bool reverse) noexcept
+{
+    // 深度优先，跳过整棵不可用子树。记录首尾使正反向均可环绕。
+    Element* first = nullptr;
+    Element* last = nullptr;
+    Element* target = nullptr;
+    const auto visit = [&](auto&& self, Element& node) -> void {
+        if (!node.m_visible || !node.m_enabled)
+            return;
+        if (node.m_focusable)
+        {
+            if (!first)
+                first = &node;
+            if (reverse && node.m_focused)
+                target = last;
+            if (!reverse && last && last->m_focused)
+                target = &node;
+            last = &node;
+        }
+        for (const auto& child : node.m_children)
+            self(self, *child);
+    };
+    visit(visit, *this);
+    if (!target)
+        target = reverse ? last : first;
+    return target && target->Focus(true);
+}
+
+void Element::ShowKeyboardFocus() noexcept
+{
+    if (m_focused && !m_keyboard)
+    {
+        m_keyboard = true;
+        Invalidate();
+    }
+}
+
+bool Element::Focus(bool keyboard) noexcept
 {
     if (!m_focusable)
         return false;
     auto* root = this;
     for (auto* node = this; node; node = node->m_parent)
     {
-        if (!node->Visible())
+        if (!node->Visible() || !node->m_enabled)
             return false;
         root = node;
     }
-    root->ClearFocus();
+    if (!m_focused)
+        root->ClearFocus();
     m_focused = true;
+    m_keyboard = keyboard;
+    if (keyboard)
+        for (auto* parent = m_parent; parent; parent = parent->m_parent)
+            parent->BringIntoView(m_bounds);
     Invalidate();
     return true;
 }
@@ -96,6 +179,7 @@ void Element::ClearFocus() noexcept
     if (auto* node = Focused())
     {
         node->m_focused = false;
+        node->CancelInput();
         Invalidate();
     }
 }
@@ -257,6 +341,16 @@ void ScrollViewer::OnArrange(Rect bounds)
     bounds.y -= m_offset;
     bounds.height += m_extent;
     Element::OnArrange(bounds);
+}
+
+void ScrollViewer::BringIntoView(Rect rect) noexcept
+{
+    const auto viewport = Bounds();
+    const float top = rect.y - viewport.y;
+    const float bottom = top + rect.height - viewport.height;
+    const float distance = top < 0 || rect.height > viewport.height ? top : std::max(0.0f, bottom);
+    m_target = m_offset = std::clamp(m_offset + distance, 0.0f, m_extent);
+    Invalidate();
 }
 
 bool ScrollViewer::OnMouse(const MouseEvent& event)

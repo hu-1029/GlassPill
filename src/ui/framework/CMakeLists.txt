@@ -4,8 +4,12 @@ gp_add_library(
     NAME ui_framework
     SOURCES
         src/app_window.cpp
+        src/combo_box.cpp
+        src/controls.cpp
         src/element.cpp
+        src/groups.cpp
         src/renderer.cpp
+        src/text_layout.cpp
         src/theme.cpp
     PUBLIC_DEPS
         gp::base_core

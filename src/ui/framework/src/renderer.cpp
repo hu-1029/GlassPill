@@ -1,5 +1,7 @@
 #include "renderer.h"
 
+#include "text_layout.h"
+
 #include <wil/result.h>
 
 #include <d3d11.h>
@@ -35,8 +37,6 @@ void Renderer::CreateDevice(HWND window, UINT width, UINT height)
     THROW_IF_FAILED(drawing->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, m_context.put()));
     m_context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     THROW_IF_FAILED(m_context->CreateSolidColorBrush(D2D1::ColorF(0U), m_brush.put()));
-    THROW_IF_FAILED(::DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                                          reinterpret_cast<IUnknown**>(m_write.put())));
 
     wil::com_ptr<IDXGIAdapter> adapter;
     wil::com_ptr<IDXGIFactory2> factory;
@@ -100,7 +100,8 @@ try
     m_context->Clear(ToColor(mica ? Color{} : theme.background));
     const auto size = m_context->GetSize();
     // 右侧为三个系统按钮预留空间。
-    Text(title, {16, 0, size.width - 168, kTitleHeight}, 12, theme.text);
+    Text(title, {metrics::kPadding, 0, size.width - metrics::kCaptionReserved, kTitleHeight}, metrics::kCaption,
+         theme.text);
     if (root)
         root->Render(*this, theme);
     THROW_IF_FAILED(m_context->EndDraw());
@@ -126,19 +127,36 @@ void Renderer::Fill(Rect rect, Color color) noexcept
 
 void Renderer::Text(std::wstring_view text, Rect rect, float fontSize, Color color)
 {
+    Label(text, rect, {fontSize}, color);
+}
+
+void Renderer::Label(std::wstring_view text, Rect rect, TextStyle style, Color color)
+{
     if (text.empty() || rect.width <= 0 || rect.height <= 0)
         return;
-    auto& format = m_formats[fontSize];
-    if (!format)
-    {
-        THROW_IF_FAILED(m_write->CreateTextFormat(L"Segoe UI Variable", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
-                                                  DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, fontSize, L"",
-                                                  format.put()));
-        THROW_IF_FAILED(format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER));
-        THROW_IF_FAILED(format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP));
-    }
+    const auto layout = LayoutText(text, {rect.width, rect.height}, style);
     m_brush->SetColor(ToColor(color));
-    m_context->DrawText(text.data(), static_cast<UINT32>(text.size()), format.get(), ToRect(rect), m_brush.get(),
-                        D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    m_context->DrawTextLayout({rect.x, rect.y}, layout.get(), m_brush.get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+}
+
+void Renderer::Rounded(Rect rect, float radius, Color fill, Color border, float stroke) noexcept
+{
+    if (rect.width <= stroke || rect.height <= stroke)
+        return;
+    const D2D1_ROUNDED_RECT shape{ToRect(rect), radius, radius};
+    if (fill.a)
+    {
+        m_brush->SetColor(ToColor(fill));
+        m_context->FillRoundedRectangle(shape, m_brush.get());
+    }
+    if (border.a && stroke > 0)
+    {
+        rect.x += stroke / 2;
+        rect.y += stroke / 2;
+        rect.width -= stroke;
+        rect.height -= stroke;
+        m_brush->SetColor(ToColor(border));
+        m_context->DrawRoundedRectangle(D2D1::RoundedRect(ToRect(rect), radius, radius), m_brush.get(), stroke);
+    }
 }
 } // namespace gp::ui::framework

@@ -18,7 +18,7 @@ namespace gp::ui::framework
 {
 namespace
 {
-constexpr UINT_PTR kScrollTimer = 1;
+constexpr UINT_PTR kAnimationTimer = 1;
 using Clock = std::chrono::steady_clock;
 
 int FrameHeight(UINT dpi) noexcept
@@ -117,9 +117,9 @@ struct AppWindow::Impl
             const bool active = m_root->Advance(elapsed);
             m_root->Arrange({0, kTitleHeight, size.width, size.height});
             if (active && !m_animating)
-                THROW_LAST_ERROR_IF(!::SetTimer(m_window, kScrollTimer, 16, nullptr));
+                THROW_LAST_ERROR_IF(!::SetTimer(m_window, kAnimationTimer, 16, nullptr));
             if (!active && m_animating)
-                ::KillTimer(m_window, kScrollTimer);
+                ::KillTimer(m_window, kAnimationTimer);
             m_animating = active;
         }
 
@@ -153,7 +153,8 @@ struct AppWindow::Impl
             event.action = MouseAction::Wheel;
             UINT lines = 3;
             ::SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, &lines, 0);
-            const float step = lines == WHEEL_PAGESCROLL ? m_root->Bounds().height : static_cast<float>(lines) * 16;
+            const float step =
+                lines == WHEEL_PAGESCROLL ? m_root->Bounds().height : static_cast<float>(lines) * metrics::kPadding;
             event.wheelDelta = -static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) * step / WHEEL_DELTA;
         }
         else if (message == WM_LBUTTONDOWN)
@@ -164,10 +165,20 @@ struct AppWindow::Impl
             event.action = MouseAction::Move;
         event.position = {m_dpi.ToDip(point.x), m_dpi.ToDip(point.y)};
         auto* hit = m_root->HitTest(event.position);
+        if (message == WM_MOUSEMOVE)
+        {
+            TRACKMOUSEEVENT track{sizeof(TRACKMOUSEEVENT), TME_LEAVE, m_window, 0};
+            ::TrackMouseEvent(&track);
+        }
+        if (message != WM_MOUSEWHEEL)
+            m_root->UpdateHover(hit);
+        if (hit && !hit->Enabled() && message != WM_MOUSEWHEEL)
+            hit = nullptr;
         if (message == WM_LBUTTONDOWN)
         {
             ::SetFocus(m_window);
-            m_root->ClearFocus();
+            if (hit != m_root->Focused())
+                m_root->ClearFocus();
             for (auto* node = hit; node; node = node->Parent())
                 if (node->Focus())
                 {
@@ -178,9 +189,12 @@ struct AppWindow::Impl
         else if (message != WM_MOUSEWHEEL && ::GetCapture() == m_window)
         {
             hit = m_root->Focused();
-            if (message == WM_LBUTTONUP)
-                ::ReleaseCapture();
         }
+        GP_SCOPE_EXIT
+        {
+            if (message == WM_LBUTTONUP && ::GetCapture() == m_window)
+                ::ReleaseCapture();
+        };
         for (auto* node = hit; node; node = node->Parent())
             if (node->OnMouse(event))
                 return true;
@@ -213,13 +227,13 @@ struct AppWindow::Impl
             Paint();
             return 0;
         case WM_TIMER:
-            if (wParam != kScrollTimer)
+            if (wParam != kAnimationTimer)
                 break;
             [[fallthrough]];
         case WM_SIZE:
             if (message == WM_SIZE && wParam == SIZE_MINIMIZED && m_animating)
             {
-                ::KillTimer(window, kScrollTimer);
+                ::KillTimer(window, kAnimationTimer);
                 m_animating = false;
             }
             ::InvalidateRect(window, nullptr, FALSE);
@@ -247,12 +261,30 @@ struct AppWindow::Impl
             if (Mouse(message, wParam, lParam))
                 return 0;
             break;
+        case WM_MOUSELEAVE:
+            if (m_root)
+                m_root->UpdateHover(nullptr);
+            return 0;
+        case WM_CAPTURECHANGED:
+            if (!lParam)
+                break;
+            [[fallthrough]];
+        case WM_CANCELMODE:
+        case WM_ENTERSIZEMOVE:
         case WM_KILLFOCUS:
             if (m_root)
                 m_root->ClearFocus();
             break;
         case WM_KEYDOWN:
         case WM_KEYUP:
+            if (wParam == VK_TAB && m_root)
+            {
+                if (message == WM_KEYDOWN)
+                    m_root->MoveFocus((::GetKeyState(VK_SHIFT) & 0x8000) != 0);
+                return 0;
+            }
+            if (m_root && m_root->Focused())
+                m_root->Focused()->ShowKeyboardFocus();
             for (auto* node = m_root ? m_root->Focused() : nullptr; node; node = node->Parent())
                 if (node->OnKey({static_cast<unsigned>(wParam), message == WM_KEYDOWN}))
                     return 0;

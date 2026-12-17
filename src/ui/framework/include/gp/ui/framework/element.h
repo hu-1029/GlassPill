@@ -29,6 +29,16 @@ struct Rect
     [[nodiscard]] bool Contains(Point point) const noexcept;
 };
 
+struct TextStyle
+{
+    float size;
+    bool center{};
+    bool wrap{};
+    bool ellipsis{true};
+    bool semibold{};
+    bool icon{};
+};
+
 class Canvas
 {
   public:
@@ -37,6 +47,8 @@ class Canvas
     virtual void PopClip() noexcept = 0;
     virtual void Fill(Rect rect, Color color) noexcept = 0;
     virtual void Text(std::wstring_view text, Rect rect, float fontSize, Color color) = 0;
+    virtual void Label(std::wstring_view text, Rect rect, TextStyle style, Color color) = 0;
+    virtual void Rounded(Rect rect, float radius, Color fill, Color border = {}, float stroke = 0) noexcept = 0;
 };
 
 enum class MouseAction
@@ -100,7 +112,18 @@ class Element
     {
         return m_focusable;
     }
-    bool Focus() noexcept;
+    void SetEnabled(bool enabled) noexcept;
+    [[nodiscard]] bool Enabled() const noexcept;
+    bool Focus(bool keyboard = false) noexcept;
+    bool MoveFocus(bool reverse = false) noexcept;
+    [[nodiscard]] bool KeyboardFocused() const noexcept
+    {
+        return m_focused && m_keyboard;
+    }
+    void ShowKeyboardFocus() noexcept;
+    void UpdateHover(Element* hit) noexcept;
+    virtual void CancelInput() noexcept {}
+    virtual void BringIntoView(Rect) noexcept {}
     void ClearFocus() noexcept;
     [[nodiscard]] Element* Focused() noexcept;
     void Invalidate() const noexcept;
@@ -117,6 +140,9 @@ class Element
     bool Advance(float seconds);
 
   protected:
+    [[nodiscard]] HWND Window() const noexcept;
+    virtual void OnHover(bool) noexcept {}
+    virtual void OnChildAdded(Element&) noexcept {}
     virtual Size OnMeasure(Size available);
     virtual void OnArrange(Rect bounds);
     virtual void OnRender(Canvas&, const Theme&) {}
@@ -139,6 +165,9 @@ class Element
     bool m_visible{true};
     bool m_focusable{};
     bool m_focused{};
+    bool m_enabled{true};
+    bool m_keyboard{};
+    bool m_hovered{};
 };
 
 enum class Orientation
@@ -180,6 +209,7 @@ class ScrollViewer final : public Element
 {
   public:
     bool OnMouse(const MouseEvent& event) override;
+    void BringIntoView(Rect rect) noexcept override;
     [[nodiscard]] float Offset() const noexcept
     {
         return m_offset;

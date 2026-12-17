@@ -17,6 +17,13 @@ struct Theme
     Color cardBackground;
     Color cardBorder;
     Color controlFill;
+    Color controlHover, controlPressed, controlBorder, disabledFill, disabledText;
+    Color onAccent, link, focus, selection, popup;
+    struct Status
+    {
+        Color fill, icon;
+    };
+    Status info, success, warning, error;
 
     [[nodiscard]] static Theme Derive(bool dark, Color accent) noexcept;
     [[nodiscard]] static Theme FromSystem() noexcept;
