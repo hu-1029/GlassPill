@@ -1,0 +1,202 @@
+#pragma once
+#include <gp/base/core/win32.h>
+#include <gp/ui/framework/theme.h>
+
+#include <cstddef>
+#include <memory>
+#include <span>
+#include <string_view>
+#include <vector>
+
+namespace gp::ui::framework
+{
+// 布局、绘制和输入共用客户区 DIP 坐标，边界右侧和下侧不包含在内。
+struct Point
+{
+    float x{}, y{};
+};
+
+struct Size
+{
+    float width{}, height{};
+    bool operator==(const Size&) const = default;
+};
+
+struct Rect
+{
+    float x{}, y{}, width{}, height{};
+    bool operator==(const Rect&) const = default;
+    [[nodiscard]] bool Contains(Point point) const noexcept;
+};
+
+class Canvas
+{
+  public:
+    virtual ~Canvas() = default;
+    virtual void PushClip(Rect rect) noexcept = 0;
+    virtual void PopClip() noexcept = 0;
+    virtual void Fill(Rect rect, Color color) noexcept = 0;
+    virtual void Text(std::wstring_view text, Rect rect, float fontSize, Color color) = 0;
+};
+
+enum class MouseAction
+{
+    Move,
+    Down,
+    Up,
+    Wheel
+};
+struct MouseEvent
+{
+    MouseAction action;
+    Point position;
+    float wheelDelta{}; // DIP，正值向下，保留高精度滚轮的小数部分。
+};
+
+struct KeyEvent
+{
+    unsigned key;
+    bool down;
+};
+
+class Element
+{
+  public:
+    Element() = default;
+    virtual ~Element() = default;
+    Element(const Element&) = delete;
+    Element& operator=(const Element&) = delete;
+
+    Size Measure(Size available);
+    void Arrange(Rect bounds);
+    void Render(Canvas& canvas, const Theme& theme);
+    [[nodiscard]] Element* HitTest(Point point) noexcept;
+    [[nodiscard]] Size DesiredSize() const noexcept
+    {
+        return m_desired;
+    }
+    [[nodiscard]] Rect Bounds() const noexcept
+    {
+        return m_bounds;
+    }
+
+    HRESULT AddChild(std::unique_ptr<Element> child) noexcept;
+    void ClearChildren() noexcept;
+    [[nodiscard]] Element* Parent() const noexcept
+    {
+        return m_parent;
+    }
+    [[nodiscard]] std::span<const std::unique_ptr<Element>> Children() const noexcept
+    {
+        return m_children;
+    }
+    void SetVisible(bool visible) noexcept;
+    [[nodiscard]] bool Visible() const noexcept
+    {
+        return m_visible;
+    }
+    void SetFocusable(bool focusable) noexcept;
+    [[nodiscard]] bool Focusable() const noexcept
+    {
+        return m_focusable;
+    }
+    bool Focus() noexcept;
+    void ClearFocus() noexcept;
+    [[nodiscard]] Element* Focused() noexcept;
+    void Invalidate() const noexcept;
+
+    virtual bool OnMouse(const MouseEvent&)
+    {
+        return false;
+    }
+    virtual bool OnKey(const KeyEvent&)
+    {
+        return false;
+    }
+    // 返回 true 时窗口才安排下一帧。
+    bool Advance(float seconds);
+
+  protected:
+    virtual Size OnMeasure(Size available);
+    virtual void OnArrange(Rect bounds);
+    virtual void OnRender(Canvas&, const Theme&) {}
+    virtual bool OnAdvance(float)
+    {
+        return false;
+    }
+    virtual bool CanAddChild() const noexcept
+    {
+        return true;
+    }
+
+  private:
+    friend class AppWindow;
+    HWND m_window{};
+    Element* m_parent{};
+    std::vector<std::unique_ptr<Element>> m_children;
+    Size m_desired{};
+    Rect m_bounds{};
+    bool m_visible{true};
+    bool m_focusable{};
+    bool m_focused{};
+};
+
+enum class Orientation
+{
+    Vertical,
+    Horizontal
+};
+
+class StackPanel final : public Element
+{
+  public:
+    explicit StackPanel(Orientation orientation = Orientation::Vertical, float spacing = 0) noexcept;
+
+  protected:
+    Size OnMeasure(Size available) override;
+    void OnArrange(Rect bounds) override;
+
+  private:
+    Orientation m_orientation;
+    float m_spacing;
+};
+
+// 等宽等高，按行填充，可见子项自动换行。
+class Grid final : public Element
+{
+  public:
+    explicit Grid(size_t columns) noexcept;
+
+  protected:
+    Size OnMeasure(Size available) override;
+    void OnArrange(Rect bounds) override;
+
+  private:
+    size_t m_columns;
+    size_t Rows() const noexcept;
+};
+
+class ScrollViewer final : public Element
+{
+  public:
+    bool OnMouse(const MouseEvent& event) override;
+    [[nodiscard]] float Offset() const noexcept
+    {
+        return m_offset;
+    }
+
+  protected:
+    bool CanAddChild() const noexcept override
+    {
+        return Children().empty();
+    }
+    Size OnMeasure(Size available) override;
+    void OnArrange(Rect bounds) override;
+    bool OnAdvance(float seconds) override;
+
+  private:
+    float m_extent{};
+    float m_target{};
+    float m_offset{};
+};
+} // namespace gp::ui::framework
