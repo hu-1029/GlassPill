@@ -7,9 +7,11 @@
 #include <gp/ui/framework/i18n.h>
 #include <gp/ui/framework/metrics.h>
 
+#include <array>
 #include <cstddef>
 #include <format>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -49,15 +51,20 @@ constexpr UINT_PTR kTimerThrottleFlush = 1U;
 constexpr UINT kThrottleTimerMs = 50U;
 constexpr wchar_t kTaskbarNotifyClass[] = L"GlassPill.Settings.TaskbarNotify";
 
+// 单选项与折叠标题按 TaskbarEffect 的枚举顺序共用词条。
+constexpr std::array<std::string_view, 5> kEffectKeys = {
+    "settings.taskbar.effect.system_default", "settings.taskbar.effect.transparent",
+    "settings.taskbar.effect.solid_color", "settings.taskbar.effect.acrylic", "settings.taskbar.effect.blur"};
+static_assert(kEffectKeys.size() == static_cast<size_t>(TaskbarEffect::Blur) + 1U);
+
 [[nodiscard]] std::vector<Choice> BuildEffectChoices()
 {
     std::vector<Choice> choices;
-    choices.reserve(5U);
-    choices.push_back(Choice{Tr("settings.taskbar.effect.system_default"), {}});
-    choices.push_back(Choice{Tr("settings.taskbar.effect.transparent"), {}});
-    choices.push_back(Choice{Tr("settings.taskbar.effect.solid_color"), {}});
-    choices.push_back(Choice{Tr("settings.taskbar.effect.acrylic"), {}});
-    choices.push_back(Choice{Tr("settings.taskbar.effect.blur"), {}});
+    choices.reserve(kEffectKeys.size());
+    for (const auto key : kEffectKeys)
+    {
+        choices.push_back(Choice{Tr(key), {}});
+    }
     return choices;
 }
 
@@ -313,11 +320,7 @@ void TaskbarTransparencyPage::BuildContent(Element& root)
             return;
         }
         (void)m_vm.SetStateEffect(TaskbarState::Desktop, static_cast<TaskbarEffect>(index));
-        auto& ctrl = m_stateControls[static_cast<size_t>(TaskbarState::Desktop)];
-        if (ctrl.colorPicker != nullptr)
-        {
-            ctrl.colorPicker->SetEnabled(m_vm.IsStateColorEnabled(TaskbarState::Desktop));
-        }
+        UpdateStatePresentation(TaskbarState::Desktop);
         UpdatePreview();
     };
 
@@ -343,8 +346,7 @@ void TaskbarTransparencyPage::BuildContent(Element& root)
         const auto st = static_cast<TaskbarState>(i);
         auto& ctrl = m_stateControls[i];
 
-        ctrl.expander = &AddChildElement<SettingsExpander>(root, StateIconGlyph(st), StateTitleKey(st),
-                                                           Tr("settings.common.same_as_desktop"));
+        ctrl.expander = &AddChildElement<SettingsExpander>(root, StateIconGlyph(st), StateTitleKey(st));
         auto& body = AddChildElement<StackPanel>(*ctrl.expander, Orientation::Vertical, kGap);
 
         auto& overrideCard = AddChildElement<SettingsCard>(body, L"\uE713", Tr("settings.taskbar.state.override"));
@@ -356,19 +358,7 @@ void TaskbarTransparencyPage::BuildContent(Element& root)
                 return;
             }
             (void)m_vm.SetStateOverride(st, checked);
-            auto& entry = m_stateControls[static_cast<size_t>(st)];
-            if (entry.sameAsDesktopText != nullptr)
-            {
-                entry.sameAsDesktopText->SetVisible(!checked);
-            }
-            if (entry.overridePanel != nullptr)
-            {
-                entry.overridePanel->SetVisible(checked);
-            }
-            if (entry.colorPicker != nullptr)
-            {
-                entry.colorPicker->SetEnabled(m_vm.IsStateColorEnabled(st));
-            }
+            UpdateStatePresentation(st);
         };
 
         ctrl.sameAsDesktopText =
@@ -383,11 +373,7 @@ void TaskbarTransparencyPage::BuildContent(Element& root)
                 return;
             }
             (void)m_vm.SetStateEffect(st, static_cast<TaskbarEffect>(index));
-            auto& entry = m_stateControls[static_cast<size_t>(st)];
-            if (entry.colorPicker != nullptr)
-            {
-                entry.colorPicker->SetEnabled(m_vm.IsStateColorEnabled(st));
-            }
+            UpdateStatePresentation(st);
         };
 
         auto& colorCard =
@@ -568,14 +554,6 @@ void TaskbarTransparencyPage::SyncControlsFromViewModel() noexcept
             {
                 ctrl.overrideToggle->SetChecked(entry.overrideEnabled);
             }
-            if (ctrl.sameAsDesktopText != nullptr)
-            {
-                ctrl.sameAsDesktopText->SetVisible(!entry.overrideEnabled);
-            }
-            if (ctrl.overridePanel != nullptr)
-            {
-                ctrl.overridePanel->SetVisible(entry.overrideEnabled);
-            }
             if (ctrl.effectRadios != nullptr)
             {
                 (void)ctrl.effectRadios->Select(static_cast<size_t>(entry.effect));
@@ -583,8 +561,8 @@ void TaskbarTransparencyPage::SyncControlsFromViewModel() noexcept
             if (ctrl.colorPicker != nullptr)
             {
                 ctrl.colorPicker->SetValue(entry.color);
-                ctrl.colorPicker->SetEnabled(m_vm.IsStateColorEnabled(state));
             }
+            UpdateStatePresentation(state);
         }
 
         if (m_hideBorderToggle != nullptr)
@@ -608,6 +586,24 @@ void TaskbarTransparencyPage::SyncControlsFromViewModel() noexcept
     }
     catch (...)
     {
+    }
+}
+
+void TaskbarTransparencyPage::UpdateStatePresentation(TaskbarState state)
+{
+    const auto index = static_cast<size_t>(state);
+    const auto& entry = m_vm.State().states[index];
+    const auto& ctrl = m_stateControls[index];
+    if (ctrl.expander != nullptr)
+    {
+        ctrl.expander->SetDescription(entry.overrideEnabled ? Tr(kEffectKeys[static_cast<size_t>(entry.effect)])
+                                                            : Tr("settings.common.same_as_desktop"));
+        ctrl.sameAsDesktopText->SetVisible(!entry.overrideEnabled);
+        ctrl.overridePanel->SetVisible(entry.overrideEnabled);
+    }
+    if (ctrl.colorPicker != nullptr)
+    {
+        ctrl.colorPicker->SetEnabled(m_vm.IsStateColorEnabled(state));
     }
 }
 

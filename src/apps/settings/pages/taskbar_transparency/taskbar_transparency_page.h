@@ -54,6 +54,7 @@ class TaskbarTransparencyPage final : public IPage
     };
 
     void SyncControlsFromViewModel() noexcept;
+    void UpdateStatePresentation(contracts::settings::TaskbarState state);
     void UpdatePreview() noexcept;
     void ArmThrottleTimer() noexcept;
     void CancelThrottleTimer() noexcept;

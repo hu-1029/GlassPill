@@ -6,9 +6,11 @@
 #include <gp/base/core/result.h>
 #include <gp/base/core/win32.h>
 #include <gp/contracts/ipc/shared_state.h>
+#include <gp/services/registration/registration.h>
 #include <gp/ui/framework/controls/button.h>
 #include <gp/ui/framework/controls/combo_box.h>
 #include <gp/ui/framework/controls/info_bar.h>
+#include <gp/ui/framework/controls/settings_card.h>
 #include <gp/ui/framework/controls/toggle_switch.h>
 
 #include "app_context.h"
@@ -16,6 +18,7 @@
 #include "shared_state_reader.h"
 
 #include <cstdint>
+#include <functional>
 #include <string_view>
 
 namespace gp::apps::settings
@@ -45,7 +48,8 @@ struct SafeModeStatus
 class GeneralPage final : public IPage
 {
   public:
-    explicit GeneralPage(AppContext& context) noexcept;
+    using RegistrationQuery = std::function<gp::Result<services::registration::RegistrationStatus>()>;
+    explicit GeneralPage(AppContext& context, RegistrationQuery queryRegistration = {}) noexcept;
 
     [[nodiscard]] std::wstring Title() const override;
     [[nodiscard]] std::wstring Icon() const override;
@@ -61,6 +65,7 @@ class GeneralPage final : public IPage
     void HandleRestartExplorer() noexcept;
 
     AppContext& m_context;
+    RegistrationQuery m_queryRegistration;
     SharedStateReader m_stateReader;
     bool m_syncing = false;
 
@@ -71,9 +76,11 @@ class GeneralPage final : public IPage
     ui::framework::ComboBox* m_logLevelCombo = nullptr;
 
     ui::framework::InfoBar* m_registrationBar = nullptr;
+    ui::framework::SettingsCard* m_registrationCard = nullptr;
     ui::framework::Button* m_repairButton = nullptr;
 
     ui::framework::InfoBar* m_safeModeBar = nullptr;
+    ui::framework::SettingsCard* m_safeModeCard = nullptr;
     ui::framework::Button* m_exitSafeModeButton = nullptr;
     ui::framework::Button* m_restartExplorerButton = nullptr;
 };

@@ -3,6 +3,7 @@
 #include <gp/base/core/scope.h>
 #include <gp/base/core/strings.h>
 #include <gp/contracts/settings/taskbar_transparency.h>
+#include <gp/ui/framework/controls/button.h>
 #include <gp/ui/framework/i18n.h>
 #include <gp/ui/framework/metrics.h>
 
@@ -16,6 +17,7 @@
 #include <chrono>
 #include <objbase.h>
 #include <string>
+#include <string_view>
 #include <thread>
 
 namespace
@@ -38,6 +40,8 @@ using gp::ui::framework::I18n;
 using gp::ui::framework::LanguagePreference;
 using gp::ui::framework::PreviewEffect;
 using gp::ui::framework::PreviewShape;
+using gp::ui::framework::SettingsExpander;
+using gp::ui::framework::Tr;
 
 TEST(WriteThrottlerTest, Enforces50MsIntervalAndFlushesFinalValue)
 {
@@ -210,6 +214,74 @@ TEST(TaskbarTransparencyVmTest, ReloadsOnExternalStoreModification)
     EXPECT_FALSE(vm.ReloadIfExternalChange());
 }
 
+template <class T> T* FindControl(gp::ui::framework::Element& root, std::wstring_view name)
+{
+    for (const auto& child : root.Children())
+    {
+        if (auto* control = dynamic_cast<T*>(child.get()); control && control->AccessibleName() == name)
+        {
+            return control;
+        }
+        if (auto* match = FindControl<T>(*child, name))
+        {
+            return match;
+        }
+    }
+    return nullptr;
+}
+
+TEST(TaskbarTransparencyPageTest, ExpanderDescriptionsTrackOverridesEffectsAndReset)
+{
+    ASSERT_EQ(I18n::Global().LoadFromResources(nullptr, LanguagePreference::EnUS), S_OK);
+    ConfigStore store(CreateMemoryBackend());
+    AppContext context;
+    context.configStore = &store;
+    context.interactive = false;
+    gp::ui::framework::StackPanel root;
+    TaskbarTransparencyPage page(context);
+    page.BuildContent(root);
+    const auto same = Tr("settings.common.same_as_desktop");
+    const auto acrylic = Tr("settings.taskbar.effect.acrylic");
+    auto* maximized = FindControl<SettingsExpander>(root, Tr("settings.taskbar.state.maximized"));
+    ASSERT_NE(maximized, nullptr);
+    EXPECT_EQ(maximized->Description(), acrylic);
+    page.OnShown();
+
+    for (const auto key : {"settings.taskbar.state.maximized", "settings.taskbar.state.start_open",
+                           "settings.taskbar.state.search_open", "settings.taskbar.state.task_view_open"})
+    {
+        const auto title = Tr(key);
+        auto* expander = FindControl<SettingsExpander>(root, title);
+        ASSERT_NE(expander, nullptr);
+        EXPECT_FALSE(expander->Expanded());
+        EXPECT_EQ(expander->Description(), expander == maximized ? acrylic : same);
+        auto* toggle = FindControl<gp::ui::framework::ToggleSwitch>(*expander, title);
+        auto* radios = FindControl<gp::ui::framework::RadioButtons>(*expander, Tr("settings.taskbar.effect.label"));
+        ASSERT_NE(toggle, nullptr);
+        ASSERT_NE(radios, nullptr);
+        expander->SetExpanded(true);
+        toggle->SetChecked(true);
+        EXPECT_EQ(expander->Description(), acrylic);
+        ASSERT_EQ(radios->Select(static_cast<size_t>(TaskbarEffect::Blur)), S_OK);
+        EXPECT_EQ(expander->Description(), Tr("settings.taskbar.effect.blur"));
+        toggle->SetChecked(false);
+        EXPECT_EQ(expander->Description(), same);
+        toggle->SetChecked(true);
+        expander->SetExpanded(false);
+        EXPECT_EQ(expander->Description(), Tr("settings.taskbar.effect.blur"));
+    }
+
+    auto* reset = FindControl<gp::ui::framework::Button>(root, Tr("settings.taskbar.reset_defaults"));
+    ASSERT_NE(reset, nullptr);
+    ASSERT_TRUE(reset->onClick);
+    reset->onClick();
+    EXPECT_EQ(maximized->Description(), acrylic);
+    auto* start = FindControl<SettingsExpander>(root, Tr("settings.taskbar.state.start_open"));
+    ASSERT_NE(start, nullptr);
+    EXPECT_EQ(start->Description(), same);
+    page.OnHidden();
+}
+
 TEST(TaskbarTransparencyPageTest, WatchesExternalRegistryChangesAndRefreshes)
 {
     ASSERT_EQ(I18n::Global().LoadFromResources(nullptr, LanguagePreference::ZhCN), S_OK);
@@ -239,15 +311,22 @@ TEST(TaskbarTransparencyPageTest, WatchesExternalRegistryChangesAndRefreshes)
     root.Arrange({0.0f, 0.0f, gp::ui::framework::metrics::kPageWidth, gp::ui::framework::metrics::kPageHeight});
 
     EXPECT_EQ(page.ViewModel().State().shape, TaskbarShape::FullWidth);
+    auto* search = FindControl<SettingsExpander>(root, Tr("settings.taskbar.state.search_open"));
+    ASSERT_NE(search, nullptr);
+    EXPECT_EQ(search->Description(), Tr("settings.common.same_as_desktop"));
 
     // 模拟外部进程写入同一注册表子树，验证 ConfigWatcher 自动刷新页面状态
     ConfigStore externalStore(CreateRegistryBackend(HKEY_CURRENT_USER, testSubKey));
     ASSERT_EQ(externalStore.Set(tt::kShape, TaskbarShape::CapsuleDock), S_OK);
     ASSERT_EQ(externalStore.Set(tt::kCapsuleCornerRadius, 36U), S_OK);
+    ASSERT_EQ(externalStore.Set(tt::kSearchOpenEffect, TaskbarEffect::SolidColor), S_OK);
+    ASSERT_EQ(externalStore.Set(tt::kSearchOpenOverride, true), S_OK);
     ASSERT_EQ(externalStore.BumpRevision(), S_OK);
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-    while (std::chrono::steady_clock::now() < deadline && page.ViewModel().State().shape != TaskbarShape::CapsuleDock)
+    const auto solid = Tr("settings.taskbar.effect.solid_color");
+    while (std::chrono::steady_clock::now() < deadline &&
+           (page.ViewModel().State().shape != TaskbarShape::CapsuleDock || search->Description() != solid))
     {
         MSG msg{};
         while (::PeekMessageW(&msg, nullptr, 0U, 0U, PM_REMOVE) != FALSE)
@@ -260,6 +339,7 @@ TEST(TaskbarTransparencyPageTest, WatchesExternalRegistryChangesAndRefreshes)
 
     EXPECT_EQ(page.ViewModel().State().shape, TaskbarShape::CapsuleDock);
     EXPECT_EQ(page.ViewModel().State().capsuleCornerRadius, 36U);
+    EXPECT_EQ(search->Description(), solid);
     page.OnHidden();
 }
 

@@ -20,6 +20,19 @@ void Press(Element& element, unsigned key)
     element.OnKey({key, false});
 }
 
+TEST(FrameworkControls, CardDescriptionUpdatesWithoutChangingTitle)
+{
+    SettingsCard card(L"", L"Title", L"Initial");
+    EXPECT_EQ(card.Description(), L"Initial");
+    card.SetDescription(L"Updated");
+    EXPECT_EQ(card.Description(), L"Updated");
+    card.SetDescription(L"Updated");
+    EXPECT_EQ(card.Description(), L"Updated");
+    card.SetDescription({});
+    EXPECT_TRUE(card.Description().empty());
+    EXPECT_EQ(card.AccessibleName(), L"Title");
+}
+
 TEST(FrameworkControls, ToggleRequiresReleaseInsideAndStopsAnimating)
 {
     ToggleSwitch toggle;

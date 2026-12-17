@@ -48,6 +48,12 @@ using ui::framework::ToggleSwitch;
 using ui::framework::Tr;
 using namespace ui::framework::metrics;
 
+void SetStatus(InfoBar& bar, SettingsCard& card, Severity severity, std::wstring message)
+{
+    bar.SetMessage(severity, message);
+    card.SetDescription(std::move(message));
+}
+
 [[nodiscard]] std::wstring ResolveSiblingPath(std::wstring_view fileName) noexcept
 {
     const auto dirRes = base::os::GetModuleDirectory(nullptr);
@@ -263,7 +269,10 @@ HRESULT RestartExplorer() noexcept
     return LaunchExplorerProcess();
 }
 
-GeneralPage::GeneralPage(AppContext& context) noexcept : m_context(context) {}
+GeneralPage::GeneralPage(AppContext& context, RegistrationQuery queryRegistration) noexcept
+    : m_context(context), m_queryRegistration(std::move(queryRegistration))
+{
+}
 
 std::wstring GeneralPage::Title() const
 {
@@ -389,18 +398,17 @@ void GeneralPage::BuildContent(Element& root)
 
     // 5. 早期加载注册状态 + 管理员修复
     AddChildElement<TextBlock>(root, Tr("settings.general.early_load.title"), TextLevel::Subtitle);
-    m_registrationBar = &AddChildElement<InfoBar>(root, Severity::Info, Tr("settings.general.early_load.missing"));
-    auto& regCard = AddChildElement<SettingsCard>(root, L"\uE90F", Tr("settings.general.early_load.title"),
-                                                  Tr("settings.general.early_load.missing"));
-    m_repairButton = &AddChildElement<Button>(regCard, Tr("settings.general.early_load.repair"), ButtonStyle::Accent);
+    m_registrationBar = &AddChildElement<InfoBar>(root, Severity::Info, L"");
+    m_registrationCard = &AddChildElement<SettingsCard>(root, L"\uE90F", Tr("settings.general.early_load.title"));
+    m_repairButton =
+        &AddChildElement<Button>(*m_registrationCard, Tr("settings.general.early_load.repair"), ButtonStyle::Accent);
     m_repairButton->onClick = [this] { HandleRepairRegistration(); };
 
     // 6. 安全模式状态 + 退出安全模式 + 立即重启资源管理器
     AddChildElement<TextBlock>(root, Tr("settings.general.safe_mode.title"), TextLevel::Subtitle);
-    m_safeModeBar = &AddChildElement<InfoBar>(root, Severity::Success, Tr("settings.general.safe_mode.inactive"));
-    auto& safeCard = AddChildElement<SettingsCard>(root, L"\uE7BA", Tr("settings.general.safe_mode.title"),
-                                                   Tr("settings.general.safe_mode.inactive"));
-    auto& safeActions = AddChildElement<StackPanel>(safeCard, Orientation::Horizontal, kGap);
+    m_safeModeBar = &AddChildElement<InfoBar>(root, Severity::Info, L"");
+    m_safeModeCard = &AddChildElement<SettingsCard>(root, L"\uE7BA", Tr("settings.general.safe_mode.title"));
+    auto& safeActions = AddChildElement<StackPanel>(*m_safeModeCard, Orientation::Horizontal, kGap);
     m_exitSafeModeButton = &AddChildElement<Button>(safeActions, Tr("settings.general.safe_mode.exit"));
     m_exitSafeModeButton->onClick = [this] { HandleExitSafeMode(); };
     m_restartExplorerButton =
@@ -455,40 +463,37 @@ void GeneralPage::RefreshFromSystem() noexcept
 
 void GeneralPage::RefreshRegistrationStatus() noexcept
 {
-    if (m_registrationBar == nullptr || m_repairButton == nullptr)
+    if (m_registrationBar == nullptr || m_registrationCard == nullptr || m_repairButton == nullptr)
     {
-        return;
-    }
-
-    if (!m_context.interactive)
-    {
-        m_registrationBar->SetMessage(Severity::Info, Tr("settings.general.early_load.missing"));
         return;
     }
 
     try
     {
-        const std::wstring loaderPath = ResolveSiblingPath(contracts::ids::kLoaderDllName);
-        const auto regRes = services::registration::QueryRegistration(loaderPath);
+        if (!m_context.interactive && !m_queryRegistration)
+        {
+            SetStatus(*m_registrationBar, *m_registrationCard, Severity::Info,
+                      Tr("settings.general.early_load.missing"));
+            return;
+        }
+
+        const auto regRes =
+            m_queryRegistration
+                ? m_queryRegistration()
+                : services::registration::QueryRegistration(ResolveSiblingPath(contracts::ids::kLoaderDllName));
         if (regRes.Failed())
         {
-            m_registrationBar->SetMessage(Severity::Warning, Tr("settings.general.early_load.query_failed"));
+            SetStatus(*m_registrationBar, *m_registrationCard, Severity::Warning,
+                      Tr("settings.general.early_load.query_failed"));
             m_repairButton->SetEnabled(true);
             return;
         }
 
         const auto& status = regRes.Value();
         const bool healthy = status.comRegistered && status.ssoRegistered && status.pathMatches;
-        if (healthy)
-        {
-            m_registrationBar->SetMessage(Severity::Success, Tr("settings.general.early_load.registered"));
-            m_repairButton->SetEnabled(false);
-        }
-        else
-        {
-            m_registrationBar->SetMessage(Severity::Warning, Tr("settings.general.early_load.missing"));
-            m_repairButton->SetEnabled(true);
-        }
+        SetStatus(*m_registrationBar, *m_registrationCard, healthy ? Severity::Success : Severity::Warning,
+                  Tr(healthy ? "settings.general.early_load.registered" : "settings.general.early_load.missing"));
+        m_repairButton->SetEnabled(!healthy);
     }
     catch (...)
     {
@@ -497,7 +502,8 @@ void GeneralPage::RefreshRegistrationStatus() noexcept
 
 void GeneralPage::RefreshSafeModeStatus() noexcept
 {
-    if (m_safeModeBar == nullptr || m_exitSafeModeButton == nullptr || m_context.configStore == nullptr)
+    if (m_safeModeBar == nullptr || m_safeModeCard == nullptr || m_exitSafeModeButton == nullptr ||
+        m_context.configStore == nullptr)
     {
         return;
     }
@@ -512,12 +518,12 @@ void GeneralPage::RefreshSafeModeStatus() noexcept
             message.append(L" ");
             message.append(Tr("settings.general.safe_mode.reason_prefix"));
             message.append(FormatSafeModeReason(status.reason));
-            m_safeModeBar->SetMessage(Severity::Warning, std::move(message));
+            SetStatus(*m_safeModeBar, *m_safeModeCard, Severity::Warning, std::move(message));
             m_exitSafeModeButton->SetEnabled(true);
         }
         else
         {
-            m_safeModeBar->SetMessage(Severity::Success, Tr("settings.general.safe_mode.inactive"));
+            SetStatus(*m_safeModeBar, *m_safeModeCard, Severity::Success, Tr("settings.general.safe_mode.inactive"));
             m_exitSafeModeButton->SetEnabled(false);
         }
     }
@@ -602,6 +608,8 @@ void GeneralPage::HandleRestartExplorer() noexcept
         if (SUCCEEDED(hr))
         {
             m_feedbackBar->SetMessage(Severity::Success, Tr("settings.general.safe_mode.restart_ok"));
+            RefreshRegistrationStatus();
+            RefreshSafeModeStatus();
         }
         else
         {

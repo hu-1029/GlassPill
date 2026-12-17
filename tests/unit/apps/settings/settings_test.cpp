@@ -41,6 +41,7 @@ using gp::apps::settings::FormatEngineStatus;
 using gp::apps::settings::FormatLoadPath;
 using gp::apps::settings::FormatSystemVersion;
 using gp::apps::settings::FormatVersionQuad;
+using gp::apps::settings::GeneralPage;
 using gp::apps::settings::kConsecutiveFailuresSetting;
 using gp::apps::settings::ParseSettingsCommandLine;
 using gp::apps::settings::RunElevatedHostRegister;
@@ -113,6 +114,68 @@ TEST(SettingsAppTest, PageRegistryOrderAndSelfTestLayoutSucceed)
     EXPECT_EQ(shell.ActiveIndex(), 0U);
 
     shell.RunSelfTestLayout();
+}
+
+void ExpectStatusCard(const gp::ui::framework::Element& root, std::wstring_view title, std::wstring_view expected)
+{
+    const auto children = root.Children();
+    for (size_t i = 1U; i < children.size(); ++i)
+    {
+        const auto* card = dynamic_cast<const gp::ui::framework::SettingsCard*>(children[i].get());
+        if (card && card->AccessibleName() == title)
+        {
+            const auto* bar = dynamic_cast<const gp::ui::framework::InfoBar*>(children[i - 1U].get());
+            ASSERT_NE(bar, nullptr);
+            EXPECT_EQ(bar->AccessibleName(), expected);
+            EXPECT_EQ(card->Description(), expected);
+            return;
+        }
+    }
+    FAIL() << "Missing status card: " << std::wstring(title);
+}
+
+TEST(SettingsAppTest, GeneralCardsFollowRegistrationAndSafeModeMessages)
+{
+    ASSERT_EQ(I18n::Global().LoadFromResources(nullptr, LanguagePreference::ZhCN), S_OK);
+    ConfigStore store(CreateMemoryBackend());
+    AppContext context;
+    context.configStore = &store;
+    context.interactive = false;
+    context.sharedStateName = UniqueObjectName(L"General");
+
+    using gp::services::registration::RegistrationStatus;
+    RegistrationStatus status;
+    status.comRegistered = true;
+    status.ssoRegistered = true;
+    bool queryFailed = false;
+    gp::ui::framework::StackPanel root;
+    GeneralPage page(context, [&]() -> gp::Result<RegistrationStatus> {
+        if (queryFailed)
+        {
+            return gp::Fail(E_ACCESSDENIED);
+        }
+        return status;
+    });
+    page.BuildContent(root);
+    const auto registration = Tr("settings.general.early_load.title");
+    const auto safeMode = Tr("settings.general.safe_mode.title");
+    page.OnShown();
+    ExpectStatusCard(root, registration, Tr("settings.general.early_load.missing"));
+    ExpectStatusCard(root, safeMode, Tr("settings.general.safe_mode.inactive"));
+
+    status.pathMatches = true;
+    ASSERT_EQ(store.Set(kForceSafeMode, true), S_OK);
+    page.OnShown();
+    ExpectStatusCard(root, registration, Tr("settings.general.early_load.registered"));
+    ExpectStatusCard(root, safeMode,
+                     Tr("settings.general.safe_mode.active") + L" " + Tr("settings.general.safe_mode.reason_prefix") +
+                         Tr("host.warning.safe_mode_user_forced"));
+
+    queryFailed = true;
+    ASSERT_EQ(ClearSafeModeFlags(store), S_OK);
+    page.OnShown();
+    ExpectStatusCard(root, registration, Tr("settings.general.early_load.query_failed"));
+    ExpectStatusCard(root, safeMode, Tr("settings.general.safe_mode.inactive"));
 }
 
 TEST(SettingsAppTest, EvaluatesAndClearsSafeModeAndBumpsRevision)

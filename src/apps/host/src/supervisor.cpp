@@ -142,6 +142,8 @@ void Supervisor::WatchExplorer()
     const auto pid = services::injector::FindShellExplorerPid();
     if (pid && (!m_process || pid.Value() != m_engine.ExplorerPid()))
     {
+        // 暂停只对原引擎实例有效，TaskbarCreated 可能先于旧进程退出通知到达。
+        m_tray.SetEffectsPaused(false);
         wil::unique_handle process(::OpenProcess(SYNCHRONIZE, FALSE, pid.Value()));
         if (!process)
         {
@@ -182,6 +184,7 @@ void Supervisor::UpdateWaitEntries()
 void Supervisor::OnExplorerExited()
 {
     GP_LOG_INFO("host", "explorer exited: pid={}", m_engine.ExplorerPid());
+    m_tray.SetEffectsPaused(false);
     m_engine.OnExplorerExited();
     m_process.reset();
     m_loop.SetDeadline(0, {});
@@ -208,6 +211,7 @@ void Supervisor::ReadStatus()
     }
     if (changes.safeMode)
     {
+        m_tray.SetEffectsPaused(false);
         m_tray.ShowWarning(base::i18n::GetString("host.warning.safe_mode_title"), SafeModeMessage(*changes.safeMode));
     }
     for (const auto& id : changes.faulted)

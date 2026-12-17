@@ -132,6 +132,15 @@ SettingsCard::SettingsCard(std::wstring icon, std::wstring title, std::wstring d
     SetFocusable(false);
 }
 
+void SettingsCard::SetDescription(std::wstring description)
+{
+    if (m_description != description)
+    {
+        m_description = std::move(description);
+        Invalidate();
+    }
+}
+
 SettingsExpander::SettingsExpander(std::wstring icon, std::wstring title, std::wstring description)
     : SettingsCard(std::move(icon), std::move(title), std::move(description))
 {

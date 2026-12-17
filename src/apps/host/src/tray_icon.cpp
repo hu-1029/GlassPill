@@ -164,6 +164,11 @@ void TrayIcon::SetTooltipKey(std::string_view key) noexcept
     RefreshTooltip();
 }
 
+void TrayIcon::SetEffectsPaused(bool paused) noexcept
+{
+    m_effectsPaused = paused;
+}
+
 void TrayIcon::RefreshTooltip() noexcept
 {
     if (!m_added || m_hwnd == nullptr)
@@ -321,7 +326,7 @@ void TrayIcon::ShowContextMenu(POINT anchor) noexcept
     (void)::AppendMenuW(menu.get(), MF_STRING, kMenuOpenSettings,
                         base::i18n::GetString("host.tray.open_settings").c_str());
     (void)::AppendMenuW(menu.get(), MF_SEPARATOR, 0U, nullptr);
-    (void)::AppendMenuW(menu.get(), MF_STRING | (m_effectsPaused ? MF_CHECKED : MF_UNCHECKED), kMenuTogglePause,
+    (void)::AppendMenuW(menu.get(), MF_STRING | (IsEffectsPaused() ? MF_CHECKED : MF_UNCHECKED), kMenuTogglePause,
                         base::i18n::GetString("host.tray.pause_effects").c_str());
     (void)::AppendMenuW(menu.get(), MF_STRING, kMenuReload, base::i18n::GetString("host.tray.reload").c_str());
     (void)::AppendMenuW(menu.get(), MF_STRING, kMenuExportDiagnostics,
@@ -346,10 +351,10 @@ void TrayIcon::ShowContextMenu(POINT anchor) noexcept
         }
         break;
     case kMenuTogglePause:
-        m_effectsPaused = !m_effectsPaused;
+        SetEffectsPaused(!IsEffectsPaused());
         if (m_callbacks.onTogglePause)
         {
-            m_callbacks.onTogglePause(m_effectsPaused);
+            m_callbacks.onTogglePause(IsEffectsPaused());
         }
         break;
     case kMenuReload:

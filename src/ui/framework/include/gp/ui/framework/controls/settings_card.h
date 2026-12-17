@@ -2,6 +2,7 @@
 #include <gp/ui/framework/controls/control.h>
 
 #include <string>
+#include <string_view>
 
 namespace gp::ui::framework
 {
@@ -10,6 +11,11 @@ class SettingsCard : public Control
 {
   public:
     SettingsCard(std::wstring icon, std::wstring title, std::wstring description = {});
+    void SetDescription(std::wstring description);
+    [[nodiscard]] std::wstring_view Description() const noexcept
+    {
+        return m_description;
+    }
 
   protected:
     bool CanAddChild() const noexcept override

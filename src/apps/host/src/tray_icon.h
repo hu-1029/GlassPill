@@ -50,6 +50,13 @@ class TrayIcon : private gp::base::core::NonCopyable
     void SetTooltipKey(std::string_view key) noexcept;
     void RefreshTooltip() noexcept;
 
+    /// 同步菜单勾选状态，不向引擎发送命令。
+    void SetEffectsPaused(bool paused) noexcept;
+    [[nodiscard]] bool IsEffectsPaused() const noexcept
+    {
+        return m_effectsPaused;
+    }
+
     /// 通过同一托盘图标发送一次警告气泡。
     void ShowWarning(std::wstring_view title, std::wstring_view message) noexcept;
 
