@@ -29,6 +29,7 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 # 引入项目自定义 CMake 模块并生成版本头文件目标
 gp_setup_version_target()
 include(GpCompilerOptions)
+include(GpI18n)
 include(GpModule)
 
 option(GP_BUILD_TESTS "Build unit tests" ON)

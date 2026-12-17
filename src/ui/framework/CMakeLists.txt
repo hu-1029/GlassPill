@@ -13,12 +13,14 @@ gp_add_library(
         src/controls.cpp
         src/element.cpp
         src/groups.cpp
+        src/i18n.cpp
         src/renderer.cpp
         src/text_layout.cpp
         src/theme.cpp
     PUBLIC_DEPS
         gp::base_core
         gp::base_config
+        gp::base_i18n
     PRIVATE_DEPS
         gp::base_os
         Microsoft::CppWinRT

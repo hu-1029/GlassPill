@@ -62,6 +62,7 @@
     "base/ipc": ["base/core", "base/os", "base/log"],
     "base/config": ["base/core", "base/os", "base/log"],
     "base/pe": ["base/core", "base/os", "base/log"],
+    "base/i18n": ["base/core", "base/log"],
 
     "contracts/ids": ["base/core"],
     "contracts/settings": ["base/core", "base/config", "contracts/ids"],

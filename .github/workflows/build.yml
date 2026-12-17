@@ -36,6 +36,12 @@ jobs:
       - name: 运行 check_deps 自测
         run: python -m unittest discover tools/check_deps/tests -v
 
+      - name: 运行多语言词条一致性检查 (i18n_check)
+        run: python scripts/i18n_check.py
+
+      - name: 运行 i18n_check 自测
+        run: python -m unittest discover scripts/tests -v
+
       - name: 安装固定版本 clang-format (18.x)
         run: python -m pip install --quiet "clang-format==18.*"
 

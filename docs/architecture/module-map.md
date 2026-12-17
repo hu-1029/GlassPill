@@ -35,7 +35,7 @@ flowchart TD
         contracts["ids / settings / ipc"]
     end
     subgraph L0["L0 base：与业务无关的基础库"]
-        base["core / os / log / ipc / config / pe"]
+        base["core / os / log / ipc / config / pe / i18n"]
     end
 
     loader --> runtime
@@ -78,6 +78,7 @@ flowchart TD
 | `base/ipc` | 共享内存、命名事件、命名管道的**通用**封装 | 具体消息内容（在 contracts/ipc 里） | `gp_base_ipc` |
 | `base/config` | 设置存储引擎：类型化读写、变更订阅（RegNotifyChangeKeyValue）、版本迁移框架 | 具体有哪些设置项（在 contracts/settings 里） | `gp_base_config` |
 | `base/pe` | PE 文件解析（节、导入导出表、PDB 身份）、模块身份标识、特征码扫描、符号偏移缓存与符号请求文件的编解码（explorer 内引擎和宿主**共用**） | 联网下载、解析 PDB | `gp_base_pe` |
+| `base/i18n` | 多语言 JSON 解析、嵌入 RCDATA 资源读取、系统语言自动推导、缺失键回退与轻量词条查询（供 `ui/framework` 与宿主共用） | 任何界面控件或业务文案硬编码 | `gp_base_i18n` |
 | `build_version`（生成物） | 由 `resources/version/version.json` 生成的 `gp/version.h`，任何层都可以依赖，视为 L0 | — | `gp_build_version` |
 
 ### L1 contracts：多个进程共享的「法律条文」，只有头文件

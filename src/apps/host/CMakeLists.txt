@@ -33,3 +33,4 @@ gp_add_executable(
 )
 
 target_include_directories(gp_host PRIVATE "${PROJECT_SOURCE_DIR}/resources/icons")
+gp_embed_i18n(gp_host)
