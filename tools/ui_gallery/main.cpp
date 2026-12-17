@@ -1,10 +1,14 @@
 #include <gp/ui/framework/app_window.h>
 #include <gp/ui/framework/controls/button.h>
 #include <gp/ui/framework/controls/check_box.h>
+#include <gp/ui/framework/controls/color_picker.h>
 #include <gp/ui/framework/controls/combo_box.h>
+#include <gp/ui/framework/controls/effect_preview.h>
 #include <gp/ui/framework/controls/info_bar.h>
 #include <gp/ui/framework/controls/navigation_view.h>
+#include <gp/ui/framework/controls/number_box.h>
 #include <gp/ui/framework/controls/settings_expander.h>
+#include <gp/ui/framework/controls/slider.h>
 #include <gp/ui/framework/controls/text_block.h>
 #include <gp/ui/framework/metrics.h>
 
@@ -47,6 +51,8 @@ void BuildInputs(Element& page)
     auto& radio =
         Add<RadioButtons>(page, std::vector<Choice>{{L"始终显示", {}}, {L"仅在活动时显示", {}}, {L"隐藏", {}}});
     Add<TextBlock>(page, L"此处的选择仅用于展示，不会修改系统设置。", TextLevel::Caption);
+    combo.SetAccessibleName(L"语言");
+    radio.SetAccessibleName(L"显示方式");
     toggle.onChanged = [&check](bool enabled) { check.SetEnabled(enabled); };
     primary.onClick = [&status] { status.SetMessage(Severity::Success, L"已应用本页的示例选项。"); };
     link.onClick = [&status] { status.SetMessage(Severity::Info, L"聚焦单选组后，按上下方向键切换选项。"); };
@@ -57,6 +63,34 @@ void BuildInputs(Element& page)
         radio.Select(0);
         status.SetMessage(Severity::Info, L"示例已重置。");
     };
+}
+
+void BuildAdvanced(Element& page)
+{
+    Add<TextBlock>(page, L"高级控件", TextLevel::Title);
+    auto& preview = Add<EffectPreview>(page);
+    auto& modes = Add<RadioButtons>(page, std::vector<Choice>{{L"透明", {}}, {L"纯色", {}}, {L"亚克力", {}}}, 2);
+    modes.SetAccessibleName(L"预览材质");
+    auto& picker =
+        Add<ColorPicker>(Add<SettingsCard>(page, L"", L"颜色", L"输入八位 HEX 或按 Esc 收起"), Color{24, 40, 86, 144});
+    picker.SetAccessibleName(L"任务栏颜色");
+    auto& slider = Add<Slider>(page, 0, 255, 1, 144);
+    slider.SetAccessibleName(L"不透明度");
+    auto& number =
+        Add<NumberBox>(Add<SettingsCard>(page, L"", L"不透明度", L"范围 0–255，输入后按回车"), 0, 255, 1, 144);
+    number.SetAccessibleName(L"不透明度");
+    modes.onChanged = [&](size_t index) { preview.SetEffect(static_cast<PreviewEffect>(index), picker.Value()); };
+    picker.onChanged = [&](Color color) {
+        slider.SetValue(color.a);
+        number.SetValue(color.a);
+        preview.SetEffect(static_cast<PreviewEffect>(modes.Selected()), color);
+    };
+    slider.onChanged = number.onChanged = [&](double value) {
+        auto color = picker.Value();
+        color.a = static_cast<uint8_t>(value);
+        picker.SetValue(color);
+    };
+    modes.onChanged(modes.Selected());
 }
 
 void BuildCards(Element& page)
@@ -99,15 +133,18 @@ class Gallery final : public Element
     {
         auto& rail = Add<StackPanel>(*this, Orientation::Vertical, kSection);
         Add<TextBlock>(rail, L"GlassPill", TextLevel::Subtitle);
-        auto& nav = Add<NavigationView>(
-            rail, std::vector<Choice>{{L"基础控件", L"\uE8A5"}, {L"设置卡片", L"\uE713"}, {L"状态提示", L"\uE946"}});
+        auto& nav = Add<NavigationView>(rail, std::vector<Choice>{{L"基础控件", L"\uE8A5"},
+                                                                  {L"设置卡片", L"\uE713"},
+                                                                  {L"状态提示", L"\uE946"},
+                                                                  {L"高级控件", L"\uE790"}});
         auto& pages = Add<Element>(*this);
-        for (auto build : {BuildInputs, BuildCards, BuildMessages})
+        for (auto build : {BuildInputs, BuildCards, BuildMessages, BuildAdvanced})
         {
             auto& scroll = Add<ScrollViewer>(pages);
             build(Add<StackPanel>(scroll, Orientation::Vertical, kInset));
             scroll.SetVisible(pages.Children().size() == 1);
         }
+        nav.SetAccessibleName(L"控件分类");
         nav.onChanged = [&pages](size_t index) {
             size_t i = 0;
             for (const auto& page : pages.Children())

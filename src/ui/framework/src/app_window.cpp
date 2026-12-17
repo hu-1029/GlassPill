@@ -1,6 +1,7 @@
 #include <gp/base/core/scope.h>
 #include <gp/ui/framework/app_window.h>
 
+#include "automation.h"
 #include "renderer.h"
 
 #include <wil/result.h>
@@ -164,7 +165,19 @@ struct AppWindow::Impl
         else
             event.action = MouseAction::Move;
         event.position = {m_dpi.ToDip(point.x), m_dpi.ToDip(point.y)};
+        if (auto* overlay = m_root->Overlay())
+        {
+            if (message == WM_MOUSEWHEEL)
+                return true;
+            if (message == WM_LBUTTONDOWN && !overlay->Bounds().Contains(event.position))
+            {
+                overlay->Dismiss();
+                return true;
+            }
+        }
         auto* hit = m_root->HitTest(event.position);
+        if (hit && hit->IsOverlay() && ::GetCapture() != m_window)
+            return true;
         if (message == WM_MOUSEMOVE)
         {
             TRACKMOUSEEVENT track{sizeof(TRACKMOUSEEVENT), TME_LEAVE, m_window, 0};
@@ -208,6 +221,10 @@ struct AppWindow::Impl
             return result;
         switch (message)
         {
+        case WM_GETOBJECT:
+            if (m_root && static_cast<LONG>(lParam) == UiaRootObjectId)
+                return ReturnAutomationRoot(window, wParam, lParam, *m_root);
+            break;
         case WM_NCCALCSIZE:
             if (wParam)
             {
@@ -273,10 +290,27 @@ struct AppWindow::Impl
         case WM_ENTERSIZEMOVE:
         case WM_KILLFOCUS:
             if (m_root)
+            {
+                if (auto* overlay = m_root->Overlay())
+                    overlay->Dismiss();
                 m_root->ClearFocus();
+            }
+            break;
+        case WM_CHAR:
+            if (m_root && m_root->Focused() && m_root->Focused()->OnChar(static_cast<wchar_t>(wParam)))
+                return 0;
             break;
         case WM_KEYDOWN:
         case WM_KEYUP:
+            if (wParam == VK_ESCAPE && message == WM_KEYDOWN && m_root && m_root->Overlay())
+            {
+                auto* overlay = m_root->Overlay();
+                auto* owner = overlay->Parent();
+                overlay->Dismiss();
+                if (owner)
+                    owner->Focus(true);
+                return 0;
+            }
             if (wParam == VK_TAB && m_root)
             {
                 if (message == WM_KEYDOWN)
@@ -290,6 +324,8 @@ struct AppWindow::Impl
                     return 0;
             break;
         case WM_DESTROY:
+            m_root.reset();
+            ::UiaReturnRawElementProvider(window, 0, 0, nullptr);
             ::PostQuitMessage(0);
             return 0;
         case WM_NCDESTROY:
@@ -369,14 +405,20 @@ HWND AppWindow::Handle() const noexcept
 }
 
 HRESULT AppWindow::SetContent(std::unique_ptr<Element> root) noexcept
+try
 {
     RETURN_HR_IF(E_HANDLE, !Handle());
     RETURN_HR_IF(E_INVALIDARG, !root);
-    root->m_window = Handle();
-    m_impl->m_root = std::move(root);
+    // 窗口拥有独立的片段根，即使内容本身是按钮也有独立的控件节点。
+    auto host = std::make_unique<Element>();
+    host->SetAccessibleName(m_impl->m_title);
+    host->m_window = Handle();
+    RETURN_IF_FAILED(host->AddChild(std::move(root)));
+    m_impl->m_root = std::move(host);
     m_impl->m_root->Invalidate();
     return S_OK;
 }
+CATCH_RETURN()
 
 HRESULT AppWindow::Show(int command) noexcept
 {

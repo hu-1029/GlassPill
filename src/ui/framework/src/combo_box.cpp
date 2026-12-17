@@ -197,6 +197,17 @@ ComboBox::ComboBox(std::vector<std::wstring> items, size_t selected)
     SetEnabled(!m_items.empty());
 }
 
+RECT ComboBox::ItemScreenBounds(size_t index) const noexcept
+{
+    RECT rect{};
+    if (!m_open || !m_popup || index < m_popup->m_first || index >= m_popup->m_first + m_popup->m_rows ||
+        !::GetWindowRect(m_popup->m_window, &rect))
+        return {};
+    rect.top += m_popup->m_dpi.ToPixels(kSmall + kRow * static_cast<float>(index - m_popup->m_first));
+    rect.bottom = rect.top + m_popup->m_dpi.ToPixels(kRow);
+    return rect;
+}
+
 ComboBox::~ComboBox() = default;
 
 HRESULT ComboBox::Open() noexcept

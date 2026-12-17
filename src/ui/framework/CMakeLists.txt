@@ -4,6 +4,11 @@ gp_add_library(
     NAME ui_framework
     SOURCES
         src/app_window.cpp
+        src/automation.cpp
+        src/color_model.cpp
+        src/color_picker.cpp
+        src/effect_preview.cpp
+        src/range_control.cpp
         src/combo_box.cpp
         src/controls.cpp
         src/element.cpp
@@ -23,6 +28,8 @@ gp_add_library(
         dwmapi
         dwrite
         dxgi
+        uiautomationcore
+        oleaut32
         user32
         windowsapp
 )

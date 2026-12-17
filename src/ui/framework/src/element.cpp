@@ -1,6 +1,8 @@
 #include <gp/base/core/scope.h>
 #include <gp/ui/framework/element.h>
 
+#include "automation.h"
+
 #include <wil/result.h>
 
 #include <algorithm>
@@ -51,6 +53,9 @@ void Element::SetVisible(bool visible) noexcept
 {
     if (m_visible != visible)
     {
+        if (!visible && !IsOverlay())
+            if (auto* popup = Overlay())
+                popup->Dismiss();
         m_visible = visible;
         if (!visible)
         {
@@ -77,6 +82,9 @@ void Element::SetEnabled(bool enabled) noexcept
 {
     if (enabled != m_enabled)
     {
+        if (!enabled)
+            if (auto* popup = Overlay())
+                popup->Dismiss();
         m_enabled = enabled;
         if (!enabled)
         {
@@ -105,6 +113,18 @@ void Element::UpdateHover(Element* hit) noexcept
         child->UpdateHover(hit);
 }
 
+Element* Element::Overlay() noexcept
+{
+    if (!Visible())
+        return nullptr;
+    if (m_overlay)
+        return this;
+    for (const auto& child : m_children)
+        if (auto* overlay = child->Overlay())
+            return overlay;
+    return nullptr;
+}
+
 bool Element::MoveFocus(bool reverse) noexcept
 {
     // 深度优先，跳过整棵不可用子树。记录首尾使正反向均可环绕。
@@ -127,7 +147,8 @@ bool Element::MoveFocus(bool reverse) noexcept
         for (const auto& child : node.m_children)
             self(self, *child);
     };
-    visit(visit, *this);
+    auto* overlay = Overlay();
+    visit(visit, overlay ? *overlay : *this);
     if (!target)
         target = reverse ? last : first;
     return target && target->Focus(true);
@@ -153,14 +174,31 @@ bool Element::Focus(bool keyboard) noexcept
             return false;
         root = node;
     }
-    if (!m_focused)
+    const bool changed = !m_focused;
+    if (changed)
+    {
+        if (auto* overlay = root->Overlay())
+        {
+            auto* ancestor = this;
+            while (ancestor && ancestor != overlay)
+                ancestor = ancestor->Parent();
+            if (!ancestor)
+                overlay->Dismiss();
+        }
         root->ClearFocus();
+    }
     m_focused = true;
     m_keyboard = keyboard;
     if (keyboard)
         for (auto* parent = m_parent; parent; parent = parent->m_parent)
+        {
+            if (parent->IsOverlay())
+                break;
             parent->BringIntoView(m_bounds);
+        }
     Invalidate();
+    if (changed)
+        RaiseAutomationFocus(*this);
     return true;
 }
 
@@ -226,17 +264,26 @@ void Element::Render(Canvas& canvas, const Theme& theme)
     };
     OnRender(canvas, theme);
     for (const auto& child : m_children)
-        child->Render(canvas, theme);
+        if (!child->IsOverlay())
+            child->Render(canvas, theme);
+    if (!m_parent && !IsOverlay())
+        if (auto* overlay = Overlay())
+            overlay->Render(canvas, theme);
 }
 
 Element* Element::HitTest(Point point) noexcept
 {
     if (!m_visible || !m_bounds.Contains(point))
         return nullptr;
+    if (!m_parent && !IsOverlay())
+        if (auto* overlay = Overlay())
+            if (auto* hit = overlay->HitTest(point))
+                return hit;
     // 后绘制的子项覆盖前面的子项，父级裁剪也限制命中范围。
     for (auto it = m_children.rbegin(); it != m_children.rend(); ++it)
-        if (auto* hit = (*it)->HitTest(point))
-            return hit;
+        if (!(*it)->IsOverlay())
+            if (auto* hit = (*it)->HitTest(point))
+                return hit;
     return this;
 }
 

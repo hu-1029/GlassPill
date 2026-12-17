@@ -40,6 +40,8 @@ class ComboBox final : public Control
     void Invoke(const Point*) override;
 
   private:
+    friend struct AutomationNode;
+    RECT ItemScreenBounds(size_t index) const noexcept;
     struct Popup;
     std::unique_ptr<Popup> m_popup;
     std::vector<std::wstring> m_items;

@@ -107,11 +107,13 @@ TextBlock::TextBlock(std::wstring text, TextLevel level, bool wrap, bool ellipsi
               false, wrap, ellipsis, level == TextLevel::Title || level == TextLevel::Subtitle},
       m_secondary(level == TextLevel::Caption)
 {
+    SetAccessibleName(m_text);
 }
 
 void TextBlock::SetText(std::wstring text)
 {
     m_text = std::move(text);
+    SetAccessibleName(m_text);
     Invalidate();
 }
 
@@ -128,7 +130,10 @@ void TextBlock::OnRender(Canvas& canvas, const Theme& theme)
                                : theme.text);
 }
 
-Button::Button(std::wstring text, ButtonStyle style) : m_text(std::move(text)), m_style(style) {}
+Button::Button(std::wstring text, ButtonStyle style) : m_text(std::move(text)), m_style(style)
+{
+    SetAccessibleName(m_text);
+}
 HyperlinkButton::HyperlinkButton(std::wstring text) : Button(std::move(text), ButtonStyle::Link) {}
 
 Size Button::OnMeasure(Size available)
@@ -158,6 +163,7 @@ void Button::Draw(Canvas& canvas, const Theme& theme)
 ToggleSwitch::ToggleSwitch(std::wstring label, bool checked)
     : m_label(std::move(label)), m_checked(checked), m_thumb(checked ? 1.0f : 0.0f)
 {
+    SetAccessibleName(m_label);
 }
 
 void ToggleSwitch::SetChecked(bool checked)
@@ -216,12 +222,16 @@ void CheckBox::DrawMark(Canvas& canvas, Rect rect, const Theme& theme)
         Icon(canvas, L"\uE73E", rect, Enabled() ? theme.onAccent : theme.disabledText, kBody);
 }
 
-InfoBar::InfoBar(Severity severity, std::wstring message) : m_severity(severity), m_message(std::move(message)) {}
+InfoBar::InfoBar(Severity severity, std::wstring message) : m_severity(severity), m_message(std::move(message))
+{
+    SetAccessibleName(m_message);
+}
 
 void InfoBar::SetMessage(Severity severity, std::wstring message)
 {
     m_severity = severity;
     m_message = std::move(message);
+    SetAccessibleName(m_message);
     Invalidate();
 }
 

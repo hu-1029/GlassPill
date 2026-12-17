@@ -10,6 +10,8 @@ inline constexpr float kButton = 32, kButtonMin = 80, kComboMin = 144, kRow = 36
 inline constexpr float kCheck = 20, kTrack = 40, kThumb = 12, kLargeThumb = 14, kIndicator = 3;
 inline constexpr float kItemWidth = 208, kInfoHeight = 52, kHeader = 40, kCaptionReserved = 168;
 inline constexpr float kPageWidth = 1040, kPageHeight = 760, kSidebar = 212;
+inline constexpr float kSliderHeight = 60, kValueWidth = 56, kPickerWidth = 312, kPreviewHeight = 144;
+inline constexpr unsigned kRecentCount = 6;
 inline constexpr unsigned kPopupRows = 8;
 inline constexpr float kTransitionSeconds = 0.15f;
 } // namespace gp::ui::framework::metrics

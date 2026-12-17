@@ -5,8 +5,11 @@
 #include <cstddef>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
+
+struct IRawElementProviderSimple;
 
 namespace gp::ui::framework
 {
@@ -124,6 +127,16 @@ class Element
     void UpdateHover(Element* hit) noexcept;
     virtual void CancelInput() noexcept {}
     virtual void BringIntoView(Rect) noexcept {}
+    // 浮层仍属于逻辑控件树，由根节点在所有普通子项之后绘制和优先命中。
+    Element* Overlay() noexcept;
+    bool IsOverlay() const noexcept
+    {
+        return m_overlay;
+    }
+    virtual void Dismiss() noexcept
+    {
+        SetVisible(false);
+    }
     void ClearFocus() noexcept;
     [[nodiscard]] Element* Focused() noexcept;
     void Invalidate() const noexcept;
@@ -132,6 +145,19 @@ class Element
     {
         return false;
     }
+    virtual bool OnChar(wchar_t)
+    {
+        return false;
+    }
+    void SetAccessibleName(std::wstring_view name)
+    {
+        m_name = name;
+    }
+    std::wstring_view AccessibleName() const noexcept
+    {
+        return m_name;
+    }
+    HRESULT GetAutomationProvider(IRawElementProviderSimple** provider) noexcept;
     virtual bool OnKey(const KeyEvent&)
     {
         return false;
@@ -141,6 +167,7 @@ class Element
 
   protected:
     [[nodiscard]] HWND Window() const noexcept;
+    bool m_overlay{};
     virtual void OnHover(bool) noexcept {}
     virtual void OnChildAdded(Element&) noexcept {}
     virtual Size OnMeasure(Size available);
@@ -157,6 +184,9 @@ class Element
 
   private:
     friend class AppWindow;
+    friend struct AutomationNode;
+    std::wstring m_name;
+    std::shared_ptr<int> m_automationId;
     HWND m_window{};
     Element* m_parent{};
     std::vector<std::unique_ptr<Element>> m_children;
@@ -230,3 +260,5 @@ class ScrollViewer final : public Element
     float m_offset{};
 };
 } // namespace gp::ui::framework
+
+namespace gp::ui::framework

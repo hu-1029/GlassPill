@@ -128,6 +128,7 @@ void NavigationView::Draw(Canvas& canvas, const Theme& theme)
 SettingsCard::SettingsCard(std::wstring icon, std::wstring title, std::wstring description)
     : m_icon(std::move(icon)), m_title(std::move(title)), m_description(std::move(description))
 {
+    SetAccessibleName(m_title);
     SetFocusable(false);
 }
 

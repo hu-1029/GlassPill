@@ -35,6 +35,7 @@ class Control : public Element
     void OnHover(bool hovered) noexcept override;
 
   private:
+    friend struct AutomationNode;
     void OnRender(Canvas& canvas, const Theme& theme) final;
     bool m_hovered{}, m_down{};
     unsigned m_key{};

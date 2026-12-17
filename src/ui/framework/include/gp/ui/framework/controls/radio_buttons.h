@@ -39,6 +39,7 @@ class RadioButtons : public Control
     Animation m_indicator;
 
   private:
+    friend struct AutomationNode;
     size_t m_selected;
 };
 } // namespace gp::ui::framework
