@@ -18,6 +18,8 @@ gp_add_executable(
         pages/diagnostics/diagnostics_page.cpp
         pages/general/general_page.cpp
         pages/taskbar_transparency/taskbar_transparency_page.cpp
+        pages/taskbar_transparency/taskbar_transparency_vm.cpp
+        pages/taskbar_transparency/write_throttler.cpp
     DEPS
         gp::base_config
         gp::base_core

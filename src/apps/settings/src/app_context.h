@@ -29,6 +29,8 @@ struct AppContext
     std::function<void()> onLanguageChanged;
     std::wstring sharedStateName = contracts::ids::kSharedStateName;
     std::wstring statusEventName = contracts::ids::kEngineStatusEvent;
+    HKEY configWatchRoot = HKEY_CURRENT_USER;
+    std::wstring configWatchSubKey = contracts::ids::kRegistryRoot;
     bool interactive = true;
 };
 

@@ -8,6 +8,7 @@ gp_add_test(
     NAME apps_settings
     SOURCES
         settings_test.cpp
+        taskbar_transparency_test.cpp
         "${_settings_root}/src/cli.cpp"
         "${_settings_root}/src/page_registry.cpp"
         "${_settings_root}/src/settings_shell.cpp"
@@ -16,6 +17,8 @@ gp_add_test(
         "${_settings_root}/pages/diagnostics/diagnostics_page.cpp"
         "${_settings_root}/pages/general/general_page.cpp"
         "${_settings_root}/pages/taskbar_transparency/taskbar_transparency_page.cpp"
+        "${_settings_root}/pages/taskbar_transparency/taskbar_transparency_vm.cpp"
+        "${_settings_root}/pages/taskbar_transparency/write_throttler.cpp"
     DEPS
         gp::base_config
         gp::base_core
@@ -31,6 +34,8 @@ gp_add_test(
         gp::services_registration
         gp::ui_framework
         WIL::WIL
+        advapi32
+        ole32
         rstrtmgr
         shell32
         user32
