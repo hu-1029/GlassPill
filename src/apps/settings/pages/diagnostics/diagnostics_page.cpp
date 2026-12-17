@@ -20,6 +20,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <string>
+#include <utility>
 
 namespace gp::apps::settings
 {
@@ -121,8 +122,7 @@ HRESULT OpenLogsDirectory(HWND ownerHwnd) noexcept
     std::error_code ec;
     (void)std::filesystem::create_directories(std::filesystem::path(logsDir), ec);
 
-    const HINSTANCE execRes =
-        ::ShellExecuteW(ownerHwnd, L"open", logsDir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    const HINSTANCE execRes = ::ShellExecuteW(ownerHwnd, L"open", logsDir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     if (reinterpret_cast<INT_PTR>(execRes) <= 32)
     {
         return E_FAIL;
@@ -216,10 +216,12 @@ void DiagnosticsPage::Refresh() noexcept
         if (m_statusBanner != nullptr)
         {
             const Severity severity = SeverityForEngineStatus(snapshot.available, snapshot.engine.status);
-            const std::wstring bannerMsg =
-                snapshot.available ? FormatEngineStatus(snapshot.engine.status)
-                                   : Tr("settings.diagnostics.shared_state_unavailable");
-            m_statusBanner->SetMessage(severity, bannerMsg);
+            std::wstring bannerMsg = Tr("settings.diagnostics.shared_state_unavailable");
+            if (snapshot.available)
+            {
+                bannerMsg = FormatEngineStatus(snapshot.engine.status);
+            }
+            m_statusBanner->SetMessage(severity, std::move(bannerMsg));
         }
 
         if (m_engineStatusText != nullptr)
@@ -315,8 +317,8 @@ void DiagnosticsPage::StartStatusSubscription() noexcept
             return;
         }
 
-        m_notifyHwnd = ::CreateWindowExW(0U, kNotifyWindowClass, L"", 0U, 0, 0, 0, 0, HWND_MESSAGE, nullptr,
-                                         wc.hInstance, this);
+        m_notifyHwnd =
+            ::CreateWindowExW(0U, kNotifyWindowClass, L"", 0U, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, this);
         if (m_notifyHwnd == nullptr)
         {
             return;
@@ -341,8 +343,8 @@ void DiagnosticsPage::StartStatusSubscription() noexcept
             const std::array<HANDLE, 2U> handles = {stopHandle, statusHandle};
             for (;;)
             {
-                const DWORD wait = ::WaitForMultipleObjects(static_cast<DWORD>(handles.size()), handles.data(), FALSE,
-                                                            INFINITE);
+                const DWORD wait =
+                    ::WaitForMultipleObjects(static_cast<DWORD>(handles.size()), handles.data(), FALSE, INFINITE);
                 if (wait == WAIT_OBJECT_0 + 1U)
                 {
                     (void)::PostMessageW(targetHwnd, kMsgRefreshDiagnostics, 0U, 0L);

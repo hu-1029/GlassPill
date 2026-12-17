@@ -400,8 +400,8 @@ std::wstring FormatDiagnosticsReport(const SharedStateSnapshot& snapshot, const 
     std::wstring report;
     report.append(L"GlassPill Diagnostics\r\n");
     report.append(L"=====================\r\n");
-    report.append(std::format(L"Settings Version : {} ({})\r\n", GP_VERSION_WSTRING,
-                              base::core::Utf8ToWide(GP_GIT_COMMIT)));
+    const std::wstring commit = base::core::Utf8ToWide(GP_GIT_COMMIT);
+    report.append(std::format(L"Settings Version : {} ({})\r\n", GP_VERSION_WSTRING, commit));
     if (osInfo != nullptr)
     {
         report.append(std::format(L"System Version   : {}\r\n", FormatSystemVersion(*osInfo)));

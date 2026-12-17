@@ -114,8 +114,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int showCommand)
     }
 
     bool alreadyRunning = false;
-    auto singletonRes =
-        gp::base::ipc::NamedMutex::Create(gp::contracts::ids::kSettingsSingletonMutex, &alreadyRunning);
+    auto singletonRes = gp::base::ipc::NamedMutex::Create(gp::contracts::ids::kSettingsSingletonMutex, &alreadyRunning);
     if (singletonRes.Failed())
     {
         return 1;
@@ -142,8 +141,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int showCommand)
     const HRESULT createHr = window.Create(gp::ui::framework::Tr("settings.app.title"), windowSize);
     if (FAILED(createHr))
     {
-        GP_LOG_ERROR("settings", "failed to create settings main window: hr=0x{:08X}",
-                     static_cast<uint32_t>(createHr));
+        GP_LOG_ERROR("settings", "failed to create settings main window: hr=0x{:08X}", static_cast<uint32_t>(createHr));
         return 1;
     }
 

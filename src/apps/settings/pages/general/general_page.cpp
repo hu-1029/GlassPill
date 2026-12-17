@@ -19,6 +19,7 @@
 #include <restartmanager.h>
 #include <shellapi.h>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace gp::apps::settings
@@ -333,12 +334,12 @@ void GeneralPage::BuildContent(Element& root)
     // 3. 界面语言（General.Language）
     auto& languageCard = AddChildElement<SettingsCard>(root, L"\uF2B7", Tr("settings.general.language.title"),
                                                        Tr("settings.general.language.desc"));
-    m_languageCombo = &AddChildElement<ComboBox>(languageCard,
-                                                 std::vector<std::wstring>{
-                                                     Tr("settings.general.language.auto"),
-                                                     Tr("settings.general.language.zh_cn"),
-                                                     Tr("settings.general.language.en_us"),
-                                                 });
+    std::vector<std::wstring> languageItems = {
+        Tr("settings.general.language.auto"),
+        Tr("settings.general.language.zh_cn"),
+        Tr("settings.general.language.en_us"),
+    };
+    m_languageCombo = &AddChildElement<ComboBox>(languageCard, std::move(languageItems));
     m_languageCombo->SetAccessibleName(Tr("settings.general.language.title"));
     m_languageCombo->onChanged = [this](size_t index) {
         if (m_syncing || m_context.configStore == nullptr || index > static_cast<size_t>(UiLanguage::EnUS))
@@ -362,16 +363,16 @@ void GeneralPage::BuildContent(Element& root)
     // 4. 日志级别（General.LogLevel）
     auto& logLevelCard = AddChildElement<SettingsCard>(root, L"\uE9F5", Tr("settings.general.log_level.title"),
                                                        Tr("settings.general.log_level.desc"));
-    m_logLevelCombo = &AddChildElement<ComboBox>(logLevelCard,
-                                                 std::vector<std::wstring>{
-                                                     Tr("settings.general.log_level.trace"),
-                                                     Tr("settings.general.log_level.debug"),
-                                                     Tr("settings.general.log_level.info"),
-                                                     Tr("settings.general.log_level.warn"),
-                                                     Tr("settings.general.log_level.error"),
-                                                     Tr("settings.general.log_level.fatal"),
-                                                     Tr("settings.general.log_level.off"),
-                                                 });
+    std::vector<std::wstring> logLevelItems = {
+        Tr("settings.general.log_level.trace"),
+        Tr("settings.general.log_level.debug"),
+        Tr("settings.general.log_level.info"),
+        Tr("settings.general.log_level.warn"),
+        Tr("settings.general.log_level.error"),
+        Tr("settings.general.log_level.fatal"),
+        Tr("settings.general.log_level.off"),
+    };
+    m_logLevelCombo = &AddChildElement<ComboBox>(logLevelCard, std::move(logLevelItems));
     m_logLevelCombo->SetAccessibleName(Tr("settings.general.log_level.title"));
     m_logLevelCombo->onChanged = [this](size_t index) {
         if (m_syncing || m_context.configStore == nullptr || index > static_cast<size_t>(LogLevel::Off))
