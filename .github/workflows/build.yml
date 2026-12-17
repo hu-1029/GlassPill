@@ -236,6 +236,26 @@ jobs:
           }
           Write-Output "GlassPill.exe /quit 正常退出（退出码 0）。"
 
+      - name: 验证 GlassPillSettings.exe --selftest 构建全部页面并正常退出
+        if: matrix.run_tests
+        run: |
+          $settingsExe = "build/${{ matrix.preset }}/bin/GlassPillSettings.exe"
+          if (-not (Test-Path $settingsExe)) {
+            Write-Error "找不到设置中心可执行文件: $settingsExe"
+            exit 1
+          }
+          $proc = Start-Process -FilePath $settingsExe -ArgumentList "--selftest" -PassThru
+          if (-not $proc.WaitForExit(15000)) {
+            $proc.Kill()
+            Write-Error "GlassPillSettings.exe --selftest 在 15 秒内未退出"
+            exit 1
+          }
+          if ($proc.ExitCode -ne 0) {
+            Write-Error "GlassPillSettings.exe --selftest 退出码异常: $($proc.ExitCode)"
+            exit 1
+          }
+          Write-Output "GlassPillSettings.exe --selftest 正常退出（退出码 0）。"
+
       - name: 运行单元测试 (${{ matrix.preset }})
         if: matrix.run_tests
         timeout-minutes: 10
