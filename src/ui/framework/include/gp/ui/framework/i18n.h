@@ -70,6 +70,7 @@ class I18n : private base::core::NonCopyable
     [[nodiscard]] static I18n& Global() noexcept;
 
   private:
+    friend struct ControlText;
     void NotifyIfLocaleChanged(Locale previousLocale, Locale currentLocale) noexcept;
 
     base::i18n::StringTable m_table;

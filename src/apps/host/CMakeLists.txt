@@ -16,13 +16,16 @@ gp_add_executable(
         src/supervisor.cpp
         src/tray_icon.cpp
     DEPS
+        gp::base_config
         gp::base_core
+        gp::base_i18n
         gp::base_ipc
         gp::base_log
         gp::base_os
         gp::build_version
         gp::contracts_ids
         gp::contracts_ipc
+        gp::contracts_settings
         gp::services_autostart
         gp::services_injector
         gp::services_registration

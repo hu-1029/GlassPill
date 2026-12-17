@@ -17,6 +17,7 @@ namespace gp::apps::host
 /// 托盘菜单动作回调集合。
 struct TrayIconCallbacks
 {
+    std::function<void()> onBeforeMenu;
     std::function<void()> onOpenSettings;
     std::function<void(bool paused)> onTogglePause;
     std::function<void()> onReload;
@@ -45,8 +46,9 @@ class TrayIcon : private gp::base::core::NonCopyable
     /// 主题切换后重新检测 SystemUsesLightTheme 并刷新深浅色图标。
     void RefreshThemeIcon() noexcept;
 
-    /// 更新托盘悬停提示文字。
-    void SetTooltip(std::wstring_view tooltip) noexcept;
+    /// 保留当前状态的词条键，切换语言时无需重新查询引擎。
+    void SetTooltipKey(std::string_view key) noexcept;
+    void RefreshTooltip() noexcept;
 
     /// 通过同一托盘图标发送一次警告气泡。
     void ShowWarning(std::wstring_view title, std::wstring_view message) noexcept;
@@ -65,7 +67,7 @@ class TrayIcon : private gp::base::core::NonCopyable
     bool m_added = false;
     bool m_useGuid = true;
     bool m_effectsPaused = false;
-    std::wstring m_tooltip = L"GlassPill";
+    std::string m_tooltipKey = "host.dialog.title";
     wil::unique_hicon m_icon;
     TrayIconCallbacks m_callbacks;
 };

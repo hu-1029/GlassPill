@@ -14,6 +14,7 @@ gp_add_test(
         "${_host_src}/message_window.cpp"
     DEPS
         gp::base_core
+        gp::base_i18n
         gp::base_ipc
         gp::base_log
         gp::base_os
@@ -26,4 +27,5 @@ gp_add_test(
 )
 
 target_include_directories(gp_test_apps_host PRIVATE "${_host_src}")
+gp_embed_i18n(gp_test_apps_host)
 add_dependencies(gp_test_apps_host gp_host)

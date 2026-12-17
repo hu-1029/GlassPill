@@ -40,7 +40,7 @@ struct ConflictScanResult
 /// 内部使用 EnumProcessModulesEx（PROCESS_QUERY_INFORMATION | PROCESS_VM_READ）与 Toolhelp32 快照，只读不修改其他软件。
 [[nodiscard]] ConflictScanResult DetectLiveConflicts(DWORD explorerPid) noexcept;
 
-/// 将冲突条目列表格式化为中文托盘提示文案：「检测到 xxx，可能与 GlassPill 的任务栏效果冲突」。
+/// 按当前语言将冲突条目列表格式化为托盘提示文案。
 /// 列表为空时返回空字符串；永不抛异常。
 [[nodiscard]] std::wstring FormatConflictWarningMessage(std::span<const DetectedConflict> conflicts) noexcept;
 

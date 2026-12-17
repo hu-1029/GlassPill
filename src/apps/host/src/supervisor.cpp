@@ -10,6 +10,7 @@
 
 #include "conflict_detector.h"
 #include "event_loop.h"
+#include "host_text.h"
 #include "tray_icon.h"
 
 #include <string>
@@ -24,26 +25,26 @@ namespace
 using contracts::ipc::EngineStatus;
 using contracts::ipc::SafeModeReason;
 
-std::wstring_view Tooltip(EngineStatus status) noexcept
+std::string_view TooltipKey(EngineStatus status) noexcept
 {
     switch (status)
     {
     case EngineStatus::NotLoaded:
-        return L"GlassPill · 引擎未加载";
+        return "host.tooltip.not_loaded";
     case EngineStatus::Starting:
-        return L"GlassPill · 引擎启动中";
+        return "host.tooltip.starting";
     case EngineStatus::Running:
-        return L"GlassPill · 引擎运行中";
+        return "host.tooltip.running";
     case EngineStatus::Degraded:
-        return L"GlassPill · 部分功能不可用";
+        return "host.tooltip.degraded";
     case EngineStatus::SafeMode:
-        return L"GlassPill · 安全模式";
+        return "host.tooltip.safe_mode";
     case EngineStatus::Stopping:
-        return L"GlassPill · 引擎停止中";
+        return "host.tooltip.stopping";
     case EngineStatus::Faulted:
-        return L"GlassPill · 引擎发生故障";
+        return "host.tooltip.faulted";
     default:
-        return L"GlassPill · 引擎状态未知";
+        return "host.tooltip.unknown";
     }
 }
 
@@ -53,25 +54,25 @@ std::wstring SafeModeMessage(SafeModeReason reason)
     switch (reason)
     {
     case SafeModeReason::CrashLoop:
-        text = L"资源管理器短时间内多次崩溃。";
+        text = base::i18n::GetString("host.warning.safe_mode_crash_loop");
         break;
     case SafeModeReason::ShiftKey:
-        text = L"启动时按住了 Shift 键。";
+        text = base::i18n::GetString("host.warning.safe_mode_shift_key");
         break;
     case SafeModeReason::UserForced:
-        text = L"已在设置中启用安全模式。";
+        text = base::i18n::GetString("host.warning.safe_mode_user_forced");
         break;
     case SafeModeReason::HostCommanded:
-        text = L"宿主请求进入安全模式。";
+        text = base::i18n::GetString("host.warning.safe_mode_host_commanded");
         break;
     case SafeModeReason::UnsupportedBuild:
-        text = L"当前 Windows 版本暂不受支持。";
+        text = base::i18n::GetString("host.warning.safe_mode_unsupported_build");
         break;
     default:
-        text = L"引擎未提供进入安全模式的原因。";
+        text = base::i18n::GetString("host.warning.safe_mode_unknown");
         break;
     }
-    return text + L"确认问题已解决后，请打开设置中心 → 退出安全模式。";
+    return text + L"\n" + base::i18n::GetString("host.warning.safe_mode_recovery_hint");
 }
 
 bool RegistrationMatches(std::wstring_view path) noexcept
@@ -161,7 +162,7 @@ void Supervisor::WatchExplorer()
     UpdateWaitEntries();
     if (m_engine.Phase() != AttachPhase::Stopped)
     {
-        m_tray.SetTooltip(m_process ? Tooltip(m_engine.Status()) : L"GlassPill · 等待资源管理器启动");
+        m_tray.SetTooltipKey(m_process ? TooltipKey(m_engine.Status()) : "host.tooltip.waiting_explorer");
     }
 }
 
@@ -185,7 +186,7 @@ void Supervisor::OnExplorerExited()
     m_process.reset();
     m_loop.SetDeadline(0, {});
     UpdateWaitEntries();
-    m_tray.SetTooltip(L"GlassPill · 等待资源管理器重启");
+    m_tray.SetTooltipKey("host.tooltip.waiting_restart");
 }
 
 void Supervisor::ReadStatus()
@@ -203,16 +204,17 @@ void Supervisor::ReadStatus()
     const auto changes = m_engine.OnEngineStatus(snapshot);
     if (changes.statusChanged)
     {
-        m_tray.SetTooltip(Tooltip(m_engine.Status()));
+        m_tray.SetTooltipKey(TooltipKey(m_engine.Status()));
     }
     if (changes.safeMode)
     {
-        m_tray.ShowWarning(L"GlassPill 已进入安全模式", SafeModeMessage(*changes.safeMode));
+        m_tray.ShowWarning(base::i18n::GetString("host.warning.safe_mode_title"), SafeModeMessage(*changes.safeMode));
     }
     for (const auto& id : changes.faulted)
     {
-        m_tray.ShowWarning(L"GlassPill 功能故障",
-                           L"功能“" + base::core::Utf8ToWide(id) + L"”运行出错，请检查设置或查看日志。");
+        m_tray.ShowWarning(
+            base::i18n::GetString("host.warning.feature_faulted_title"),
+            FormatHostText("host.warning.feature_faulted_body", L"{feature}", base::core::Utf8ToWide(id)));
     }
 }
 
@@ -266,9 +268,9 @@ void Supervisor::OnTimeout()
     if (m_engine.OnInjectionResult(pid, SUCCEEDED(hr), ::GetTickCount64()))
     {
         GP_LOG_WARN("host", "fallback stopped after three failures: pid={}, hr=0x{:08X}", pid, static_cast<DWORD>(hr));
-        m_tray.SetTooltip(L"GlassPill · 已停止自动加载");
-        m_tray.ShowWarning(L"GlassPill 引擎加载失败",
-                           L"已连续三次加载失败，自动重试已停止。请检查安装文件和宿主日志。");
+        m_tray.SetTooltipKey("host.tooltip.auto_load_stopped");
+        m_tray.ShowWarning(base::i18n::GetString("host.warning.load_failed_title"),
+                           base::i18n::GetString("host.warning.load_failed_body"));
     }
     ArmDeadline();
 }
@@ -313,7 +315,7 @@ void Supervisor::ScanConflicts(DWORD explorerPid) noexcept
         const std::wstring message = FormatConflictWarningMessage(newlyDetected);
         if (!message.empty())
         {
-            m_tray.ShowWarning(L"GlassPill 检测到冲突软件", message);
+            m_tray.ShowWarning(base::i18n::GetString("host.warning.conflict_title"), message);
         }
     }
 }

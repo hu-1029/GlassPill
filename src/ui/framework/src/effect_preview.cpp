@@ -1,6 +1,7 @@
 #include <gp/ui/framework/controls/effect_preview.h>
 
 #include "control_drawing.h"
+#include "control_text.h"
 
 #include <algorithm>
 
@@ -9,7 +10,7 @@ namespace gp::ui::framework
 using namespace metrics;
 EffectPreview::EffectPreview()
 {
-    SetAccessibleName(L"任务栏效果预览");
+    labels::kEffectPreview.Bind(*this);
 }
 
 void EffectPreview::SetEffect(PreviewEffect effect, Color tint) noexcept

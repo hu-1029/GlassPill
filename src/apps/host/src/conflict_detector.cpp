@@ -3,6 +3,8 @@
 #include <gp/base/core/strings.h>
 #include <gp/base/log/log.h>
 
+#include "host_text.h"
+
 #include <wil/resource.h>
 
 #include <algorithm>
@@ -409,7 +411,7 @@ std::wstring FormatConflictWarningMessage(std::span<const DetectedConflict> conf
             }
             if (!names.empty())
             {
-                names.append(L"、");
+                names.append(base::i18n::DefaultLocale() == base::i18n::Locale::ZhCN ? L"、" : L", ");
             }
             names.append(conflicts[i].displayName);
         }
@@ -419,7 +421,7 @@ std::wstring FormatConflictWarningMessage(std::span<const DetectedConflict> conf
             return {};
         }
 
-        return L"检测到 " + names + L"，可能与 GlassPill 的任务栏效果冲突";
+        return FormatHostText("host.warning.conflict_body", L"{software}", names);
     }
     catch (...)
     {

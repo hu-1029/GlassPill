@@ -1,6 +1,9 @@
+#include <gp/base/core/scope.h>
+#include <gp/base/i18n/i18n.h>
 #include <gp/contracts/ipc/shared_state.h>
 
 #include "conflict_detector.h"
+#include "host_text.h"
 
 #include <gtest/gtest.h>
 
@@ -145,8 +148,15 @@ TEST(ConflictDetectorTest, DetectsTaskbarTweakerProcessesAndDeduplicatesAcrossSo
     ASSERT_EQ(result.conflicts.size(), 5U);
 }
 
-TEST(ConflictDetectorTest, FormatsChineseWarningMessageForSingleAndMultipleConflicts)
+TEST(ConflictDetectorTest, FormatsLocalizedWarningMessageForSingleAndMultipleConflicts)
 {
+    namespace i18n = gp::base::i18n;
+    GP_SCOPE_EXIT
+    {
+        i18n::ResetDefaultTable();
+    };
+    ASSERT_TRUE(i18n::InitializeDefaultTable().Ok());
+    i18n::SetDefaultLocale(i18n::Locale::ZhCN);
     const std::array<DetectedConflict, 1U> single = {
         DetectedConflict{kConflictTranslucentTB, L"TranslucentTB", L"TranslucentTB.exe"},
     };
@@ -158,6 +168,34 @@ TEST(ConflictDetectorTest, FormatsChineseWarningMessageForSingleAndMultipleConfl
     };
     EXPECT_EQ(FormatConflictWarningMessage(multiple),
               L"检测到 StartAllBack、TranslucentTB，可能与 GlassPill 的任务栏效果冲突");
+
+    i18n::SetDefaultLocale(i18n::Locale::EnUS);
+    EXPECT_EQ(FormatConflictWarningMessage(single),
+              L"Detected TranslucentTB, which may conflict with GlassPill taskbar effects");
+    EXPECT_EQ(FormatConflictWarningMessage(multiple),
+              L"Detected StartAllBack, TranslucentTB, which may conflict with GlassPill taskbar effects");
+}
+
+TEST(HostTextTest, SubstitutesVersionAndFeatureInBothLanguages)
+{
+    namespace i18n = gp::base::i18n;
+    using gp::apps::host::FormatHostText;
+    GP_SCOPE_EXIT
+    {
+        i18n::ResetDefaultTable();
+    };
+    ASSERT_TRUE(i18n::InitializeDefaultTable().Ok());
+    for (auto locale : {i18n::Locale::ZhCN, i18n::Locale::EnUS})
+    {
+        i18n::SetDefaultLocale(locale);
+        const auto about = FormatHostText("host.dialog.about_body", L"{version}", L"1.2.3");
+        EXPECT_NE(about.find(L"1.2.3"), std::wstring::npos);
+        EXPECT_NE(about.find(L"GlassPill.exe"), std::wstring::npos);
+        EXPECT_EQ(about.find(L"{version}"), std::wstring::npos);
+        const auto fault = FormatHostText("host.warning.feature_faulted_body", L"{feature}", L"taskbar_transparency");
+        EXPECT_NE(fault.find(L"taskbar_transparency"), std::wstring::npos);
+        EXPECT_EQ(fault.find(L"{feature}"), std::wstring::npos);
+    }
 }
 
 TEST(ConflictDetectorTest, LiveScanWithZeroExplorerPidDoesNotCrash)

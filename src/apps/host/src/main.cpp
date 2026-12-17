@@ -1,3 +1,5 @@
+#include <gp/base/config/backend.h>
+#include <gp/base/config/config_store.h>
 #include <gp/base/core/scope.h>
 #include <gp/base/core/win32.h>
 #include <gp/base/ipc/named_objects.h>
@@ -8,6 +10,7 @@
 #include <gp/base/os/process.h>
 #include <gp/contracts/ids/ids.h>
 #include <gp/contracts/ipc/shared_state.h>
+#include <gp/contracts/settings/general.h>
 #include <gp/services/injector/injector.h>
 #include <gp/services/registration/registration.h>
 #include <gp/services/symbol_resolver/request_processor.h>
@@ -16,6 +19,7 @@
 #include "cli.h"
 #include "event_loop.h"
 #include "host_ipc.h"
+#include "host_text.h"
 #include "message_window.h"
 #include "supervisor.h"
 #include "tray_icon.h"
@@ -44,6 +48,7 @@ using gp::apps::host::SendHostCommand;
 using gp::apps::host::SystemCheckDecision;
 using gp::apps::host::TrayIcon;
 using gp::apps::host::TrayIconCallbacks;
+using gp::base::i18n::GetString;
 
 void InitializeHostLogging() noexcept
 {
@@ -189,8 +194,8 @@ void LaunchSettingsApp(HWND ownerHwnd) noexcept
     if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0U)
     {
         GP_LOG_INFO("host", "settings executable not found yet: '{}'", settingsPath);
-        ::MessageBoxW(ownerHwnd, L"设置中心（GlassPillSettings.exe）尚未安装。", L"GlassPill",
-                      MB_OK | MB_ICONINFORMATION);
+        ::MessageBoxW(ownerHwnd, GetString("host.dialog.settings_not_found").c_str(),
+                      GetString("host.dialog.title").c_str(), MB_OK | MB_ICONINFORMATION);
         return;
     }
 
@@ -199,11 +204,8 @@ void LaunchSettingsApp(HWND ownerHwnd) noexcept
 
 void ShowAboutDialog(HWND ownerHwnd) noexcept
 {
-    std::wstring text = L"GlassPill 宿主程序\n版本：";
-    text.append(GP_VERSION_WSTRING);
-    text.append(L"\n\n说明：「退出」默认仅退出托盘宿主程序（GlassPill.exe），\n");
-    text.append(L"已加载的任务栏与桌面外观效果不依赖宿主常驻，将继续保持运行。");
-    ::MessageBoxW(ownerHwnd, text.c_str(), L"关于 GlassPill", MB_OK | MB_ICONINFORMATION);
+    const auto text = gp::apps::host::FormatHostText("host.dialog.about_body", L"{version}", GP_VERSION_WSTRING);
+    ::MessageBoxW(ownerHwnd, text.c_str(), GetString("host.dialog.about_title").c_str(), MB_OK | MB_ICONINFORMATION);
 }
 
 void ForwardCommandToExistingInstance(HostMessageCommand command) noexcept
@@ -252,12 +254,21 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         return HandleRegistrationCommand(cli.action == HostCommandAction::Register);
     }
 
+    const gp::base::config::ConfigStore store(
+        gp::base::config::CreateRegistryBackend(HKEY_CURRENT_USER, gp::contracts::ids::kRegistryRoot));
+    const auto readLanguage = [&store] {
+        const auto language = store.Get(gp::contracts::settings::general::kLanguage);
+        return gp::base::i18n::LanguagePreferenceFromCode(static_cast<uint32_t>(language));
+    };
+    (void)gp::base::i18n::InitializeDefaultTable(instance, readLanguage());
+
     const auto osInfoRes = gp::base::os::QueryOsInfo();
     const uint32_t osBuild = osInfoRes.Ok() ? osInfoRes.Value().build : 0U;
     const SystemCheckDecision decision = EvaluateSystemRequirement(osBuild, cli.autostart);
     if (decision == SystemCheckDecision::ShowErrorAndExit)
     {
-        ::MessageBoxW(nullptr, L"本软件需要 Windows 11 22H2 或更高版本", L"GlassPill", MB_OK | MB_ICONERROR);
+        ::MessageBoxW(nullptr, GetString("host.dialog.win11_required").c_str(), GetString("host.dialog.title").c_str(),
+                      MB_OK | MB_ICONERROR);
         return 1;
     }
     if (decision == SystemCheckDecision::SilentExit)
@@ -302,6 +313,20 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     gp::services::symbol_resolver::RequestProcessor symbolResolver;
     gp::apps::host::Supervisor supervisor(eventLoop, trayIcon);
 
+    // 只在用户打开菜单或请求重载时读取偏好，复用启动时加载的双语资源。
+    const auto refreshLanguage = [&] {
+        const auto locale = gp::base::i18n::ResolveLocale(readLanguage());
+        if (locale != gp::base::i18n::DefaultLocale())
+        {
+            gp::base::i18n::SetDefaultLocale(locale);
+            trayIcon.RefreshTooltip();
+        }
+    };
+    const auto reloadSettings = [&] {
+        refreshLanguage();
+        (void)SendHostCommand(gp::contracts::ipc::HostCommand::ReloadSettings);
+    };
+
     MessageWindowCallbacks windowCallbacks;
     windowCallbacks.onTaskbarCreated = [&] {
         trayIcon.OnTaskbarCreated();
@@ -328,7 +353,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
             LaunchSettingsApp(messageWindow.BroadcastHwnd());
             break;
         case HostMessageCommand::ReloadSettings:
-            (void)SendHostCommand(gp::contracts::ipc::HostCommand::ReloadSettings);
+            reloadSettings();
             break;
         default:
             break;
@@ -343,16 +368,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     }
 
     TrayIconCallbacks trayCallbacks;
+    trayCallbacks.onBeforeMenu = refreshLanguage;
     trayCallbacks.onOpenSettings = [&messageWindow] { LaunchSettingsApp(messageWindow.BroadcastHwnd()); };
     trayCallbacks.onTogglePause = [](bool paused) {
         const auto cmd = paused ? gp::contracts::ipc::HostCommand::StopAllFeatures
                                 : gp::contracts::ipc::HostCommand::StartAllFeatures;
         (void)SendHostCommand(cmd);
     };
-    trayCallbacks.onReload = [] { (void)SendHostCommand(gp::contracts::ipc::HostCommand::ReloadSettings); };
+    trayCallbacks.onReload = reloadSettings;
     trayCallbacks.onExportDiagnostics = [&messageWindow] {
-        ::MessageBoxW(messageWindow.BroadcastHwnd(), L"导出诊断信息功能将在后续版本中提供。", L"GlassPill",
-                      MB_OK | MB_ICONINFORMATION);
+        ::MessageBoxW(messageWindow.BroadcastHwnd(), GetString("host.dialog.export_coming_soon").c_str(),
+                      GetString("host.dialog.title").c_str(), MB_OK | MB_ICONINFORMATION);
     };
     trayCallbacks.onAbout = [&messageWindow] { ShowAboutDialog(messageWindow.BroadcastHwnd()); };
     trayCallbacks.onQuit = [&eventLoop] { eventLoop.RequestQuit(0); };
@@ -371,7 +397,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     if (FAILED(supervisorHr))
     {
         GP_LOG_WARN("host", "engine supervision unavailable: 0x{:08X}", static_cast<DWORD>(supervisorHr));
-        trayIcon.SetTooltip(L"GlassPill · 无法连接引擎");
+        trayIcon.SetTooltipKey("host.tooltip.disconnected");
     }
 
     // 启动初始化完成后执行一次工作集修剪，回收一次性初始化页（无定时轮询）。

@@ -13,6 +13,8 @@ struct IRawElementProviderSimple;
 
 namespace gp::ui::framework
 {
+struct ControlText;
+
 // 布局、绘制和输入共用客户区 DIP 坐标，边界右侧和下侧不包含在内。
 struct Point
 {
@@ -152,11 +154,9 @@ class Element
     void SetAccessibleName(std::wstring_view name)
     {
         m_name = name;
+        m_defaultName = nullptr;
     }
-    std::wstring_view AccessibleName() const noexcept
-    {
-        return m_name;
-    }
+    std::wstring_view AccessibleName() const noexcept;
     HRESULT GetAutomationProvider(IRawElementProviderSimple** provider) noexcept;
     virtual bool OnKey(const KeyEvent&)
     {
@@ -167,6 +167,7 @@ class Element
 
   protected:
     [[nodiscard]] HWND Window() const noexcept;
+    const ControlText* m_defaultName{};
     bool m_overlay{};
     virtual void OnHover(bool) noexcept {}
     virtual void OnChildAdded(Element&) noexcept {}
@@ -185,7 +186,8 @@ class Element
   private:
     friend class AppWindow;
     friend struct AutomationNode;
-    std::wstring m_name;
+    friend struct ControlText;
+    mutable std::wstring m_name;
     std::shared_ptr<int> m_automationId;
     HWND m_window{};
     Element* m_parent{};

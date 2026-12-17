@@ -138,7 +138,8 @@ HyperlinkButton::HyperlinkButton(std::wstring text) : Button(std::move(text), Bu
 
 Size Button::OnMeasure(Size available)
 {
-    const auto width = MeasureText(m_text, available, {kBody}).width;
+    const auto width =
+        MeasureText(m_defaultName ? AccessibleName() : std::wstring_view(m_text), available, {kBody}).width;
     return {std::min(available.width, std::max(kButtonMin, width + 2 * kPadding)), kButton};
 }
 
@@ -157,7 +158,8 @@ void Button::Draw(Canvas& canvas, const Theme& theme)
     else if (Hovered() || Pressed())
         canvas.Rounded(Bounds(), kRadius, Pressed() ? theme.controlPressed : theme.selection);
     const Color text = !Enabled() ? theme.disabledText : link ? theme.link : accent ? theme.onAccent : theme.text;
-    canvas.Label(m_text, Inset(Bounds(), kGap, 0), {kBody, true}, text);
+    canvas.Label(m_defaultName ? AccessibleName() : std::wstring_view(m_text), Inset(Bounds(), kGap, 0), {kBody, true},
+                 text);
 }
 
 ToggleSwitch::ToggleSwitch(std::wstring label, bool checked)

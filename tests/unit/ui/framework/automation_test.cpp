@@ -1,3 +1,4 @@
+#include <gp/base/core/scope.h>
 #include <gp/ui/framework/controls/button.h>
 #include <gp/ui/framework/controls/check_box.h>
 #include <gp/ui/framework/controls/color_picker.h>
@@ -5,11 +6,13 @@
 #include <gp/ui/framework/controls/number_box.h>
 #include <gp/ui/framework/controls/radio_buttons.h>
 #include <gp/ui/framework/controls/slider.h>
+#include <gp/ui/framework/i18n.h>
 
 #include <gtest/gtest.h>
 
 #include <Objbase.h>
 #include <UIAutomation.h>
+#include <vector>
 #include <wrl/client.h>
 
 namespace gp::ui::framework
@@ -87,6 +90,38 @@ TEST(Automation, DirectPropertiesFocusHitTestAndFragmentLifetime)
     root.ClearChildren();
     EXPECT_EQ(action->Invoke(), UIA_E_ELEMENTNOTAVAILABLE);
     EXPECT_EQ(provider->GetPropertyValue(UIA_NamePropertyId, &value), UIA_E_ELEMENTNOTAVAILABLE);
+}
+
+TEST(Automation, UnnamedControlsFollowLanguageWithoutExposingResourceKeys)
+{
+    auto& global = I18n::Global();
+    global.Reset();
+    GP_SCOPE_EXIT
+    {
+        global.Reset();
+    };
+    ToggleSwitch toggle;
+    CheckBox check(L"");
+    ComboBox combo(std::vector<std::wstring>{});
+    RadioButtons radio(std::vector<Choice>{});
+    const auto expectName = [](Element& element, const wchar_t* expected) {
+        auto provider = ProviderOf(element);
+        ASSERT_NE(provider.Get(), nullptr);
+        VARIANT value{};
+        ASSERT_EQ(provider->GetPropertyValue(UIA_NamePropertyId, &value), S_OK);
+        ASSERT_EQ(value.vt, VT_BSTR);
+        EXPECT_STREQ(value.bstrVal, expected);
+        ::VariantClear(&value);
+    };
+    expectName(toggle, L"开关");
+    expectName(check, L"复选框");
+    expectName(combo, L"下拉列表");
+    expectName(radio, L"选项");
+    ASSERT_EQ(global.LoadFromResources(nullptr, LanguagePreference::EnUS), S_OK);
+    expectName(toggle, L"Switch");
+    expectName(check, L"Check box");
+    expectName(combo, L"Combo box");
+    expectName(radio, L"Options");
 }
 
 TEST(Automation, ToggleRangeAndHexCallTheSameControls)

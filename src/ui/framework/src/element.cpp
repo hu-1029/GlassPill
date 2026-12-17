@@ -2,6 +2,7 @@
 #include <gp/ui/framework/element.h>
 
 #include "automation.h"
+#include "control_text.h"
 
 #include <wil/result.h>
 
@@ -39,6 +40,14 @@ void Element::ClearChildren() noexcept
 {
     m_children.clear();
     Invalidate();
+}
+
+std::wstring_view Element::AccessibleName() const noexcept
+{
+    // 语言切换不会重建控件树。仅默认名称随语言变化，显式设置的名称由调用方管理。
+    if (m_defaultName)
+        return m_defaultName->Resolve(m_name);
+    return m_name;
 }
 
 void Element::Invalidate() const noexcept

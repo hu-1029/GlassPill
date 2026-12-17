@@ -4,6 +4,7 @@
 #include <gp/ui/framework/controls/slider.h>
 
 #include "control_drawing.h"
+#include "control_text.h"
 
 #include <wil/result.h>
 
@@ -47,23 +48,24 @@ enum class Channel
 class ColorBar final : public Slider
 {
   public:
-    ColorBar(Channel channel, std::wstring_view name, const Hsv& model)
+    ColorBar(Channel channel, const ControlText& name, const Hsv& model)
         : Slider(0, channel == Channel::Hue     ? 359
                     : channel == Channel::Alpha ? 255
                                                 : 100),
           m_channel(channel), m_model(model)
     {
-        SetAccessibleName(name);
+        name.Bind(*this);
     }
 
   private:
+    static constexpr float kLabelWidth = kValueWidth + kPadding;
     Channel m_channel;
     const Hsv& m_model;
     Rect Track() const noexcept override
     {
         const auto rect = Bounds();
-        return {rect.x + kValueWidth, rect.y + (rect.height - kPadding) / 2,
-                std::max(0.f, rect.width - 2 * kValueWidth), kPadding};
+        return {rect.x + kLabelWidth, rect.y + (rect.height - kPadding) / 2,
+                std::max(0.f, rect.width - kLabelWidth - kValueWidth), kPadding};
     }
     Color Sample(double fraction) const noexcept
     {
@@ -97,9 +99,10 @@ class ColorBar final : public Slider
         const Rect mark{track.x + Fraction() * track.width - kSmall, track.y - kSmall, kGap, track.height + 2 * kSmall};
         canvas.Rounded(mark, kRadius, theme.popup, theme.focus, kFocus);
         auto label = Bounds();
-        label.width = kValueWidth;
+        label.width = kLabelWidth;
         canvas.Label(AccessibleName(), label, {kCaption}, theme.text);
         label.x = track.x + track.width;
+        label.width = kValueWidth;
         canvas.Label(std::to_wstring(static_cast<int>(Value())), label, {kCaption, true}, theme.text);
     }
 };
@@ -245,10 +248,11 @@ struct ColorPicker::Panel final : Element
     {
         m_overlay = true;
         SetVisible(false);
-        SetAccessibleName(L"选择颜色");
-        m_bars = {Add<ColorBar>(Channel::Hue, L"色相", m_model), Add<ColorBar>(Channel::Saturation, L"饱和度", m_model),
-                  Add<ColorBar>(Channel::Brightness, L"明度", m_model),
-                  Add<ColorBar>(Channel::Alpha, L"Alpha", m_model)};
+        labels::kTitle.Bind(*this);
+        m_bars = {Add<ColorBar>(Channel::Hue, labels::kHue, m_model),
+                  Add<ColorBar>(Channel::Saturation, labels::kSaturation, m_model),
+                  Add<ColorBar>(Channel::Brightness, labels::kBrightness, m_model),
+                  Add<ColorBar>(Channel::Alpha, labels::kAlpha, m_model)};
         for (size_t i = 0; i < m_bars.size(); ++i)
             m_bars[i]->onChanged = [this, i](double value) {
                 if (m_syncing)
@@ -283,7 +287,8 @@ struct ColorPicker::Panel final : Element
             button = Add<RecentButton>();
             button->onClick = [this, button] { m_owner.SetValue(button->color); };
         }
-        m_done = Add<Button>(L"完成", ButtonStyle::Accent);
+        m_done = Add<Button>(L"", ButtonStyle::Accent);
+        labels::kDone.Bind(*m_done);
         m_done->onClick = [this] {
             m_owner.Close();
             m_owner.Focus(true);
@@ -335,14 +340,15 @@ struct ColorPicker::Panel final : Element
         auto area = Inset(Bounds(), kPadding, kPadding);
         area.height /= 7;
         area.y += 5 * area.height;
-        canvas.Label(m_owner.Recent().empty() ? L"暂无最近使用的颜色" : L"最近使用", area, {kCaption},
-                     theme.textSecondary);
+        const auto& label = m_owner.Recent().empty() ? labels::kNoRecent : labels::kRecent;
+        std::wstring text;
+        canvas.Label(label.Resolve(text), area, {kCaption}, theme.textSecondary);
     }
 };
 
 ColorPicker::ColorPicker(Color color) : m_color(color)
 {
-    SetAccessibleName(L"颜色");
+    labels::kName.Bind(*this);
     THROW_IF_FAILED(AddChild(std::make_unique<Panel>(*this)));
 }
 

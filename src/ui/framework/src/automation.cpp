@@ -13,6 +13,8 @@
 #include <gp/ui/framework/controls/text_block.h>
 #include <gp/ui/framework/dpi.h>
 
+#include "control_text.h"
+
 #include <wil/result.h>
 
 #include <algorithm>
@@ -141,7 +143,7 @@ struct AutomationNode
     {
         As<Control>()->Invoke(nullptr);
     }
-    std::wstring_view Name() const noexcept
+    std::wstring_view Name(std::wstring& storage) const noexcept
     {
         if (item != kSelf)
         {
@@ -149,18 +151,18 @@ struct AutomationNode
                 return combo->m_items[item];
             return As<RadioButtons>()->m_items[item].text;
         }
-        if (!element->AccessibleName().empty())
-            return element->AccessibleName();
+        if (const auto name = element->AccessibleName(); !name.empty())
+            return name;
         if (auto* parent = dynamic_cast<SettingsCard*>(element->Parent()))
             return parent->AccessibleName();
         if (Count())
-            return AutomationNode(*element, Selected()).Name();
+            return AutomationNode(*element, Selected()).Name(storage);
         if (As<ToggleSwitch>())
-            return As<CheckBox>() ? L"复选框" : L"开关";
+            return (As<CheckBox>() ? labels::kCheckBox : labels::kToggleSwitch).Resolve(storage);
         if (As<ComboBox>())
-            return L"下拉列表";
+            return labels::kComboBox.Resolve(storage);
         if (As<RadioButtons>())
-            return L"选项";
+            return labels::kRadioButtons.Resolve(storage);
         return {};
     }
     CONTROLTYPEID Type() const noexcept
@@ -489,9 +491,11 @@ template <class... Extra> class Provider : public ComObject<Simple, Fragment, Ex
         auto& view = *m_node.element;
         switch (id)
         {
-        case UIA_NamePropertyId:
+        case UIA_NamePropertyId: {
+            std::wstring storage;
             out->vt = VT_BSTR;
-            return String(m_node.Name(), &out->bstrVal);
+            return String(m_node.Name(storage), &out->bstrVal);
+        }
         case UIA_ControlTypePropertyId:
             out->vt = VT_I4;
             out->lVal = m_node.Type();

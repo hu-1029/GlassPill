@@ -1,5 +1,6 @@
 #include "tray_icon.h"
 
+#include <gp/base/i18n/i18n.h>
 #include <gp/base/log/log.h>
 #include <gp/base/os/registry.h>
 
@@ -149,17 +150,22 @@ void TrayIcon::RefreshThemeIcon() noexcept
     }
 }
 
-void TrayIcon::SetTooltip(std::wstring_view tooltip) noexcept
+void TrayIcon::SetTooltipKey(std::string_view key) noexcept
 {
     try
     {
-        m_tooltip.assign(tooltip.empty() ? L"GlassPill" : tooltip);
+        m_tooltipKey.assign(key);
     }
     catch (...)
     {
         return;
     }
 
+    RefreshTooltip();
+}
+
+void TrayIcon::RefreshTooltip() noexcept
+{
     if (!m_added || m_hwnd == nullptr)
     {
         return;
@@ -177,7 +183,7 @@ void TrayIcon::SetTooltip(std::wstring_view tooltip) noexcept
     {
         nid.uID = kFallbackTrayIconId;
     }
-    CopyText(nid.szTip, m_tooltip);
+    CopyText(nid.szTip, base::i18n::GetString(m_tooltipKey));
     (void)::Shell_NotifyIconW(NIM_MODIFY, &nid);
 }
 
@@ -214,6 +220,8 @@ void TrayIcon::HandleCallback(WPARAM wParam, LPARAM lParam) noexcept
             {
                 (void)::GetCursorPos(&anchor);
             }
+            if (m_callbacks.onBeforeMenu)
+                m_callbacks.onBeforeMenu();
             ShowContextMenu(anchor);
             return;
         }
@@ -246,7 +254,7 @@ bool TrayIcon::AddIcon() noexcept
         nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP | (withGuid ? NIF_GUID : 0U);
         nid.uCallbackMessage = m_callbackMessage;
         nid.hIcon = m_icon.get();
-        CopyText(nid.szTip, m_tooltip);
+        CopyText(nid.szTip, base::i18n::GetString(m_tooltipKey));
         if (withGuid)
         {
             nid.guidItem = kTrayIconGuid;
@@ -310,15 +318,17 @@ void TrayIcon::ShowContextMenu(POINT anchor) noexcept
         return;
     }
 
-    (void)::AppendMenuW(menu.get(), MF_STRING, kMenuOpenSettings, L"打开设置");
+    (void)::AppendMenuW(menu.get(), MF_STRING, kMenuOpenSettings,
+                        base::i18n::GetString("host.tray.open_settings").c_str());
     (void)::AppendMenuW(menu.get(), MF_SEPARATOR, 0U, nullptr);
     (void)::AppendMenuW(menu.get(), MF_STRING | (m_effectsPaused ? MF_CHECKED : MF_UNCHECKED), kMenuTogglePause,
-                        L"暂停效果");
-    (void)::AppendMenuW(menu.get(), MF_STRING, kMenuReload, L"重新加载");
-    (void)::AppendMenuW(menu.get(), MF_STRING, kMenuExportDiagnostics, L"导出诊断信息...");
+                        base::i18n::GetString("host.tray.pause_effects").c_str());
+    (void)::AppendMenuW(menu.get(), MF_STRING, kMenuReload, base::i18n::GetString("host.tray.reload").c_str());
+    (void)::AppendMenuW(menu.get(), MF_STRING, kMenuExportDiagnostics,
+                        base::i18n::GetString("host.tray.export_diagnostics").c_str());
     (void)::AppendMenuW(menu.get(), MF_SEPARATOR, 0U, nullptr);
-    (void)::AppendMenuW(menu.get(), MF_STRING, kMenuAbout, L"关于 GlassPill");
-    (void)::AppendMenuW(menu.get(), MF_STRING, kMenuQuit, L"退出");
+    (void)::AppendMenuW(menu.get(), MF_STRING, kMenuAbout, base::i18n::GetString("host.tray.about").c_str());
+    (void)::AppendMenuW(menu.get(), MF_STRING, kMenuQuit, base::i18n::GetString("host.tray.quit").c_str());
     (void)::SetMenuDefaultItem(menu.get(), kMenuOpenSettings, FALSE);
 
     (void)::SetForegroundWindow(m_hwnd);

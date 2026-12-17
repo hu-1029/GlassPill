@@ -2,6 +2,7 @@
 #include <gp/ui/framework/controls/slider.h>
 
 #include "control_drawing.h"
+#include "control_text.h"
 
 #include <wil/result.h>
 
@@ -96,7 +97,7 @@ bool RangeControl::OnKey(const KeyEvent& event)
 
 Slider::Slider(double minimum, double maximum, double step, double value) : RangeControl(minimum, maximum, step, value)
 {
-    SetAccessibleName(L"滑块");
+    labels::kSlider.Bind(*this);
 }
 
 Rect Slider::Track() const noexcept
@@ -178,7 +179,7 @@ void Slider::Draw(Canvas& canvas, const Theme& theme)
 NumberBox::NumberBox(double minimum, double maximum, double step, double value)
     : RangeControl(minimum, maximum, step, value)
 {
-    SetAccessibleName(L"数值");
+    labels::kNumberBox.Bind(*this);
 }
 
 HRESULT NumberBox::Commit(std::wstring_view text)
