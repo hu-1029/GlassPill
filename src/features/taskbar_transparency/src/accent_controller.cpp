@@ -107,7 +107,7 @@ template <void** Original> BOOL WINAPI CompositionHook(HWND hwnd, dwm::WINDOWCOM
     GP_HOOK_GUARD(kGroup);
     static thread_local size_t depth = 0;
     const hook::ReentrancyGuard guard(depth);
-    auto original = g_composition;
+    auto original = std::atomic_ref(g_composition).load(std::memory_order_acquire);
     if constexpr (Original != nullptr)
     {
         if (const auto address = ::InterlockedCompareExchangePointer(Original, nullptr, nullptr))
@@ -130,6 +130,7 @@ template <void** Original> BOOL WINAPI CompositionHook(HWND hwnd, dwm::WINDOWCOM
 HRESULT WINAPI AttributeHook(HWND hwnd, DWORD attribute, LPCVOID value, DWORD size) noexcept
 {
     GP_HOOK_GUARD(kGroup);
+    const auto original = std::atomic_ref(g_setAttribute).load(std::memory_order_acquire);
     static thread_local size_t depth = 0;
     const hook::ReentrancyGuard guard(depth);
     Target target{};
@@ -140,9 +141,9 @@ HRESULT WINAPI AttributeHook(HWND hwnd, DWORD attribute, LPCVOID value, DWORD si
                                                                          : static_cast<DWORD>(target.capsule);
         g_lastAttribute.store((static_cast<uint64_t>(attribute) << 32U) | replacement, std::memory_order_relaxed);
         g_backdropCalls.fetch_add(1, std::memory_order_relaxed);
-        return g_setAttribute(hwnd, attribute, &replacement, sizeof(replacement));
+        return original(hwnd, attribute, &replacement, sizeof(replacement));
     }
-    return g_setAttribute(hwnd, attribute, value, size);
+    return original(hwnd, attribute, value, size);
 }
 
 HRESULT Install(engine::runtime::FeatureContext& context, hook::HookRegistry& registry,

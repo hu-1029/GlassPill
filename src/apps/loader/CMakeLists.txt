@@ -31,3 +31,4 @@ gp_add_shared_library(
         user32
         uuid
 )
+set_property(TARGET gp_loader PROPERTY GP_INLINE_HOOKS ON)

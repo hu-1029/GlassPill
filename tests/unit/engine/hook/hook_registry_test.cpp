@@ -51,7 +51,7 @@ Function* volatile g_callMultiply = Multiply;
 
 __declspec(noinline) int AddHook(int value) noexcept
 {
-    return g_add(value) + 100;
+    return std::atomic_ref(g_add).load(std::memory_order_acquire)(value) + 100;
 }
 __declspec(noinline) int MultiplyHook(int value) noexcept
 {
@@ -266,11 +266,22 @@ TEST(HookRegistryTest, OtherThreadsKeepCallingDuringInstallation)
 template <class Predicate> bool WaitUntil(Predicate ready)
 {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (!ready() && std::chrono::steady_clock::now() < deadline)
+    while (std::chrono::steady_clock::now() < deadline)
     {
+        if (ready())
+        {
+            return true;
+        }
         ::Sleep(1);
     }
-    return ready();
+    return false;
+}
+
+TEST(HookRegistryTest, WaitUntilKeepsFirstSuccessfulSample)
+{
+    int samples = 0;
+    EXPECT_TRUE(WaitUntil([&] { return ++samples == 1; }));
+    EXPECT_EQ(samples, 1);
 }
 
 std::atomic<bool> g_sawRestoredSlotDuringDrain{false};
@@ -279,7 +290,7 @@ __declspec(noinline) int BusyHook(int value) noexcept
     GP_HOOK_GUARD("busy");
     ::Sleep(5);
     // 排空等待期间读取原函数槽，仍须指向跳板而非已恢复的目标入口。
-    Function* volatile original = g_add;
+    const auto original = std::atomic_ref(g_add).load(std::memory_order_acquire);
     if (original == Add || original == nullptr)
     {
         g_sawRestoredSlotDuringDrain.store(true, std::memory_order_relaxed);
@@ -329,7 +340,7 @@ __declspec(noinline) int SlowHook(int value) noexcept
 {
     GP_HOOK_GUARD("slow");
     // 强制保留卸载前的跳板地址，验证超时后仍能安全返回。
-    Function* volatile original = g_add;
+    const auto original = std::atomic_ref(g_add).load(std::memory_order_acquire);
     g_blocked = true;
     ::Sleep(3000);
     return original(value) + 100;

@@ -58,7 +58,8 @@ Add* g_original = nullptr;
 int AddHook(int lhs, int rhs) noexcept
 {
     GP_HOOK_GUARD(kGroup);
-    return g_original(lhs, rhs) + 1000;
+    const auto original = std::atomic_ref(g_original).load(std::memory_order_acquire);
+    return original(lhs, rhs) + 1000;
 }
 
 void Resolve(SymbolResolver& resolver, EngineThread& engine, Source expected, Addresses& addresses)

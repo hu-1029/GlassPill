@@ -65,7 +65,8 @@ function(gp_apply_compiler_options target)
         string(TOLOWER "${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}" _gp_target_arch)
         if(_gp_target_arch STREQUAL "x64")
             list(APPEND _link_options
-                /CETCOMPAT
+                # 内联挂钩使用动态跳板，不能声明这些映像兼容 CET 影子栈。
+                $<IF:$<BOOL:$<TARGET_PROPERTY:GP_INLINE_HOOKS>>,/CETCOMPAT:NO,/CETCOMPAT>
                 /HIGHENTROPYVA
             )
         endif()

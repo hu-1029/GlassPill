@@ -171,6 +171,17 @@ jobs:
             Write-Error "$exe 缺少 Guard CF 安全标志"
             exit 1
           }
+          $images = @('GlassLoader.dll')
+          if ('${{ matrix.run_tests }}' -eq 'true') {
+            $images += @('gp_test_engine_hook.exe', 'gp_test_engine_hook_chain.exe', 'gp_test_feature_taskbar_transparency.exe')
+          }
+          foreach ($image in $images) {
+            $headers = dumpbin /headers "build/${{ matrix.preset }}/bin/$image"
+            if ($LASTEXITCODE -ne 0 -or -not ($headers -match 'Guard CF|Control Flow Guard')) {
+              throw "$image 缺少 Guard CF 安全标志"
+            }
+            Write-Output "$image Guard CF OK"
+          }
 
       - name: 检查文件版本资源 (VersionInfo)
         run: |
@@ -310,9 +321,9 @@ jobs:
             exit $testExitCode
           }
 
-      - name: 连续重跑离线挂钩链路三次
+      - name: 连续验证挂钩注册表与离线链路五次
         if: matrix.run_tests
-        run: ctest --preset ${{ matrix.preset }} -R '^HookChain\.' --repeat until-fail:3 --timeout 45 --no-tests=error
+        run: ctest --preset ${{ matrix.preset }} -R '^(HookRegistryTest|HookChain)\.' --repeat until-fail:5 --timeout 45 --no-tests=error
 
       - name: 上传测试结果 (JUnit)
         if: always() && matrix.run_tests

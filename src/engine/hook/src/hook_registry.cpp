@@ -47,18 +47,30 @@ HRESULT RemoveGroup(std::list<Group>::iterator it, std::unique_lock<std::mutex>&
     }
     group.detached = true;
     // 链表节点在等待期间仍占有目标与原函数槽。其他组可继续登记、查询和撤销。
-    if (CallGuard::ActiveCount(group.name))
-    {
-        using Clock = std::chrono::steady_clock;
-        const auto end = Clock::now() + std::chrono::seconds(2);
-        lock.unlock();
-        while (CallGuard::ActiveCount(group.name) && Clock::now() < end)
+    using Clock = std::chrono::steady_clock;
+    const auto end = Clock::now() + std::chrono::seconds(2);
+    const auto drain = [&] {
+        auto count = CallGuard::ActiveCount(group.name);
+        if (count)
         {
-            ::Sleep(1);
+            lock.unlock();
+            while (CallGuard::ActiveCount(group.name) && Clock::now() < end)
+            {
+                ::Sleep(1);
+            }
+            lock.lock();
+            count = CallGuard::ActiveCount(group.name);
         }
-        lock.lock();
+        return count;
+    };
+    auto count = drain();
+    if (!count)
+    {
+        detail::RestoreOriginalSlots(group);
+        // 已进入回调但尚未递增守卫的线程，可能在首次归零与原子写回之间取得跳板。
+        // 写回后新读者只能取得原入口，回收前用同一超时预算等最后一批读者退出。
+        count = drain();
     }
-    const auto count = CallGuard::ActiveCount(group.name);
     if (count)
     {
         GP_LOG_WARN("hook", "drain timeout for group '{}': {} active calls, retaining resources", group.name, count);
@@ -66,7 +78,6 @@ HRESULT RemoveGroup(std::list<Group>::iterator it, std::unique_lock<std::mutex>&
         group.owner = nullptr;
         return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
     }
-    detail::RestoreOriginalSlots(group);
     detail::ReleaseTrampolines(group);
     GP_LOG_INFO("hook", "uninstall group '{}' ok", group.name);
     g_groups.erase(it);

@@ -24,6 +24,7 @@ gp_add_test(
         gdi32
         user32
 )
+set_property(TARGET gp_test_feature_taskbar_transparency PROPERTY GP_INLINE_HOOKS ON)
 
 target_include_directories(gp_test_feature_taskbar_transparency PRIVATE
     "${PROJECT_SOURCE_DIR}/src/features/taskbar_transparency"

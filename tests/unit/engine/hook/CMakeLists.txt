@@ -11,3 +11,4 @@ gp_add_test(
         gp::base_os
         ole32
 )
+set_property(TARGET gp_test_engine_hook PROPERTY GP_INLINE_HOOKS ON)

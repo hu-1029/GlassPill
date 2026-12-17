@@ -1,6 +1,18 @@
 --- a/src/detours.cpp
 +++ b/src/detours.cpp
-@@ -1760,3 +1760,15 @@
+@@ -1760,3 +1760,27 @@
++extern "C" BOOL WINAPI GpDetourNeedsRedirect(ULONG_PTR ip)
++{
++    for (DetourOperation *o = s_pPendingOperations; o != NULL; o = o->pNext) {
++        const ULONG_PTR start = o->fIsRemove ? (ULONG_PTR)o->pTrampoline : (ULONG_PTR)o->pbTarget;
++        const SIZE_T size = o->fIsRemove ? sizeof(*o->pTrampoline) : o->pTrampoline->cbRestore;
++        if (ip >= start && ip - start < size) {
++            return TRUE;
++        }
++    }
++    return FALSE;
++}
++
 +extern "C" LONG WINAPI GpDetourCommit(PVOID **, BOOL);
 +extern "C" void WINAPI GpDetourRelease(PVOID code)
 +{
@@ -16,7 +28,19 @@
 +extern "C" LONG WINAPI GpDetourCommit(PVOID **pppFailedPointer, BOOL defer)
  {
      if (pppFailedPointer != NULL) {
-@@ -1993,4 +2005,4 @@
+@@ -1832,4 +1856,4 @@
+             PBYTE pbCode = detour_gen_jmp_immediate(o->pbTarget, o->pTrampoline->rbCodeIn);
+             pbCode = detour_gen_brk(pbCode, o->pTrampoline->pbRemain);
+-            *o->ppbPointer = o->pTrampoline->rbCode;
++            InterlockedExchangePointer((PVOID volatile *)o->ppbPointer, o->pTrampoline->rbCode);
+             UNREFERENCED_PARAMETER(pbCode);
+@@ -1853,4 +1877,4 @@
+             PBYTE pbCode = detour_gen_jmp_indirect(o->pbTarget, (ULONG64*)&(o->pTrampoline->pbDetour));
+             pbCode = detour_gen_brk(pbCode, o->pTrampoline->pbRemain);
+-            *o->ppbPointer = o->pTrampoline->rbCode;
++            InterlockedExchangePointer((PVOID volatile *)o->ppbPointer, o->pTrampoline->rbCode);
+             UNREFERENCED_PARAMETER(pbCode);
+@@ -1993,4 +2017,4 @@
          FlushInstructionCache(hProcess, o->pbTarget, o->pTrampoline->cbRestore);
 -
 +

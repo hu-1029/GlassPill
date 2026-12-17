@@ -24,3 +24,4 @@ gp_add_test(
         ole32
     LABELS unit
 )
+set_property(TARGET gp_test_engine_hook_chain PROPERTY GP_INLINE_HOOKS ON)

@@ -17,7 +17,8 @@
 #include <tlhelp32.h>
 #include <utility>
 
-// 本模块的静态库扩展仅延后回收，入口还原、指令指针修正与恢复线程仍由同一次提交完成。
+// 由静态库按本次事务的实际指令边界检查冲突，并在恢复线程前原子发布跳板地址。
+extern "C" BOOL WINAPI GpDetourNeedsRedirect(ULONG_PTR ip);
 extern "C" LONG WINAPI GpDetourCommit(void*** failed, BOOL defer);
 extern "C" void WINAPI GpDetourRelease(void* code);
 
@@ -172,6 +173,9 @@ HRESULT Run(Group& group, Operation operation, const std::list<Group>& installed
     RETURN_IF_FAILED(CollectThreads(threads));
 
     // 挂起窗口内不做日志、容器扩容或模块查询。任何更新失败都必须中止整组。
+#if defined(_M_X64)
+    const bool hasInline = std::any_of(entries.begin(), entries.end(), [](const Entry& e) { return !e.pointerHook; });
+#endif
     for (const auto& thread : threads)
     {
         const LONG error = ::DetourUpdateThread(thread.get());
@@ -179,6 +183,22 @@ HRESULT Run(Group& group, Operation operation, const std::list<Group>& installed
         {
             return HRESULT_FROM_WIN32(error);
         }
+#if defined(_M_X64)
+        // DLL 的 CET 标记不能改变宿主的上下文校验策略。若提交将改写 RIP，在任何槽位交换前中止。
+        if (hasInline)
+        {
+            CONTEXT context{};
+            context.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+            if (!::GetThreadContext(thread.get(), &context))
+            {
+                return base::core::HResultFromLastError();
+            }
+            if (::GpDetourNeedsRedirect(context.Rip))
+            {
+                return HRESULT_FROM_WIN32(ERROR_RETRY);
+            }
+        }
+#endif
     }
     // 所有校验和可能分配的操作已完成。槽位交换与内联修改共用同一挂起窗口。
     auto undo = base::core::MakeScopeExit([&]() noexcept {
@@ -275,7 +295,14 @@ HRESULT ApplyTransaction(Group& group, Operation operation, const std::list<Grou
 try
 {
     std::string_view failedHook = "<transaction>";
-    const HRESULT hr = Run(group, operation, installed, failedHook);
+    HRESULT hr = Run(group, operation, installed, failedHook);
+    // Run 的事务守卫已经恢复全部线程，让占用补丁区或跳板的线程先离开。持续冲突则交由调用方降级。
+    constexpr int kMaxRetries = 8;
+    for (int retry = 0; hr == HRESULT_FROM_WIN32(ERROR_RETRY) && retry < kMaxRetries; ++retry)
+    {
+        ::SwitchToThread();
+        hr = Run(group, operation, installed, failedHook);
+    }
     if (FAILED(hr))
     {
         GP_LOG_ERROR("hook", "{} group '{}' failed: hook='{}' hr=0x{:08X}",
