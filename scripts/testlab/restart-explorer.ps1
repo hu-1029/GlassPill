@@ -28,18 +28,23 @@ $tray = [GlassPillLab.Tray]::FindWindow('Shell_TrayWnd', $null)
 $old = Get-TaskbarOwner $tray
 if (-not $old) { throw '未找到当前桌面的任务栏，无法测量重启。' }
 
-# 仅请求当前 Shell 正常退出。遇到不响应的版本中止计时，不强杀其他文件夹进程。
-if (-not [GlassPillLab.Tray]::PostMessage($tray, 0x5B4, [IntPtr]::Zero, [IntPtr]::Zero) -or
-    -not $old.WaitForExit(10000)) {
-    throw 'Explorer 未能正常退出，请检查桌面状态。'
+# 旧进程可能仍持有其他对象。判断 Shell 是否已经交接，不能等整个进程退出才恢复桌面。
+if (-not [GlassPillLab.Tray]::PostMessage($tray, 0x5B4, [IntPtr]::Zero, [IntPtr]::Zero)) {
+    throw '向当前任务栏发送退出请求失败。'
 }
-
 $timer = [Diagnostics.Stopwatch]::StartNew()
-if ([GlassPillLab.Tray]::GetShellWindow() -eq [IntPtr]::Zero) {
-    Start-Process "$env:SystemRoot\explorer.exe"
-}
+$vacant = $null
+$launched = $false
 while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
     $tray = [GlassPillLab.Tray]::FindWindow('Shell_TrayWnd', $null)
+    if (!$launched -and $tray -eq [IntPtr]::Zero -and [GlassPillLab.Tray]::GetShellWindow() -eq [IntPtr]::Zero) {
+        if ($null -eq $vacant) { $vacant = [Diagnostics.Stopwatch]::StartNew() }
+        # 留给系统自行拉起的机会。原进程滞留时也只启动一次，绝不强杀。
+        if ($old.HasExited -or $vacant.ElapsedMilliseconds -ge 750) {
+            Start-Process "$env:SystemRoot\explorer.exe" -WorkingDirectory $env:SystemRoot
+            $launched = $true
+        }
+    } else { $vacant = $null }
     if ([GlassPillLab.Tray]::IsWindowVisible($tray)) {
         $current = Get-TaskbarOwner $tray
         if ($current -and $current.Id -ne $old.Id) {
@@ -53,4 +58,8 @@ while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
     }
     Start-Sleep -Milliseconds 25
 }
-throw "等待新 Explorer 的 Shell_TrayWnd 可见超时（$TimeoutSeconds 秒）。"
+if (!$launched -and [GlassPillLab.Tray]::GetShellWindow() -eq [IntPtr]::Zero -and
+    [GlassPillLab.Tray]::FindWindow('Shell_TrayWnd', $null) -eq [IntPtr]::Zero) {
+    Start-Process "$env:SystemRoot\explorer.exe" -WorkingDirectory $env:SystemRoot
+}
+throw "等待新 Shell_TrayWnd 可见超时（$TimeoutSeconds 秒，旧 PID=$($old.Id)，已发起启动=$launched）。"
