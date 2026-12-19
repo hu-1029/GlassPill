@@ -98,7 +98,7 @@ TEST(TaskbarTransparencyVmTest, BidirectionalMappingPreviewAndReset)
     EXPECT_EQ(vm.State().shape, TaskbarShape::FullWidth);
     EXPECT_FALSE(vm.IsCapsuleDetailsVisible());
     EXPECT_FALSE(vm.IsStateColorEnabled(TaskbarState::Desktop));
-    EXPECT_TRUE(vm.IsStateColorEnabled(TaskbarState::Maximized));
+    EXPECT_FALSE(vm.IsStateColorEnabled(TaskbarState::Maximized));
     EXPECT_FALSE(vm.IsStateColorEnabled(TaskbarState::StartOpen));
     EXPECT_FALSE(vm.IsStateColorEnabled(TaskbarState::SearchOpen));
     EXPECT_FALSE(vm.IsStateColorEnabled(TaskbarState::TaskViewOpen));
@@ -242,9 +242,10 @@ TEST(TaskbarTransparencyPageTest, ExpanderDescriptionsTrackOverridesEffectsAndRe
     page.BuildContent(root);
     const auto same = Tr("settings.common.same_as_desktop");
     const auto acrylic = Tr("settings.taskbar.effect.acrylic");
+    const auto systemDefault = Tr("settings.taskbar.effect.system_default");
     auto* maximized = FindControl<SettingsExpander>(root, Tr("settings.taskbar.state.maximized"));
     ASSERT_NE(maximized, nullptr);
-    EXPECT_EQ(maximized->Description(), acrylic);
+    EXPECT_EQ(maximized->Description(), systemDefault);
     page.OnShown();
 
     for (const auto key : {"settings.taskbar.state.maximized", "settings.taskbar.state.start_open",
@@ -254,14 +255,14 @@ TEST(TaskbarTransparencyPageTest, ExpanderDescriptionsTrackOverridesEffectsAndRe
         auto* expander = FindControl<SettingsExpander>(root, title);
         ASSERT_NE(expander, nullptr);
         EXPECT_FALSE(expander->Expanded());
-        EXPECT_EQ(expander->Description(), expander == maximized ? acrylic : same);
+        EXPECT_EQ(expander->Description(), expander == maximized ? systemDefault : same);
         auto* toggle = FindControl<gp::ui::framework::ToggleSwitch>(*expander, title);
         auto* radios = FindControl<gp::ui::framework::RadioButtons>(*expander, Tr("settings.taskbar.effect.label"));
         ASSERT_NE(toggle, nullptr);
         ASSERT_NE(radios, nullptr);
         expander->SetExpanded(true);
         toggle->SetChecked(true);
-        EXPECT_EQ(expander->Description(), acrylic);
+        EXPECT_EQ(expander->Description(), expander == maximized ? systemDefault : acrylic);
         ASSERT_EQ(radios->Select(static_cast<size_t>(TaskbarEffect::Blur)), S_OK);
         EXPECT_EQ(expander->Description(), Tr("settings.taskbar.effect.blur"));
         toggle->SetChecked(false);
@@ -275,7 +276,7 @@ TEST(TaskbarTransparencyPageTest, ExpanderDescriptionsTrackOverridesEffectsAndRe
     ASSERT_NE(reset, nullptr);
     ASSERT_TRUE(reset->onClick);
     reset->onClick();
-    EXPECT_EQ(maximized->Description(), acrylic);
+    EXPECT_EQ(maximized->Description(), systemDefault);
     auto* start = FindControl<SettingsExpander>(root, Tr("settings.taskbar.state.start_open"));
     ASSERT_NE(start, nullptr);
     EXPECT_EQ(start->Description(), same);

@@ -436,7 +436,7 @@ TEST(TaskbarTransparencyLifecycleTest, ReportsRunningAndDegradedReasonsInStatusS
         diff.monitors.push_back({mon, false, false});
         harness->shellCallback(maximized, diff);
         EXPECT_GT(harness->dwmApplies.size(), beforeApplies);
-        EXPECT_EQ(harness->dwmApplies.back().second.effect.type, TaskbarEffect::Acrylic);
+        EXPECT_EQ(harness->dwmApplies.back().second.effect.type, TaskbarEffect::SystemDefault);
     }
 
     // 场景 3：钩子安装失败 -> 降级为 Degraded + ERROR_ALREADY_EXISTS，仍继续运行 DWM 与 XAML 层。
@@ -506,7 +506,7 @@ TEST(TaskbarTransparencyLifecycleTest, OnSettingsChangedAnimatesAndAppliesTransi
     diff.monitors.push_back({mon, false, false});
     harness->shellCallback(maximized, diff);
     ASSERT_EQ(harness->xamlCalls.size(), 3U);
-    EXPECT_EQ(harness->xamlCalls.back().effect.type, TaskbarEffect::Acrylic);
+    EXPECT_EQ(harness->xamlCalls.back().effect.type, TaskbarEffect::SystemDefault);
     EXPECT_EQ(harness->xamlCalls.back().durationMs, 340U);
 
     // 同时修改 TransitionMs 为 0 与 Maximized 效果为 SolidColor -> 同一批热更新立即按 0ms 生效。

@@ -44,7 +44,7 @@ TEST(TaskbarTransparencySettingsTest, EmptyStoreReturnsContractDefaultsAndInheri
     EXPECT_EQ(settings.capsule.borderColor, ColorFromArgb(0x33FFFFFFU));
 
     const WindowEffect expectedDesktop{TaskbarEffect::Transparent, ColorFromArgb(0x00000000U)};
-    const WindowEffect expectedMaximized{TaskbarEffect::Acrylic, ColorFromArgb(0xCC202020U)};
+    const WindowEffect expectedMaximized{TaskbarEffect::SystemDefault, ColorFromArgb(0xCC202020U)};
 
     EXPECT_TRUE(settings.State(TaskbarState::Desktop).overrideEnabled);
     EXPECT_EQ(settings.State(TaskbarState::Desktop).effect, expectedDesktop);
@@ -65,6 +65,16 @@ TEST(TaskbarTransparencySettingsTest, EmptyStoreReturnsContractDefaultsAndInheri
     EXPECT_TRUE(settings.hideBorder);
     EXPECT_TRUE(settings.applyToSecondary);
     EXPECT_EQ(settings.transitionMs, 167U);
+}
+
+TEST(TaskbarTransparencySettingsTest, ExplicitMaximizedAcrylicKeepsUserTint)
+{
+    ConfigStore store(CreateMemoryBackend());
+    const WindowEffect customized{TaskbarEffect::Acrylic, ColorFromArgb(0x80ABCDEFU)};
+    ASSERT_TRUE(SUCCEEDED(store.Set(tb::kMaximizedEffect, customized.type)));
+    ASSERT_TRUE(SUCCEEDED(store.Set(tb::kMaximizedColor, customized.color)));
+
+    EXPECT_EQ(LoadSettings(store).EffectFor(TaskbarState::Maximized), customized);
 }
 
 TEST(TaskbarTransparencySettingsTest, ReadsShapeCapsuleMetricsAndCustomFlags)
@@ -183,8 +193,8 @@ TEST(TaskbarTransparencySettingsTest, InvalidAndOutOfRangeValuesFallbackOrClampS
     EXPECT_EQ(settings.State(TaskbarState::Desktop).effect.type, TaskbarEffect::Transparent);
     // StartOpen 默认不覆盖，应继承 Desktop 回退后的 Transparent。
     EXPECT_EQ(settings.State(TaskbarState::StartOpen).effect.type, TaskbarEffect::Transparent);
-    // Maximized 默认开启覆盖，非法值应回退其自身默认 Acrylic。
-    EXPECT_EQ(settings.State(TaskbarState::Maximized).effect.type, TaskbarEffect::Acrylic);
+    // Maximized 默认开启覆盖，非法值应回退为系统材质。
+    EXPECT_EQ(settings.State(TaskbarState::Maximized).effect.type, TaskbarEffect::SystemDefault);
 
     EXPECT_EQ(settings.capsule.cornerRadius, tb::kCapsuleCornerRadiusMax);
     EXPECT_EQ(settings.capsule.floatMargin, tb::kCapsuleFloatMarginMax);
