@@ -185,7 +185,8 @@ bool PreHide(std::wstring_view id, const TransparencySettings& settings) noexcep
     const bool capsule = settings.shape != TaskbarShape::FullWidth;
     const auto desktop = settings.EffectFor(contracts::settings::TaskbarState::Desktop);
     return (id == rules::kRuleIdBackgroundFill && (capsule || desktop.type != TaskbarEffect::SystemDefault)) ||
-           (id == rules::kRuleIdBackgroundStroke && (capsule || settings.hideBorder));
+           ((id == rules::kRuleIdBackgroundStroke || id == rules::kRuleIdScreenEdgeStroke) &&
+            (capsule || settings.hideBorder));
 }
 
 Part Identify(std::wstring_view id) noexcept
@@ -194,7 +195,7 @@ Part Identify(std::wstring_view id) noexcept
     {
         return Part::Fill;
     }
-    if (id == rules::kRuleIdBackgroundStroke)
+    if ((id == rules::kRuleIdBackgroundStroke || id == rules::kRuleIdScreenEdgeStroke))
     {
         return Part::Stroke;
     }
@@ -620,7 +621,7 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
                     const auto target = detail::ResolveHost(host.Mirror(), handle, hosts);
                     if (!target || (!target->primary && !settings.applyToSecondary) ||
                         std::ranges::any_of(matches, [&](const auto& item) {
-                            return item.second.host.window == target->window && item.second.part == part;
+                            return item.second.host.window == target->window && item.second.id == stat.id;
                         }))
                     {
                         // 早期 Add 可先于窗口枚举。未进入 entries 的预写也必须在失去接管资格时撤销。
@@ -755,7 +756,7 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         RETURN_HR_IF(E_FAIL, !subscription);
         const auto& fallback = rules::GetFallbackSelectorsForBuild(build);
         const std::array selectors{fallback.backgroundFill, fallback.backgroundStroke, fallback.iconContainer,
-                                   fallback.systemTray};
+                                   fallback.systemTray, fallback.screenEdgeStroke};
         std::vector<xaml::ElementRule> group(definitions.begin(), definitions.end());
         for (auto& rule : group)
         {
@@ -882,7 +883,8 @@ try
         // 不重新注册规则，保留已接管元素的原始本地值和当前动画。
         for (const auto& rule : rules::GetTaskbarRulesForBuild(m_state->context.Os().build))
         {
-            if (rule.id == rules::kRuleIdBackgroundFill || rule.id == rules::kRuleIdBackgroundStroke)
+            if (rule.id == rules::kRuleIdBackgroundFill ||
+                (rule.id == rules::kRuleIdBackgroundStroke || rule.id == rules::kRuleIdScreenEdgeStroke))
             {
                 const auto actions =
                     PreHide(rule.id, settings) ? rule.actions : std::span<const xaml::PropertyAction>{};

@@ -18,7 +18,8 @@ inline constexpr std::wstring_view kPrimaryTaskbarClass = L"Shell_TrayWnd";
 /// 副显示器任务栏窗口类名。
 inline constexpr std::wstring_view kSecondaryTaskbarClass = L"Shell_SecondaryTrayWnd";
 
-/// 任务栏内承载 XAML Islands 的子窗口类名候选表（按匹配优先级排列，待 B11 校准）。
+/// 任务栏内承载 XAML Islands 的子窗口类名候选表（按匹配优先级排列）。
+/// 26300.9974 单屏实测为 Bridge → InputSite，维持外层 Bridge 优先；其他 Build / 副屏待补采。
 inline constexpr std::array<std::wstring_view, 2> kXamlHostChildClasses = {
     L"Windows.UI.Composition.DesktopWindowContentBridge",
     L"Windows.UI.Input.InputSite.WindowClass",

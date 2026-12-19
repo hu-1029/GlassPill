@@ -1,7 +1,7 @@
 #pragma once
 
 // 任务栏 XAML 元素规则草案（所有与 Windows Build 相关的选择器集中隔离在此）。
-// 以下选择器与 Build 分组均为初始草案，需在 B11 实机采集任务栏 XAML 树后逐一校准。
+// Build 26300 按真实样本校准；其他 Build 尚无采集证据，保留草案并明确待补采。
 
 #include <gp/engine/xaml/rule.h>
 
@@ -26,6 +26,7 @@ inline constexpr uint32_t kBuild24H2Min = 26100U;
 inline constexpr std::wstring_view kRuleIdBackgroundFill = L"taskbar.background_fill";
 inline constexpr std::wstring_view kRuleIdBackgroundStroke = L"taskbar.background_stroke";
 inline constexpr std::wstring_view kRuleIdIconContainer = L"taskbar.icon_container";
+inline constexpr std::wstring_view kRuleIdScreenEdgeStroke = L"taskbar.screen_edge_stroke";
 inline constexpr std::wstring_view kRuleIdSystemTray = L"taskbar.system_tray";
 
 /// 备选选择器表（当主层级选择器在特定 Build 上 0 命中时，供 B09-S3 / B11 校准验证使用）。
@@ -42,6 +43,9 @@ struct FallbackSelectors
 
     /// 右侧系统托盘承载区备选选择器（待 B11 校准）。
     std::wstring_view systemTray;
+
+    /// 26300 实测的屏幕边缘线；旧规则组没有该规则。
+    std::wstring_view screenEdgeStroke{};
 };
 
 /// 隐藏元素的默认不透明度动作（Opacity = 0.0）。
@@ -151,9 +155,46 @@ inline constexpr FallbackSelectors kFallbackSelectorsBuild26100{
     .systemTray = L"Taskbar.TaskbarFrame SystemTray.SystemTrayFrame",
 };
 
+// 26300.9974 实测：托盘是独立根的后代，图标列表已改为 ItemsRepeater。
+// Repeater 实测宽度为全屏宽度，胶囊内容边界仍需后续几何采集，不能把命中当作视觉验收。
+inline constexpr std::array<engine::xaml::ElementRule, 5> kTaskbarRulesBuild26300{{
+    {kRuleIdBackgroundFill,
+     L"Taskbar.TaskbarFrame#TaskbarFrame > Grid#RootGrid > Taskbar.TaskbarBackground#BackgroundControl > Grid > "
+     L"Rectangle#BackgroundFill",
+     26300U, 26300U, kHideOpacityActions},
+    {kRuleIdBackgroundStroke,
+     L"Taskbar.TaskbarFrame#TaskbarFrame > Grid#RootGrid > Taskbar.TaskbarBackground#BackgroundControl > Grid > "
+     L"Rectangle#BackgroundStroke",
+     26300U, 26300U, kHideOpacityActions},
+    {kRuleIdIconContainer,
+     L"Taskbar.TaskbarFrame#TaskbarFrame > Grid#RootGrid > "
+     L"Microsoft.UI.Xaml.Controls.ItemsRepeater#TaskbarFrameRepeater",
+     26300U,
+     26300U,
+     {}},
+    {kRuleIdSystemTray,
+     L"Windows.UI.Xaml.Hosting.DesktopWindowXamlSource > Windows.UI.Xaml.Internal.RootScrollViewer > "
+     L"ScrollContentPresenter > Border > Grid > SystemTray.SystemTrayFrame",
+     26300U,
+     26300U,
+     {}},
+    {kRuleIdScreenEdgeStroke, L"Taskbar.TaskbarFrame#TaskbarFrame > Grid#RootGrid > Rectangle#ScreenEdgeStroke", 26300U,
+     26300U, kHideOpacityActions},
+}};
+
+// 已校准 Build 不再启用通配名兜底，避免命中其他浮层中的同名元素。
+inline constexpr FallbackSelectors kFallbackSelectorsBuild26300{
+    kTaskbarRulesBuild26300[0].selector, kTaskbarRulesBuild26300[1].selector, kTaskbarRulesBuild26300[2].selector,
+    kTaskbarRulesBuild26300[3].selector, kTaskbarRulesBuild26300[4].selector,
+};
+
 /// 按系统 Build 选择对应的任务栏 XAML 规则草案组；低于最低支持 Build 时返回空视图。
 [[nodiscard]] constexpr std::span<const engine::xaml::ElementRule> GetTaskbarRulesForBuild(uint32_t build) noexcept
 {
+    if (build == 26300U)
+    {
+        return kTaskbarRulesBuild26300;
+    }
     if (build >= kBuild24H2Min)
     {
         return kTaskbarRulesBuild26100;
@@ -168,6 +209,10 @@ inline constexpr FallbackSelectors kFallbackSelectorsBuild26100{
 /// 按系统 Build 选择对应的备选选择器集合（待 B11 校准）。
 [[nodiscard]] constexpr const FallbackSelectors& GetFallbackSelectorsForBuild(uint32_t build) noexcept
 {
+    if (build == 26300U)
+    {
+        return kFallbackSelectorsBuild26300;
+    }
     if (build >= kBuild24H2Min)
     {
         return kFallbackSelectorsBuild26100;
