@@ -366,7 +366,7 @@ void TaskbarTransparencyPage::BuildContent(Element& root)
 
         ctrl.overridePanel = &AddChildElement<StackPanel>(body, Orientation::Vertical, kGap);
         ctrl.effectRadios = &AddChildElement<RadioButtons>(*ctrl.overridePanel, BuildEffectChoices(),
-                                                          static_cast<size_t>(tt::EffectSetting(st).defaultValue));
+                                                           static_cast<size_t>(tt::EffectSetting(st).defaultValue));
         ctrl.effectRadios->SetAccessibleName(Tr("settings.taskbar.effect.label"));
         ctrl.effectRadios->onChanged = [this, st](size_t index) {
             if (m_syncing || index > static_cast<size_t>(TaskbarEffect::Blur))
