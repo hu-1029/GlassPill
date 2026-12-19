@@ -148,8 +148,8 @@ HRESULT InjectTapIntoExplorer(DWORD explorerPid, const std::wstring& tapDllPath)
     HRESULT lastHr = E_FAIL;
     for (uint32_t attempt = 1U; attempt <= kMaxAttempts; ++attempt)
     {
-        const std::wstring connectionName =
-            std::format(L"GlassPill.XamlDump.{}.{}.{}", explorerPid, ::GetTickCount64(), attempt);
+        // 端点由目标 XAML 运行时发布，不能使用客户端自造的唯一名称。
+        const std::wstring connectionName = std::format(L"VisualDiagConnection{}", attempt);
         lastHr = initialize(connectionName.c_str(), explorerPid, L"", tapDllPath.c_str(), xd::CLSID_GlassXamlDumpTap,
                             nullptr);
         if (SUCCEEDED(lastHr))

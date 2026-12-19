@@ -238,3 +238,7 @@
 | `backgroundSource` | string | `AcrylicBrush` | `AcrylicBrush.BackgroundSource`（`"HostBackdrop"` 或 `"Backdrop"`）。 |
 | `fallbackColor` | string | `AcrylicBrush` / `XamlCompositionBrushBase` | `#AARRGGBB` 格式的回退颜色（`FallbackColor`）。 |
 | `gradientStops` | array | `GradientBrush` | 渐变停靠点数组，每项为 `{ "offset": <number>, "color": "#AARRGGBB" }`。 |
+
+## B11 实机端点修正
+
+诊断端点由目标 XAML 运行时发布，工具按 VisualDiagConnection1..3 尝试连接，不能使用客户端自造的唯一字符串。实测见[基线报告](../../docs/research/win11-baselines/build-26300.md)。

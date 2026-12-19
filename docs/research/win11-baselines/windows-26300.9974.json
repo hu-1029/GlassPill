@@ -1,0 +1,153 @@
+{
+  "schemaVersion": 1,
+  "build": 26300,
+  "ubr": 9974,
+  "state": "initial",
+  "relation": "GetParent: child parent or owned-window owner",
+  "windows": [
+    {
+      "handle": 1,
+      "parent": 2,
+      "process": "explorer.exe",
+      "className": "tooltips_class32",
+      "visible": false,
+      "cloaked": 0,
+      "cloakHresult": 0
+    },
+    {
+      "handle": 2,
+      "parent": 0,
+      "process": "explorer.exe",
+      "className": "Shell_TrayWnd",
+      "visible": true,
+      "cloaked": 0,
+      "cloakHresult": 0
+    },
+    {
+      "handle": 3,
+      "parent": 2,
+      "process": "explorer.exe",
+      "className": "Windows.UI.Composition.DesktopWindowContentBridge",
+      "visible": true,
+      "cloaked": 0,
+      "cloakHresult": 0
+    },
+    {
+      "handle": 4,
+      "parent": 3,
+      "process": "explorer.exe",
+      "className": "Windows.UI.Input.InputSite.WindowClass",
+      "visible": true,
+      "cloaked": 0,
+      "cloakHresult": 0
+    },
+    {
+      "handle": 5,
+      "parent": 2,
+      "process": "explorer.exe",
+      "className": "Windows.UI.Core.CoreWindow",
+      "visible": false,
+      "cloaked": 0,
+      "cloakHresult": 0
+    },
+    {
+      "handle": 6,
+      "parent": 2,
+      "process": "explorer.exe",
+      "className": "Start",
+      "visible": false,
+      "cloaked": 0,
+      "cloakHresult": 0
+    },
+    {
+      "handle": 7,
+      "parent": 2,
+      "process": "explorer.exe",
+      "className": "TrayDummySearchControl",
+      "visible": true,
+      "cloaked": 0,
+      "cloakHresult": 0
+    },
+    {
+      "handle": 8,
+      "parent": 2,
+      "process": "explorer.exe",
+      "className": "TrayNotifyWnd",
+      "visible": true,
+      "cloaked": 0,
+      "cloakHresult": 0
+    },
+    {
+      "handle": 9,
+      "parent": 2,
+      "process": "explorer.exe",
+      "className": "ReBarWindow32",
+      "visible": true,
+      "cloaked": 0,
+      "cloakHresult": 0
+    },
+    {
+      "handle": 10,
+      "parent": 9,
+      "process": "explorer.exe",
+      "className": "MSTaskSwWClass",
+      "visible": true,
+      "cloaked": 0,
+      "cloakHresult": 0
+    },
+    {
+      "handle": 11,
+      "parent": 10,
+      "process": "explorer.exe",
+      "className": "MSTaskListWClass",
+      "visible": false,
+      "cloaked": 0,
+      "cloakHresult": 0
+    },
+    {
+      "handle": 12,
+      "parent": 13,
+      "process": "explorer.exe",
+      "className": "SoPY_Hint",
+      "visible": false,
+      "cloaked": 0,
+      "cloakHresult": 0
+    },
+    {
+      "handle": 13,
+      "parent": 14,
+      "process": "explorer.exe",
+      "className": "SoPY_UI",
+      "visible": false,
+      "cloaked": 0,
+      "cloakHresult": 0
+    },
+    {
+      "handle": 14,
+      "parent": 16,
+      "process": "explorer.exe",
+      "className": "Sogou_TSF_UI",
+      "visible": false,
+      "cloaked": 0,
+      "cloakHresult": 0
+    },
+    {
+      "handle": 15,
+      "parent": 16,
+      "process": "explorer.exe",
+      "className": "MSCTFIME UI",
+      "visible": false,
+      "cloaked": 0,
+      "cloakHresult": 0
+    },
+    {
+      "handle": 16,
+      "parent": 2,
+      "process": "explorer.exe",
+      "className": "IME",
+      "visible": false,
+      "cloaked": 0,
+      "cloakHresult": 0
+    }
+  ]
+}

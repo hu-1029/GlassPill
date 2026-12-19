@@ -1,0 +1,162 @@
+{
+  "schemaVersion": 1,
+  "build": 26300,
+  "ubr": 9974,
+  "scenarioMeaning": "Requested keys, not verified surface identity. Start foreground was SearchHost.",
+  "states": {
+    "initial": [
+      {
+        "foreground": false,
+        "handle": 1,
+        "parent": 0,
+        "process": "explorer.exe",
+        "className": "XamlExplorerHostIslandWindow",
+        "visible": false,
+        "cloaked": 1,
+        "cloakHresult": 0
+      }
+    ],
+    "start-open": [
+      {
+        "foreground": false,
+        "handle": 1,
+        "parent": 0,
+        "process": "explorer.exe",
+        "className": "XamlExplorerHostIslandWindow",
+        "visible": false,
+        "cloaked": 1,
+        "cloakHresult": 0
+      },
+      {
+        "foreground": true,
+        "handle": 2,
+        "parent": 0,
+        "process": "SearchHost.exe",
+        "className": "Windows.UI.Core.CoreWindow",
+        "visible": true,
+        "cloaked": 0,
+        "cloakHresult": 0
+      }
+    ],
+    "start-closed": [
+      {
+        "foreground": false,
+        "handle": 1,
+        "parent": 0,
+        "process": "explorer.exe",
+        "className": "XamlExplorerHostIslandWindow",
+        "visible": false,
+        "cloaked": 1,
+        "cloakHresult": 0
+      },
+      {
+        "foreground": false,
+        "handle": 2,
+        "parent": 0,
+        "process": "SearchHost.exe",
+        "className": "Windows.UI.Core.CoreWindow",
+        "visible": true,
+        "cloaked": 2,
+        "cloakHresult": 0
+      }
+    ],
+    "search-open": [
+      {
+        "foreground": false,
+        "handle": 1,
+        "parent": 0,
+        "process": "explorer.exe",
+        "className": "XamlExplorerHostIslandWindow",
+        "visible": false,
+        "cloaked": 1,
+        "cloakHresult": 0
+      },
+      {
+        "foreground": true,
+        "handle": 2,
+        "parent": 0,
+        "process": "SearchHost.exe",
+        "className": "Windows.UI.Core.CoreWindow",
+        "visible": true,
+        "cloaked": 0,
+        "cloakHresult": 0
+      }
+    ],
+    "search-closed": [
+      {
+        "foreground": false,
+        "handle": 1,
+        "parent": 0,
+        "process": "explorer.exe",
+        "className": "XamlExplorerHostIslandWindow",
+        "visible": false,
+        "cloaked": 1,
+        "cloakHresult": 0
+      },
+      {
+        "foreground": false,
+        "handle": 2,
+        "parent": 0,
+        "process": "SearchHost.exe",
+        "className": "Windows.UI.Core.CoreWindow",
+        "visible": true,
+        "cloaked": 2,
+        "cloakHresult": 0
+      }
+    ],
+    "taskview-open": [
+      {
+        "foreground": false,
+        "handle": 1,
+        "parent": 0,
+        "process": "explorer.exe",
+        "className": "XamlExplorerHostIslandWindow",
+        "visible": false,
+        "cloaked": 1,
+        "cloakHresult": 0
+      },
+      {
+        "foreground": true,
+        "handle": 3,
+        "parent": 0,
+        "process": "explorer.exe",
+        "className": "XamlExplorerHostIslandWindow",
+        "visible": true,
+        "cloaked": 0,
+        "cloakHresult": 0
+      },
+      {
+        "foreground": false,
+        "handle": 2,
+        "parent": 0,
+        "process": "SearchHost.exe",
+        "className": "Windows.UI.Core.CoreWindow",
+        "visible": true,
+        "cloaked": 2,
+        "cloakHresult": 0
+      }
+    ],
+    "taskview-closed": [
+      {
+        "foreground": false,
+        "handle": 1,
+        "parent": 0,
+        "process": "explorer.exe",
+        "className": "XamlExplorerHostIslandWindow",
+        "visible": false,
+        "cloaked": 1,
+        "cloakHresult": 0
+      },
+      {
+        "foreground": false,
+        "handle": 2,
+        "parent": 0,
+        "process": "SearchHost.exe",
+        "className": "Windows.UI.Core.CoreWindow",
+        "visible": true,
+        "cloaked": 2,
+        "cloakHresult": 0
+      }
+    ]
+  }
+}

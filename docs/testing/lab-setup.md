@@ -74,3 +74,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\restart-explorer.ps1
 ```
 
 脚本请求当前任务栏所属的 Explorer 正常退出。`TaskbarReadyMs` 从新 Explorer 进程创建算到首次观测到其 `Shell_TrayWnd` 可见，约每 25 ms 检查一次，默认等 30 秒。该值用于粗测，无法据此判断 XAML 已绘制或首帧无闪烁。若桌面无法恢复，使用上面预留的应急入口。
+
+## 补采 Shell 窗口状态
+
+在普通用户 PowerShell 运行 collect-window-baseline.ps1 -OutputDirectory <本轮目录>。脚本依次触发 Ctrl+Esc、Win+S、Win+Tab 并用 Escape 收起；运行期间不要操作键鼠。输出 windows.json 只记录窗口身份与状态，不记录标题。场景名代表请求按键，必须核对实际界面和前台身份。关闭后窗口已销毁时不伪造 cloak=0；原始 HWND 须脱敏后提交。
