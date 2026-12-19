@@ -1,3 +1,4 @@
+#include <gp/engine/runtime/startup_timing.h>
 #include <gp/engine/safety/guarded_call.h>
 
 #include "loader.h"
@@ -32,6 +33,7 @@ struct ShellServiceObject : winrt::implements<ShellServiceObject, IOleCommandTar
             switch (command)
             {
             case kSsoOpen:
+                engine::runtime::MarkStartup(engine::runtime::StartupEvent::SsoOpen);
                 StartFromShellService();
                 return S_OK;
             case kSsoClose:

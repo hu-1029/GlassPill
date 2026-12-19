@@ -3,6 +3,7 @@
 #include <gp/base/os/module.h>
 #include <gp/contracts/ids/ids.h>
 #include <gp/engine/runtime/dll_notification.h>
+#include <gp/engine/runtime/startup_timing.h>
 #include <gp/engine/safety/guarded_call.h>
 #include <gp/engine/xaml/xaml_host.h>
 
@@ -199,7 +200,14 @@ HRESULT XamlHost::Retry(bool expired) noexcept
                 return hooks->InstallGroup(EarlyAttach::kGroup, group);
             },
             [hooks = pending.hooks] { return hooks->UninstallGroup(EarlyAttach::kGroup); },
-            [request = AttachRequest(session, module.get())] { return Attach(request); },
+            [request = AttachRequest(session, module.get())] {
+                const auto hr = Attach(request);
+                if (SUCCEEDED(hr))
+                {
+                    runtime::MarkStartup(runtime::StartupEvent::HookAttach);
+                }
+                return hr;
+            },
             [work = pending.work] { ::SubmitThreadpoolWork(work); });
         m_impl->session = std::move(session);
         pending.timer = pending.engine.PostDelayed(
@@ -219,6 +227,7 @@ HRESULT XamlHost::Retry(bool expired) noexcept
     }
     if (result == S_OK && !m_impl->session->Closed())
     {
+        runtime::FlushStartupTiming();
         m_impl->pending.reset();
         return S_OK;
     }
@@ -256,6 +265,7 @@ try
     }
     else
     {
+        runtime::MarkStartup(runtime::StartupEvent::Attach);
         m_impl->pending.reset();
     }
     return hr;

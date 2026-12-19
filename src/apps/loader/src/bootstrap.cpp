@@ -1,3 +1,5 @@
+#include <gp/engine/runtime/startup_timing.h>
+
 #include "gate.h"
 #include "loader.h"
 #include "services_setup.h"
@@ -39,6 +41,7 @@ void Start(LoadPath path)
         return;
     }
     g_resident.store(true);
+    engine::runtime::MarkStartup(engine::runtime::StartupEvent::DllMain, g_dllEntry.QuadPart);
     if (FAILED(engine::runtime::Runtime::Instance().Initialize(options)))
     {
         g_started.clear();

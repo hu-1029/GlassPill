@@ -7,6 +7,7 @@
 namespace gp::apps::loader
 {
 extern HMODULE g_module;
+extern LARGE_INTEGER g_dllEntry;
 
 HRESULT CreateShellService(REFIID iid, void** result);
 void StartFromShellService();

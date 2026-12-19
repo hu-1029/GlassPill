@@ -3,6 +3,7 @@
 #include <gp/base/core/scope.h>
 #include <gp/base/core/strings.h>
 #include <gp/engine/runtime/engine_thread.h>
+#include <gp/engine/runtime/startup_timing.h>
 #include <gp/engine/shell/taskbar_locator.h>
 #include <gp/engine/xaml/element_backdrop.h>
 #include <gp/engine/xaml/xaml_host.h>
@@ -760,6 +761,16 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         std::vector<xaml::ElementRule> group(definitions.begin(), definitions.end());
         for (auto& rule : group)
         {
+            if (rule.id == rules::kRuleIdBackgroundFill)
+            {
+                rule.onWritten = [](PropertyId property, const xaml::PropertyValue& value) noexcept {
+                    const auto opacity = std::get_if<double>(&value);
+                    if (property == PropertyId::Opacity && opacity && *opacity == 0.0)
+                    {
+                        engine::runtime::MarkStartup(engine::runtime::StartupEvent::BackgroundWrite);
+                    }
+                };
+            }
             if (!PreHide(rule.id, settings))
             {
                 rule.actions = {};

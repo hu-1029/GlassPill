@@ -56,17 +56,22 @@ bool Compatible(const PropertyAction& action) noexcept
 }
 } // namespace
 
-HRESULT PropertyBinding::Write(const PropertyValue& value, TransitionSpec transition, InlineWrites* writes) noexcept
+HRESULT PropertyBinding::Write(const PropertyAction& action, TransitionSpec transition, InlineWrites* writes,
+                               ElementRule::WriteObserver onWritten) noexcept
 try
 {
-    auto task = [self = shared_from_this(), value, transition] {
+    auto task = [self = shared_from_this(), action, transition, onWritten] {
         if (!self->m_removed.load())
         {
             if (!self->m_original)
             {
                 self->m_original = self->ReadLocalValue();
             }
-            self->SetValue(value, transition);
+            self->SetValue(action.value, transition);
+            if (onWritten)
+            {
+                onWritten(action.property, action.value);
+            }
         }
     };
     if (writes)
@@ -137,7 +142,8 @@ HRESULT RuleStore::Apply(std::string_view owner, std::span<const ElementRule> ru
                           std::move(selector).Value(),
                           enabled,
                           {input.actions.begin(), input.actions.end()},
-                          {}});
+                          {},
+                          input.onWritten});
     }
 
     // 解析完整成功才替换，独立注册的布局监听在显式 Remove 时才撤销。
@@ -295,7 +301,8 @@ void RuleStore::Write(const Rule& rule, const ElementNode& node, const PropertyA
         auto& slot = it->second;
         // 先分配记录，避免写入成功后无法记住还原所需的层次。
         slot.layers.push_back({&rule, action.value});
-        const HRESULT result = slot.binding->Write(action.value, ForProperty(action.property, transition), writes);
+        const HRESULT result =
+            slot.binding->Write(action, ForProperty(action.property, transition), writes, rule.onWritten);
         if (FAILED(result))
         {
             slot.layers.pop_back();
@@ -338,7 +345,7 @@ void RuleStore::Revert(std::string_view owner, const Rule* rule, ElementHandle h
         }
         else if (slot.layers.back().rule != previous)
         {
-            (void)slot.binding->Write(slot.layers.back().value, ForProperty(it->second, transition));
+            (void)slot.binding->Write({it->second, slot.layers.back().value}, ForProperty(it->second, transition));
         }
     }
     std::erase_if(m_order, [&](const Key& key) { return !m_slots.contains(key); });

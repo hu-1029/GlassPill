@@ -15,7 +15,8 @@ class PropertyBinding : public std::enable_shared_from_this<PropertyBinding>
 {
   public:
     virtual ~PropertyBinding() = default;
-    HRESULT Write(const PropertyValue& value, TransitionSpec transition = {}, InlineWrites* writes = nullptr) noexcept;
+    HRESULT Write(const PropertyAction& action, TransitionSpec transition = {}, InlineWrites* writes = nullptr,
+                  ElementRule::WriteObserver onWritten = nullptr) noexcept;
     void Restore(TransitionSpec transition = {}) noexcept;
     void Discard() noexcept
     {

@@ -5,6 +5,7 @@
 #include <gp/contracts/settings/general.h>
 #include <gp/engine/hook/hook_registry.h>
 #include <gp/engine/runtime/runtime.h>
+#include <gp/engine/runtime/startup_timing.h>
 #include <gp/engine/shell/shell_state.h>
 #include <gp/engine/symbols/symbol_resolver.h>
 #include <gp/engine/xaml/rule_engine.h>
@@ -63,6 +64,10 @@ void RegisterEngineServices(engine::runtime::ServiceRegistry& services, engine::
     const bool early = os && startup && startup->loadPath == runtime::LoadPath::ShellServiceObject &&
                        startup->config.Get(contracts::settings::general::kEarlyAttachMode) ==
                            contracts::settings::EarlyAttachMode::XamlHostHook;
+    using runtime::StartupEvent;
+    runtime::MarkStartup(!startup || startup->loadPath != runtime::LoadPath::ShellServiceObject ? StartupEvent::Injected
+                         : early ? StartupEvent::XamlHostHook
+                                 : StartupEvent::ShellServiceObject);
     const HRESULT hr = host->AttachWhenReady(MakeTaskbarSubscription(started, source),
                                              early ? services.Get<hook::HookRegistry>() : nullptr);
     if (FAILED(hr) && hr != E_NOT_VALID_STATE)

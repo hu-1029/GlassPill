@@ -2,15 +2,18 @@
 #include <gp/base/core/strings.h>
 #include <gp/base/ipc/named_objects.h>
 #include <gp/base/ipc/shared_memory.h>
+#include <gp/base/log/ring_buffer.h>
 #include <gp/contracts/ids/ids.h>
 #include <gp/contracts/ipc/protocol.h>
 #include <gp/contracts/settings/general.h>
 #include <gp/contracts/settings/schema.h>
 #include <gp/engine/runtime/runtime.h>
+#include <gp/engine/runtime/startup_timing.h>
 #include <gp/version.h>
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <filesystem>
@@ -279,6 +282,30 @@ class RuntimeTest : public testing::Test
     NamedEvent m_command;
     ipc::EngineSection m_state{};
 };
+
+TEST_F(RuntimeTest, StartupTimingBuffersEntryAndHookAndLogsEachOnce)
+{
+    MarkStartup(StartupEvent::DllMain, 100);
+    MarkStartup(StartupEvent::SsoOpen, 120);
+    ASSERT_TRUE(Start());
+    const auto count = [](std::string_view fragment) {
+        const auto lines = gp::base::log::SnapshotRecent();
+        return std::ranges::count_if(lines, [&](const auto& line) {
+            return line.find("[INFO ") != std::string::npos && line.find("[boot] pid=") != std::string::npos &&
+                   line.find(fragment) != std::string::npos;
+        });
+    };
+    EXPECT_EQ(1, count("run=100 event=DllMain qpc=100 hz="));
+    EXPECT_EQ(1, count("run=100 event=SsoOpen qpc=120 hz="));
+    EXPECT_EQ(1, count("run=100 event=Initialize qpc="));
+    MarkStartup(StartupEvent::HookAttach, 160);
+    EXPECT_EQ(0, count("event=HookAttach"));
+    FlushStartupTiming();
+    MarkStartup(StartupEvent::HookAttach, 180);
+    FlushStartupTiming();
+    EXPECT_EQ(1, count("event=HookAttach"));
+    EXPECT_EQ(1, count("event=HookAttach qpc=160 hz="));
+}
 
 TEST_F(RuntimeTest, PublishesVersionAndFeaturesAndShutsDownInReverseOrder)
 {

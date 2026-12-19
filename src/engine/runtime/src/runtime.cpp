@@ -8,6 +8,7 @@
 #include <gp/contracts/settings/schema.h>
 #include <gp/engine/runtime/coalescer.h>
 #include <gp/engine/runtime/runtime.h>
+#include <gp/engine/runtime/startup_timing.h>
 #include <gp/engine/safety/crash_guard.h>
 #include <gp/engine/safety/exception_recorder.h>
 #include <gp/engine/safety/guarded_call.h>
@@ -304,6 +305,7 @@ struct Runtime::Session
             return E_OUTOFMEMORY;
         }
         base::log::InitializeLogging({base::os::JoinPath(dataRoot, contracts::ids::kLogsFolder), L"engine"});
+        FlushStartupTiming();
 
         auto os = test ? gp::Result<base::os::OsInfo>(test->os) : base::os::QueryOsInfo();
         RETURN_IF_FAILED(os.Error());
@@ -433,6 +435,7 @@ Runtime& Runtime::Instance() noexcept
 HRESULT Runtime::Initialize(const RuntimeOptions& options) noexcept
 try
 {
+    MarkStartup(StartupEvent::Initialize);
     const std::lock_guard lock(m_mutex);
     if (m_session && !m_session->Done())
     {

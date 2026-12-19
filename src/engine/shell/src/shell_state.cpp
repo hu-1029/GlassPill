@@ -1,6 +1,7 @@
 #include <gp/base/core/assert.h>
 #include <gp/base/core/error.h>
 #include <gp/engine/runtime/engine_thread.h>
+#include <gp/engine/runtime/startup_timing.h>
 #include <gp/engine/safety/guarded_call.h>
 #include <gp/engine/shell/shell_state.h>
 #include <gp/engine/shell/taskbar_locator.h>
@@ -118,6 +119,7 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
     HWND desktop = nullptr;
     std::function<void()> onShellExit;
     bool taskbarCreated = false;
+    bool observedTray = false;
     bool displayChanged = false;
     bool themeChanged = false;
     std::vector<std::weak_ptr<Callback>> subscribers;
@@ -140,6 +142,17 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
         }
     }
 
+    void ObserveTray(HWND hwnd, runtime::StartupEvent event) noexcept
+    {
+        wchar_t name[64]{};
+        if (!observedTray && OwnedHere(hwnd) && ::GetClassNameW(hwnd, name, static_cast<int>(std::size(name))) &&
+            name == kPrimaryTaskbarClass && ::IsWindowVisible(hwnd) && !detail::IsWindowCloaked(hwnd))
+        {
+            observedTray = true;
+            runtime::MarkStartup(event);
+        }
+    }
+
     static void CALLBACK OnEvent(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG object, LONG child, DWORD, DWORD) noexcept
     {
         if (object != OBJID_WINDOW || child != CHILDID_SELF || !hwnd || !active || hwnd == active->receiver)
@@ -158,6 +171,11 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
             active->desktop = shell;
         }
         const auto root = event == EVENT_OBJECT_DESTROY ? hwnd : ::GetAncestor(hwnd, GA_ROOT);
+        if (root == hwnd &&
+            (event == EVENT_OBJECT_SHOW || event == EVENT_OBJECT_UNCLOAKED || event == EVENT_OBJECT_CREATE))
+        {
+            active->ObserveTray(hwnd, runtime::StartupEvent::TrayVisible);
+        }
         if (event == EVENT_OBJECT_CREATE || event == EVENT_OBJECT_SHOW)
         {
             if (!active->desktop)
@@ -240,6 +258,8 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
                 return base::core::HResultFromLastError();
             }
         }
+        // 订阅前就显示的任务栏只能给出时间上界，不能视为收到首次 SHOW。
+        ObserveTray(::FindWindowW(kPrimaryTaskbarClass.data(), nullptr), runtime::StartupEvent::TrayAlreadyVisible);
         if (const auto shell = ::GetShellWindow(); OwnedHere(shell))
         {
             desktop = shell;

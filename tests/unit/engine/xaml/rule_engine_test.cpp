@@ -69,6 +69,31 @@ class RuleEngineTest : public testing::Test
     }
 };
 
+TEST_F(RuleEngineTest, WriteObserverRunsAfterUiWriteAndSkipsDiscardedTargets)
+{
+    static int completed;
+    completed = 0;
+    writer.defer = true;
+    const PropertyAction actions[]{{Id::Opacity, 0.0}};
+    const ElementRule rules[]{{L"fill", L"Border", 0, 0, actions, [](Id id, const PropertyValue& value) noexcept {
+                                   if (id == Id::Opacity && std::get<double>(value) == 0.0)
+                                   {
+                                       ++completed;
+                                   }
+                               }}};
+    ASSERT_EQ(S_OK, store.Apply("test", rules));
+    Add(3, 1, L"Border");
+    ASSERT_EQ(2U, writer.queue.size());
+    EXPECT_EQ(0, completed);
+    ASSERT_EQ(S_OK, tree.OnRemove(3));
+    store.OnChange({TreeChange::Kind::Remove, 3});
+    writer.queue[1]();
+    EXPECT_EQ(0, completed);
+    writer.queue[0]();
+    EXPECT_EQ(1, completed);
+    EXPECT_EQ(0.0, writer.Number(2, Id::Opacity));
+}
+
 TEST_F(RuleEngineTest, PerElementUpdatesRestoreOmittedPropertiesWithoutWritingOtherHits)
 {
     Add(3, 1, L"Border");

@@ -61,6 +61,7 @@ jobs:
             }
           }
           if ($failed) { throw 'PowerShell validation failed' }
+          & ./scripts/tests/test_boot_timeline.ps1
 
       - name: 安装固定版本 clang-format (18.x)
         run: python -m pip install --quiet "clang-format==18.*"

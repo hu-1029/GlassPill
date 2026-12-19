@@ -1,6 +1,6 @@
 # GlassLoader 的启动与关闭
 
-同一份 `GlassLoader.dll` 提供 Shell 服务对象和 XAML 诊断插件（TAP）两个 COM 类。两条路径遵循 [ADR-0003](../adr/ADR-0003-早期加载机制.md)。`DllMain` 仅保存模块句柄并关闭线程通知。启动、挂入和关闭都在加载器锁之外进行。
+同一份 `GlassLoader.dll` 提供 Shell 服务对象和 XAML 诊断插件（TAP）两个 COM 类。两条路径遵循 [ADR-0003](../adr/ADR-0003-早期加载机制.md)。`DllMain` 保存模块句柄并关闭线程通知。B11-S4 经用户批准，在进程附加入口额外读取一次 QPC 到静态存储。日志、启动、挂入和关闭都在加载器锁之外进行。见[首帧测量口径](../research/early-load-timing.md)。
 
 ## 两条入口
 
@@ -12,7 +12,7 @@
 1. 两条路径都检查进程名、Shell 窗口或主任务栏归属以及最低系统 Build。仅在 SSO 早期两个窗口都不存在时，允许无额外命令行参数的 explorer.exe 通过。拒绝时 OPEN 仍返回 `S_OK`，TAP 工厂仍可交付，既不启动运行时也不固定 DLL。
 2. 首个通过闸门的入口取得原子启动标志，固定当前 DLL，将模块句柄、来源、功能清单和服务注册函数传给 `Runtime::Initialize`。同步启动失败可重试。另一入口和诊断初始化同步重入的 TAP 工厂都无需等待。运行时还会检查活动会话和按 PID 命名的互斥体，避免重复创建引擎。
 3. 运行时在专用 STA 上异步读取配置并检查安全模式。安全模式跳过服务和功能。常规会话按顺序注册 `HookRegistry`、`SymbolResolver`、`ShellStateSource`、`XamlHost` 和借用该宿主的 `RuleEngine`。Shell 事件源启动失败时不发布失效实例。规则引擎先订阅镜像，再发起诊断连接。
-4. 运行时随后按清单启动功能。全项目只在 [feature_list.cpp](../../src/apps/loader/src/feature_list.cpp) 登记功能，目前清单为空，B09 接入 `taskbar_transparency`。
+4. 运行时随后按清单启动功能。全项目只在 [feature_list.cpp](../../src/apps/loader/src/feature_list.cpp) 登记功能，目前已接入 `taskbar_transparency`。
 
 ## XAML 时序
 
