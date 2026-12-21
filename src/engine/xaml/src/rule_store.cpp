@@ -143,7 +143,8 @@ HRESULT RuleStore::Apply(std::string_view owner, std::span<const ElementRule> ru
                           enabled,
                           {input.actions.begin(), input.actions.end()},
                           {},
-                          input.onWritten});
+                          input.onWritten,
+                          input.onMatched});
     }
 
     // 解析完整成功才替换，独立注册的布局监听在显式 Remove 时才撤销。
@@ -264,6 +265,10 @@ void RuleStore::Match(Rule& rule, const ElementNode& node, InlineWrites* writes)
     {
         if (rule.hits.insert(node.handle).second)
         {
+            if (rule.onMatched)
+            {
+                rule.onMatched();
+            }
             for (const auto& action : rule.actions)
             {
                 Write(rule, node, action, {}, writes);

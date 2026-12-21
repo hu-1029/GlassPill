@@ -19,7 +19,24 @@ constexpr std::array kNames{"DllMain",
                             "TrayAlreadyVisible",
                             "ShellServiceObject",
                             "XamlHostHook",
-                            "Injected"};
+                            "Injected",
+                            "SsoFactory",
+                            "SsoCreate",
+                            "SsoExec",
+                            "SsoRejected",
+                            "SiteBound",
+                            "AdviseBegin",
+                            "AdviseEnd",
+                            "FirstAdd",
+                            "BackgroundRules",
+                            "BackgroundMatch",
+                            "DwmInstallBegin",
+                            "DwmInstallEnd",
+                            "TransparencyStart",
+                            "TransparencySettingsReady",
+                            "BackgroundStart",
+                            "WindowScanBegin",
+                            "WindowScanEnd"};
 static_assert(kNames.size() == static_cast<size_t>(StartupEvent::Count));
 struct Sample
 {

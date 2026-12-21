@@ -36,6 +36,10 @@ class AccentController final : private base::core::NonMovable
     ~AccentController() noexcept;
 
     [[nodiscard]] HRESULT Start(engine::runtime::FeatureContext& context) noexcept;
+    // 先监听并枚举任务栏，XAML 启动后再启用防回滚保护。
+    [[nodiscard]] HRESULT StartEffects(engine::runtime::FeatureContext& context,
+                                       const TransparencySettings& settings) noexcept;
+    [[nodiscard]] HRESULT EnableProtection() noexcept;
     void Stop() noexcept;
     void OnSettingsChanged(const TransparencySettings& settings) noexcept;
 

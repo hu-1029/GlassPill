@@ -18,13 +18,18 @@ class Supervisor : private base::core::NonMovable
     ~Supervisor() noexcept;
 
     [[nodiscard]] HRESULT Start() noexcept;
-    void OnTaskbarCreated();
+    void OnTaskbarCreated(bool broadcast = false);
 
   private:
     void WatchExplorer();
+    void WatchTrayShow() noexcept;
+    void WatchTaskbarBridge(DWORD pid) noexcept;
+    void CheckTaskbarBridge();
+    void StopWatchingTray() noexcept;
     void UpdateWaitEntries();
     void OnExplorerExited();
-    void ReadStatus();
+    // 仅在取得一致且尚无当前 PID 发布记录的快照时返回 true。
+    bool ReadStatus();
     void ArmDeadline();
     void OnTimeout();
     void ScanConflicts(DWORD explorerPid) noexcept;
@@ -34,6 +39,9 @@ class Supervisor : private base::core::NonMovable
     HostIpc m_ipc;
     EngineSupervisor m_engine;
     wil::unique_handle m_process;
+    wil::unique_handle m_trayShown;
+    wil::unique_hwineventhook m_showHook;
+    wil::unique_hwineventhook m_bridgeHook;
     bool m_conflictScannedOnce = false;
     uint32_t m_publishedConflictFlags = contracts::ipc::kConflictNone;
     uint32_t m_notifiedConflictFlags = contracts::ipc::kConflictNone;

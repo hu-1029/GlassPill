@@ -64,7 +64,8 @@ class XamlBackground final : private base::core::NonMovable
     {
     }
     ~XamlBackground() noexcept;
-    [[nodiscard]] HRESULT Start(engine::runtime::FeatureContext& context) noexcept;
+    [[nodiscard]] HRESULT Start(engine::runtime::FeatureContext& context,
+                                const TransparencySettings& settings) noexcept;
     void Stop() noexcept;
     void OnSettingsChanged(const TransparencySettings& settings) noexcept;
     void Forget(HMONITOR monitor) noexcept;

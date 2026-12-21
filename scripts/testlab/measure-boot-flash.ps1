@@ -64,7 +64,7 @@ function Read-BootSample {
         }
         $row = ConvertFrom-BootTimeline -Lines $lines -ExplorerPid $Owner -Since $Since -Mode $Mode `
             -Until ([Diagnostics.Stopwatch]::GetTimestamp()) -ExternalVisible $External
-    } while (($row.Status -eq 'Incomplete' -or $row.Actual -eq 'Unknown') -and $timeout.Elapsed.TotalSeconds -lt 10)
+    } while (Test-BootSamplePending -Row $row -ElapsedSeconds $timeout.Elapsed.TotalSeconds)
     if ([GlassPillLab.BootProbe]::Owner() -ne $Owner) { throw '采集过程中 Explorer 再次退出，停止测试。' }
     $visual = 'Pending'
     if ($AskVisual) {

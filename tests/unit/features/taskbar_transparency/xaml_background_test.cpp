@@ -178,8 +178,11 @@ TEST(XamlBackgroundTest, EarlyAddHidesInlineAndRestoresOriginalOnSettingsChangeA
             return std::vector<tb::detail::Host>{
                 {nullptr, nullptr, reinterpret_cast<HMONITOR>(&display), ::GetCurrentThreadId(), false}};
         });
-        ASSERT_EQ(S_OK, background.Start(context));
         auto settings = tb::LoadSettings(config);
+        // 配置在两层启动之间变更时，首帧仍使用同一份快照，直到收到设置更新。
+        ASSERT_TRUE(settings.hideBorder);
+        ASSERT_TRUE(SUCCEEDED(config.Set(gp::contracts::settings::taskbar_transparency::kHideBorder, false)));
+        ASSERT_EQ(S_OK, background.Start(context, settings));
         auto& writer = tree->writer;
         const xaml::test::Key fill{3, PropertyId::Opacity};
         const xaml::test::Key stroke{4, PropertyId::Opacity};
@@ -201,7 +204,8 @@ TEST(XamlBackgroundTest, EarlyAddHidesInlineAndRestoresOriginalOnSettingsChangeA
 
         const auto transparent = settings.EffectFor(gp::contracts::settings::TaskbarState::Desktop);
         ASSERT_EQ(S_OK, background.SetAppearance(monitor, TaskbarShape::FullWidth, transparent, {}, {}));
-        settings.hideBorder = false;
+        settings = tb::LoadSettings(config);
+        ASSERT_FALSE(settings.hideBorder);
         background.OnSettingsChanged(settings);
         EXPECT_FALSE(writer.values.contains(stroke));
         EXPECT_EQ(1U, writer.reads[fill]);
@@ -275,7 +279,7 @@ TEST(XamlBackgroundTest, EmptyExternalTreeReportsDegradedAndStopRemovesRules)
     EXPECT_EQ(S_OK, thread.InvokeSync(
                         [&] {
                             ASSERT_EQ(S_OK, host->AttachExternal());
-                            ASSERT_EQ(S_OK, background.Start(context));
+                            ASSERT_EQ(S_OK, background.Start(context, tb::LoadSettings(config)));
                             EXPECT_EQ(engine->Stats("taskbar_transparency.xaml").size(), 4U);
                         },
                         5000));

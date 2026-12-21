@@ -31,7 +31,7 @@ SSO 早期只借用已加载的 `Windows.UI.Xaml.dll`，不强制加载，不等
 
 1. 装配方给 `XamlHost::AttachWhenReady` 传入 `HookRegistry`。宿主先订阅 DLL 和任务栏事件，随后检查 XAML 是否已加载。加载器锁内只匹配模块名、唤醒预建工作项。引擎 STA 取得模块引用，预建诊断请求，按[候选规则](../../src/engine/xaml/rules/early_attach.h)尝试替换 Windows.UI.Xaml.dll 导入的 `RoGetActivationFactory`。
 2. 原调用成功且完整类名为 `Windows.UI.Xaml.Hosting.DesktopWindowXamlSource` 时，首个命中线程在交还工厂前同步调用 `XamlHost::Attach`。重入及后续调用透传。回调唤醒引擎 STA 撤销临时组，避免在守卫内等待自身退出。模块引用覆盖挂钩期，关闭也会撤钩并取消等待。
-3. 早期会话收到 Add 时立即更新镜像并匹配已登记的规则，释放锁后在同一次 UI 回调内保存原值、写入属性。其他 UI 线程的节点仍由各自的调度器处理。普通树订阅者仍在引擎 STA 上运行，设置更新和撤销沿用原有队列。
+3. 两种进程内挂入方式（含宿主兜底后的普通 Attach）都在收到 Add 时立即更新镜像并匹配已登记的规则，释放锁后在同一次 UI 回调内保存原值、写入属性。其他 UI 线程的节点仍由各自的调度器处理。普通树订阅者仍在引擎 STA 上运行，设置更新和撤销沿用原有队列。采集工具的被动 AttachExternal 仍将树变更投递到引擎 STA。
 
 **风险与回退**　不同 Build 可能使用别的导入、缓存工厂或从其他模块发起激活。找不到导入、安装失败、装钩后 2 秒未命中或同步挂入失败时，查看 `[xaml]` 的 `early attach unavailable` 日志。宿主撤销临时钩子，立即尝试普通挂入，未就绪时保留后续重试。卸载失败时回调只透传，记录 `early hook removal failed`。
 

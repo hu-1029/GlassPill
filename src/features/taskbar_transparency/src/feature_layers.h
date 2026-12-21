@@ -28,8 +28,10 @@ class IDwmLayer
   public:
     virtual ~IDwmLayer() = default;
 
-    /// 启动 DWM 层；返回 S_OK 表示完整启动，S_FALSE 表示降级启动（如钩子失败但 DWM 仍可用），FAILED 表示硬失败。
-    [[nodiscard]] virtual HRESULT Start(engine::runtime::FeatureContext& context) noexcept = 0;
+    /// 先订阅窗口事件。全宽任务栏在注册背景规则之后再枚举已有窗口。
+    [[nodiscard]] virtual HRESULT Start(engine::runtime::FeatureContext& context,
+                                        const TransparencySettings& settings) noexcept = 0;
+    [[nodiscard]] virtual HRESULT EnableProtection() noexcept = 0;
 
     /// 幂等停止并恢复所有受管任务栏窗口。
     virtual void Stop() noexcept = 0;
@@ -47,7 +49,8 @@ class IXamlLayer
     virtual ~IXamlLayer() = default;
 
     /// 启动 XAML 层；返回 S_OK 表示完整启动，S_FALSE 表示降级启动（XAML 不可用，仅用 DWM），FAILED 表示硬失败。
-    [[nodiscard]] virtual HRESULT Start(engine::runtime::FeatureContext& context) noexcept = 0;
+    [[nodiscard]] virtual HRESULT Start(engine::runtime::FeatureContext& context,
+                                        const TransparencySettings& settings) noexcept = 0;
 
     /// 幂等停止并按当前 TransitionMs 带动画还原 XAML 属性。
     virtual void Stop() noexcept = 0;

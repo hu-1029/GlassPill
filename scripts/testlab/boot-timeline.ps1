@@ -47,7 +47,11 @@ function ConvertFrom-BootTimeline {
         AttachPath = $attach
         TrayObservation = $tray
     }
-    foreach ($key in 'DllMain','SsoOpen','Initialize',$attach,'BackgroundWrite',$tray) {
+    # 分段计数只辅助定位，不改变旧日志的完整性和首帧判定。
+    foreach ($key in 'DllMain','SsoOpen','Initialize',$attach,'BackgroundWrite',$tray,
+                     'SsoFactory','SsoCreate','SsoExec','SsoRejected','SiteBound','AdviseBegin','AdviseEnd',
+                     'FirstAdd','BackgroundRules','BackgroundMatch','DwmInstallBegin','DwmInstallEnd',
+                     'TransparencyStart','TransparencySettingsReady','BackgroundStart','WindowScanBegin','WindowScanEnd') {
         $column = if ($key -eq $tray) { 'Tray' } elseif ($key -eq $attach) { 'Attach' } else { $key }
         $row["${column}Us"] = if ($samples[$key]) { [math]::Round(($samples[$key] - $run) * 1e6 / $hz, 3) }
     }
@@ -61,4 +65,14 @@ function ConvertFrom-BootTimeline {
         [math]::Round(($visible - $samples.BackgroundWrite) * 1e6 / $hz, 3)
     }
     [pscustomobject]$row
+}
+
+function Test-BootSamplePending {
+    param($Row, [double]$ElapsedSeconds)
+    # 实测兜底返回后仍可能等待 14 秒才进入 DLL。到期只结束采集，不放宽首帧判定。
+    if ($ElapsedSeconds -ge 30) { return $false }
+    if ($Row.Actual -eq 'Unknown') { return $true }
+    # 宿主路径已经写入且只缺 SSO 的 OPEN 时，无需继续等另一条路径的事件。
+    if ($Row.Actual -eq 'Injected' -and $Row.Missing -eq 'SsoOpen') { return $false }
+    return $Row.Status -eq 'Incomplete'
 }

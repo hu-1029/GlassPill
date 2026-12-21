@@ -6,6 +6,7 @@
 #include <gp/engine/hook/call_guard.h>
 #include <gp/engine/hook/hook_registry.h>
 #include <gp/engine/hook/reentrancy.h>
+#include <gp/engine/runtime/startup_timing.h>
 #include <gp/engine/shell/taskbar_locator.h>
 
 #include "rules/dwm_rules.h"
@@ -330,9 +331,16 @@ AccentHookStats AccentController::Stats() noexcept
 
 HRESULT AccentController::Start(engine::runtime::FeatureContext& context) noexcept
 {
+    const auto hr = StartEffects(context, LoadSettings(context.Config()));
+    return FAILED(hr) ? hr : EnableProtection();
+}
+
+HRESULT AccentController::StartEffects(engine::runtime::FeatureContext& context,
+                                       const TransparencySettings& settings) noexcept
+{
     if (IsStarted())
     {
-        return m_hooksInstalled ? S_OK : S_FALSE;
+        return S_OK;
     }
     if (g_inUse.test_and_set())
     {
@@ -342,9 +350,37 @@ HRESULT AccentController::Start(engine::runtime::FeatureContext& context) noexce
     m_hooksInstalled = false;
     m_degradedHr = S_OK;
 
+    m_context = &context;
+    g_active = this;
+    // 先监听再枚举，覆盖启动间隙新建及同一显示器上单独销毁、重建的任务栏。
+    m_events = ::SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, nullptr, OnWindowEvent,
+                                 ::GetCurrentProcessId(), 0, WINEVENT_OUTOFCONTEXT);
+    if (!m_events)
+    {
+        const auto error = base::core::HResultFromLastError();
+        Stop();
+        return error;
+    }
+    OnSettingsChanged(settings);
+    return S_OK;
+}
+
+HRESULT AccentController::EnableProtection() noexcept
+{
+    if (!m_context)
+    {
+        return E_NOT_VALID_STATE;
+    }
+    if (m_hooksInstalled || FAILED(m_degradedHr))
+    {
+        return m_hooksInstalled ? S_OK : S_FALSE;
+    }
+    auto& context = *m_context;
     if (auto* registry = context.Services().Get<hook::HookRegistry>(); registry != nullptr)
     {
+        engine::runtime::MarkStartup(engine::runtime::StartupEvent::DwmInstallBegin);
         const HRESULT installHr = Install(context, *registry, m_view);
+        engine::runtime::MarkStartup(engine::runtime::StartupEvent::DwmInstallEnd);
         if (SUCCEEDED(installHr))
         {
             m_hooksInstalled = true;
@@ -366,18 +402,6 @@ HRESULT AccentController::Start(engine::runtime::FeatureContext& context) noexce
                         static_cast<DWORD>(m_degradedHr));
     }
 
-    m_context = &context;
-    g_active = this;
-    // 先监听再枚举，覆盖启动间隙新建及同一显示器上单独销毁、重建的任务栏。
-    m_events = ::SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, nullptr, OnWindowEvent,
-                                 ::GetCurrentProcessId(), 0, WINEVENT_OUTOFCONTEXT);
-    if (!m_events)
-    {
-        const auto error = base::core::HResultFromLastError();
-        Stop();
-        return error;
-    }
-    OnSettingsChanged(LoadSettings(context.Config()));
     if (!m_hooksInstalled)
     {
         context.ReportStatus(engine::runtime::FeatureStatus::Degraded, m_degradedHr);
@@ -483,12 +507,14 @@ void AccentController::OnSettingsChanged(const TransparencySettings& settings) n
                         std::span<const RECT>(saved.rects).first(count));
         }
     }
+    engine::runtime::MarkStartup(engine::runtime::StartupEvent::WindowScanBegin);
     ::EnumWindows(
         [](HWND hwnd, LPARAM param) noexcept -> BOOL {
             reinterpret_cast<AccentController*>(param)->Discover(hwnd);
             return TRUE;
         },
         reinterpret_cast<LPARAM>(this));
+    engine::runtime::MarkStartup(engine::runtime::StartupEvent::WindowScanEnd);
 }
 
 HRESULT AccentController::UpdateRegion(HWND hwnd, std::span<const RECT> rects, uint32_t radius) noexcept

@@ -1,6 +1,7 @@
 #include <gp/base/os/module.h>
 #include <gp/contracts/ids/ids.h>
 #include <gp/engine/runtime/runtime.h>
+#include <gp/engine/runtime/startup_timing.h>
 #include <gp/engine/safety/guarded_call.h>
 #include <gp/engine/xaml/tap_factory.h>
 #include <gp/services/registration/registration.h>
@@ -20,6 +21,7 @@ struct ShellServiceFactory : winrt::implements<ShellServiceFactory, IClassFactor
     HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* outer, REFIID iid, void** result) noexcept override
     {
         return engine::safety::GuardedCall("loader.create_sso", [&]() -> HRESULT {
+            engine::runtime::MarkStartup(engine::runtime::StartupEvent::SsoCreate);
             if (!result)
             {
                 return E_POINTER;
@@ -57,6 +59,7 @@ STDAPI DllGetClassObject(REFCLSID clsid, REFIID iid, void** result)
         *result = nullptr;
         if (clsid == gp::contracts::ids::CLSID_GlassLoaderShellService)
         {
+            gp::engine::runtime::MarkStartup(gp::engine::runtime::StartupEvent::SsoFactory);
             auto factory = winrt::make_self<ShellServiceFactory>();
             return static_cast<IClassFactory*>(factory.get())->QueryInterface(iid, result);
         }

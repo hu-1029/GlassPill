@@ -1,5 +1,6 @@
 #include <gp/base/core/scope.h>
 #include <gp/base/log/log.h>
+#include <gp/engine/runtime/startup_timing.h>
 #include <gp/engine/safety/guarded_call.h>
 #include <gp/engine/xaml/tap_factory.h>
 
@@ -70,7 +71,9 @@ HRESULT Listen(const std::shared_ptr<TreeSession>& session, IVisualTreeServiceCa
         return S_FALSE;
     }
     // Advise 会同步回放已有树，不能在 SetSite 所在的 UI 线程执行，也不能持锁。
+    runtime::MarkStartup(runtime::StartupEvent::AdviseBegin);
     const HRESULT adviseHr = service->AdviseVisualTreeChange(callback);
+    runtime::MarkStartup(runtime::StartupEvent::AdviseEnd);
     session->MarkAdvised(adviseHr);
     RETURN_IF_FAILED(adviseHr);
     // Detach 可以早于 Advise 返回。原子等待没有轮询，撤销始终在同一 MTA 且仅执行一次。
@@ -111,6 +114,7 @@ struct Tap : winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCallback2
                 return S_OK;
             }
             m_bound.store(true);
+            runtime::MarkStartup(runtime::StartupEvent::SiteBound);
             // 工作者持有 TAP 强引用直到 Unadvise 完成，TAP 仅弱引用会话，避免形成闭环。
             try
             {
@@ -160,6 +164,7 @@ struct Tap : winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCallback2
             node.threadId = ::GetCurrentThreadId();
             if (mutation == VisualMutationType::Add)
             {
+                runtime::MarkStartup(runtime::StartupEvent::FirstAdd);
                 node.parent = relation.Parent;
                 if (element.Type)
                 {

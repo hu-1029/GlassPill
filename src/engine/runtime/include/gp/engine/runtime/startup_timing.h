@@ -18,6 +18,23 @@ enum class StartupEvent
     ShellServiceObject,
     XamlHostHook,
     Injected,
+    SsoFactory,
+    SsoCreate,
+    SsoExec,
+    SsoRejected,
+    SiteBound,
+    AdviseBegin,
+    AdviseEnd,
+    FirstAdd,
+    BackgroundRules,
+    BackgroundMatch,
+    DwmInstallBegin,
+    DwmInstallEnd,
+    TransparencyStart,
+    TransparencySettingsReady,
+    BackgroundStart,
+    WindowScanBegin,
+    WindowScanEnd,
     Count
 };
 

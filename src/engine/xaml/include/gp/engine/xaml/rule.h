@@ -68,5 +68,8 @@ struct ElementRule
     uint32_t maxBuild = 0; // 两端均包含，零表示没有该方向的限制。
     std::span<const PropertyAction> actions;
     WriteObserver onWritten = nullptr;
+    // 在规则锁内首次匹配某个元素时采样，不得阻塞或重入规则引擎。
+    using MatchObserver = void (*)() noexcept;
+    MatchObserver onMatched = nullptr;
 };
 } // namespace gp::engine::xaml

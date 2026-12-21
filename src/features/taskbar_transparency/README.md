@@ -35,6 +35,8 @@
 
 1. **四阶段启动与严格逆序回滚**：
    - `Start(FeatureContext&)` 按固定顺序启动：① `TransparencyStateMachine` → ② DWM 层（`AccentController`）→ ③ XAML 层（`XamlBackground`）→ ④ Shell 状态监听与首帧同步（`ShellStateSource` + `TransitionCoordinator`）。
+   - 状态机、DWM 和 XAML 共用一份启动配置。DWM 先监听窗口并枚举已有任务栏，直接应用效果。
+   - 在 XAML 启动后安装 DWM 防回滚钩子，避免备用安装阻塞首次规则匹配。XAML 降级时仍尝试安装，停止时由 DWM 层统一撤销。
    - 任意阶段返回失败 `HRESULT` 或抛出异常时，RAII 回滚守卫立即按启动**严格逆序**调用所有已启动子组件的 `Stop()`，清空内部状态并返回失败 `HRESULT`，交由 `FeatureManager` 将本功能标记为 `Faulted`（记录原始 `HRESULT`），不残留半成品钩子或 XAML 规则。
 2. **热更新与 `TransitionMs` 即时生效**：
    - `OnSettingsChanged(config)` 重新 `LoadSettings` 驱动状态机计算增量变化，并以最新 `TransitionMs` 触发带动画切换。

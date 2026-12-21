@@ -26,6 +26,7 @@ struct ShellServiceObject : winrt::implements<ShellServiceObject, IOleCommandTar
     HRESULT STDMETHODCALLTYPE Exec(const GUID* group, DWORD command, DWORD, VARIANT*, VARIANT*) noexcept override
     {
         return engine::safety::GuardedCall("loader.exec", [&]() -> HRESULT {
+            engine::runtime::MarkStartup(engine::runtime::StartupEvent::SsoExec);
             if (!group || *group != CGID_ShellServiceObject)
             {
                 return OLECMDERR_E_UNKNOWNGROUP;

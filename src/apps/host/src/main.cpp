@@ -230,6 +230,10 @@ void ForwardCommandToExistingInstance(HostMessageCommand command) noexcept
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 {
+    LARGE_INTEGER entry{};
+    ::QueryPerformanceCounter(&entry);
+    FILETIME entryUtc{};
+    ::GetSystemTimePreciseAsFileTime(&entryUtc);
     int argc = 0;
     LPWSTR* argv = ::CommandLineToArgvW(::GetCommandLineW(), &argc);
     GP_SCOPE_EXIT
@@ -307,6 +311,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         return SUCCEEDED(SendHostCommand(gp::contracts::ipc::HostCommand::EnterSafeMode, {}, {}, false)) ? 0 : 1;
     }
 
+    LARGE_INTEGER frequency{};
+    ::QueryPerformanceFrequency(&frequency);
+    FILETIME created{}, exited{}, kernel{}, user{};
+    const auto ticks = [](FILETIME t) { return (static_cast<ULONGLONG>(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
+    const auto createdUtc =
+        ::GetProcessTimes(::GetCurrentProcess(), &created, &exited, &kernel, &user) ? ticks(created) : 0;
+    GP_LOG_INFO("boot", "host={} event=HostEntry qpc={} hz={} autostart={} createdUtc100ns={} entryUtc100ns={}",
+                ::GetCurrentProcessId(), entry.QuadPart, frequency.QuadPart, cli.autostart, createdUtc,
+                ticks(entryUtc));
+
     HostEventLoop eventLoop;
     MessageWindow messageWindow;
     TrayIcon trayIcon;
@@ -330,7 +344,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     MessageWindowCallbacks windowCallbacks;
     windowCallbacks.onTaskbarCreated = [&] {
         trayIcon.OnTaskbarCreated();
-        supervisor.OnTaskbarCreated();
+        supervisor.OnTaskbarCreated(true);
     };
     windowCallbacks.onThemeChanged = [&trayIcon] { trayIcon.RefreshThemeIcon(); };
     windowCallbacks.onTrayCallback = [&trayIcon](WPARAM wParam, LPARAM lParam) {
@@ -360,7 +374,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         }
     };
 
+    LARGE_INTEGER windowsReady{}, iconReady{}, symbolsReady{}, monitorReady{};
     const HRESULT windowHr = messageWindow.Create(instance, std::move(windowCallbacks));
+    ::QueryPerformanceCounter(&windowsReady);
     if (FAILED(windowHr))
     {
         GP_LOG_ERROR("host", "failed to create host message windows: 0x{:08X}", static_cast<DWORD>(windowHr));
@@ -385,6 +401,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 
     const HRESULT trayHr = trayIcon.Create(instance, messageWindow.BroadcastHwnd(), MessageWindow::kTrayCallbackMessage,
                                            std::move(trayCallbacks));
+    ::QueryPerformanceCounter(&iconReady);
     if (FAILED(trayHr))
     {
         GP_LOG_ERROR("host", "failed to initialize tray icon: 0x{:08X}", static_cast<DWORD>(trayHr));
@@ -392,12 +409,19 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     }
 
     StartSymbolResolver(symbolResolver);
+    ::QueryPerformanceCounter(&symbolsReady);
 
     const HRESULT supervisorHr = supervisor.Start();
+    ::QueryPerformanceCounter(&monitorReady);
+    GP_LOG_INFO(
+        "boot", "host={} event=HostReady qpc={} windows={} icon={} symbols={} priorityClass={} threadPriority={}",
+        ::GetCurrentProcessId(), monitorReady.QuadPart, windowsReady.QuadPart, iconReady.QuadPart,
+        symbolsReady.QuadPart, ::GetPriorityClass(::GetCurrentProcess()), ::GetThreadPriority(::GetCurrentThread()));
     if (FAILED(supervisorHr))
     {
         GP_LOG_WARN("host", "engine supervision unavailable: 0x{:08X}", static_cast<DWORD>(supervisorHr));
         trayIcon.SetTooltipKey("host.tooltip.disconnected");
+        trayIcon.FlushPendingIcon();
     }
 
     // 启动初始化完成后执行一次工作集修剪，回收一次性初始化页（无定时轮询）。

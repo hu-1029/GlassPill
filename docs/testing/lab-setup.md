@@ -60,14 +60,23 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\collect-baseline.ps1
 回到解压目录，从普通用户 PowerShell 选择一种部署方式，接受注册时的 UAC 提示。
 
 ```powershell
-# 复制到 C:\GlassPillTest 并注册，下次 Explorer 启动时加载
+# 复制到 C:\GlassPillTest 并注册，单独验证下次 Explorer 启动时是否加载
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy-test.ps1
+
+# 或在注册成功后，由原普通用户启动常驻宿主
+.\deploy-test.ps1 -StartHost
 
 # 或在注册后立即对当前 Explorer 调用 /inject
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy-test.ps1 -InjectNow
 ```
 
 部署会停止本会话的旧宿主和设置中心。若旧 DLL 被占用，先还原快照或执行应急恢复并还原干净环境。按需从 `C:\GlassPillTest` 手动启动 `GlassPill.exe` 和 `GlassPillSettings.exe`。
+
+更新原本在运行的宿主时，建议在当前会话恢复运行，确认成功后再注销。完整部署可选 `-StartHost`，与 `-InjectNow` 互斥。如果已在隔离来宾单独更新了 EXE，可直接从普通用户 PowerShell 运行 `.\start-test-host.ps1 -InstallDir 'C:\GlassPillTest'`，目录应指向实际安装位置。两种方式都不会创建登录任务。重登测试前另行核对当前用户已启用自启且任务路径一致。
+
+新版本的首次启动可能耗时数十秒。脚本等进程创建后再观察 4 秒，若提前退出则报错。输出的 `LaunchToCreateMs` 是发起启动到进程创建的时间，未包含这 4 秒。请另行确认透明效果。用 `HostEntry` 的 `autostart=false` 区分升级后本次启动和后续登录启动。测试首次执行的延迟时，应单列未运行过的新版本。详见[升级重登对照](../research/early-load-timing.md#upgrade-login)。
+
+`RequestedUtc` 与 `CreatedUtc` 可用来和同一来宾的性能报告按 UTC 对齐。`LaunchCallMs` 用单调计时器测量整个启动调用，包含 PowerShell 调用开销。两个系统时间相减对极短间隔不够精确，勿将毫秒级差异当成回归。对照扫描报告时，只统计目标文件在创建前时间窗内的区间并集。参见[首次启动与扫描记录](../research/early-load-timing.md#defender-performance)。
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\restart-explorer.ps1

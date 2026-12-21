@@ -37,6 +37,7 @@ class RuleStore final : private base::core::NonMovable
         std::vector<PropertyAction> actions;
         std::set<ElementHandle> hits;
         ElementRule::WriteObserver onWritten;
+        ElementRule::MatchObserver onMatched;
     };
 
     struct Observer

@@ -4,6 +4,7 @@
 #include <gp/base/log/log.h>
 #include <gp/base/os/module.h>
 #include <gp/base/os/paths.h>
+#include <gp/base/os/process.h>
 #include <gp/contracts/ids/ids.h>
 #include <gp/services/injector/injector.h>
 #include <gp/services/registration/registration.h>
@@ -13,6 +14,8 @@
 #include "host_text.h"
 #include "tray_icon.h"
 
+#include <dwmapi.h>
+#include <format>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -24,6 +27,51 @@ namespace
 {
 using contracts::ipc::EngineStatus;
 using contracts::ipc::SafeModeReason;
+
+// OUTOFCONTEXT 在安装它的主线程回调。只唤醒事件循环，避免在窗口事件中重入监护逻辑。
+thread_local HANDLE g_trayShown = nullptr;
+constexpr wchar_t kTaskbarBridge[] = L"Windows.UI.Composition.DesktopWindowContentBridge";
+
+void CALLBACK OnTrayEvent(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG object, LONG child, DWORD, DWORD) noexcept
+{
+    if (!g_trayShown || !hwnd || object != OBJID_WINDOW || child != CHILDID_SELF)
+    {
+        return;
+    }
+    wchar_t name[64]{};
+    const auto* expected = event == EVENT_OBJECT_CREATE ? kTaskbarBridge : L"Shell_TrayWnd";
+    if (::GetClassNameW(hwnd, name, 64) && std::wstring_view(name) == expected)
+    {
+        ::SetEvent(g_trayShown);
+    }
+}
+
+bool HasTaskbarBridge(DWORD pid) noexcept
+{
+    const HWND tray = ::FindWindowW(L"Shell_TrayWnd", nullptr);
+    if (!pid || !tray || base::os::GetWindowProcessId(tray) != pid)
+    {
+        return false;
+    }
+    const HWND bridge = ::FindWindowExW(tray, nullptr, kTaskbarBridge, nullptr);
+    return bridge && base::os::GetWindowProcessId(bridge) == pid;
+}
+
+bool TrayVisible(DWORD pid) noexcept
+{
+    const HWND tray = ::FindWindowW(L"Shell_TrayWnd", nullptr);
+    DWORD cloaked = 0;
+    return pid && tray && base::os::GetWindowProcessId(tray) == pid && ::IsWindowVisible(tray) &&
+           SUCCEEDED(::DwmGetWindowAttribute(tray, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && !cloaked;
+}
+
+bool InstanceAbsent(DWORD pid)
+{
+    // Runtime 在首次发布状态前就持有实例互斥体。只查存在性，不创建、不抢占，拒绝访问也保留宽限期。
+    const auto name = std::format(contracts::ids::kEngineInstanceMutexFormat, pid);
+    wil::unique_handle instance(::OpenMutexW(SYNCHRONIZE, FALSE, name.c_str()));
+    return !instance && ::GetLastError() == ERROR_FILE_NOT_FOUND;
+}
 
 std::string_view TooltipKey(EngineStatus status) noexcept
 {
@@ -92,8 +140,65 @@ Supervisor::Supervisor(HostEventLoop& loop, TrayIcon& tray) noexcept : m_loop(lo
 
 Supervisor::~Supervisor() noexcept
 {
+    StopWatchingTray();
     m_loop.SetDeadline(0, {});
     m_loop.SetWaitEntries({});
+}
+
+void Supervisor::WatchTrayShow() noexcept
+{
+    if (m_showHook || !m_trayShown)
+    {
+        return;
+    }
+    // 仅在等待任务栏期间订阅。安装失败仍有 TaskbarCreated 广播。
+    m_showHook.reset(::SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, OnTrayEvent, 0, 0,
+                                       WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS));
+    if (m_showHook)
+    {
+        g_trayShown = m_trayShown.get();
+    }
+}
+
+void Supervisor::WatchTaskbarBridge(DWORD pid) noexcept
+{
+    // 主任务栏已显示，复用原唤醒事件。只监听本次 Explorer，订阅后再补查调用期间新建的子窗口。
+    StopWatchingTray();
+    if (!m_trayShown)
+    {
+        return;
+    }
+    m_bridgeHook.reset(::SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_CREATE, nullptr, OnTrayEvent, pid, 0,
+                                         WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS));
+    if (m_bridgeHook)
+    {
+        g_trayShown = m_trayShown.get();
+    }
+    else
+    {
+        GP_LOG_WARN("boot", "pid={} bridge watch failed: {}", pid, ::GetLastError());
+    }
+    CheckTaskbarBridge();
+}
+
+void Supervisor::CheckTaskbarBridge()
+{
+    const auto pid = m_engine.ExplorerPid();
+    if (!m_engine.CanRetryOnBridge() || !HasTaskbarBridge(pid))
+    {
+        return;
+    }
+    LARGE_INTEGER observed{};
+    ::QueryPerformanceCounter(&observed);
+    m_engine.OnTaskbarBridge(pid, ::GetTickCount64());
+    GP_LOG_INFO("boot", "host={} pid={} event=HostBridge qpc={}", ::GetCurrentProcessId(), pid, observed.QuadPart);
+}
+
+void Supervisor::StopWatchingTray() noexcept
+{
+    g_trayShown = nullptr;
+    m_showHook.reset();
+    m_bridgeHook.reset();
 }
 
 HRESULT Supervisor::Start() noexcept
@@ -104,7 +209,9 @@ try
     {
         return hr;
     }
-    // 宿主可能晚于桌面启动，不能只等下一次 TaskbarCreated。
+    m_trayShown.reset(::CreateEventW(nullptr, FALSE, FALSE, nullptr));
+    WatchTrayShow();
+    // 先订阅再快照，覆盖任务栏已出现或刚好在启动时显示的情况。
     if (::FindWindowW(L"Shell_TrayWnd", nullptr))
     {
         OnTaskbarCreated();
@@ -124,16 +231,28 @@ catch (...)
     return E_OUTOFMEMORY;
 }
 
-void Supervisor::OnTaskbarCreated()
+void Supervisor::OnTaskbarCreated(bool broadcast)
 {
     if (!m_ipc.StatusEvent())
     {
+        m_tray.FlushPendingIcon();
         return;
     }
     // 广播可能先于旧进程句柄的唤醒被处理，必须重新确认归属。
     WatchExplorer();
-    m_engine.OnTaskbarCreated(::GetTickCount64());
+    const auto pid = m_engine.ExplorerPid();
+    const bool visible = TrayVisible(pid);
+    if (visible)
+    {
+        StopWatchingTray();
+    }
+    LARGE_INTEGER observed{};
+    ::QueryPerformanceCounter(&observed);
+    m_engine.OnTaskbarCreated(::GetTickCount64(), visible, broadcast);
     ReadStatus();
+    GP_LOG_INFO("boot", "host={} pid={} event=HostTray qpc={} visible={} status={} broadcast={}",
+                ::GetCurrentProcessId(), pid, observed.QuadPart, visible, static_cast<uint32_t>(m_engine.Status()),
+                broadcast);
     ArmDeadline();
 }
 
@@ -178,33 +297,60 @@ void Supervisor::UpdateWaitEntries()
         ReadStatus();
         ArmDeadline();
     };
-    m_loop.SetWaitEntries({{m_process.get(), [this] { OnExplorerExited(); }}, {m_ipc.StatusEvent(), onStatus}});
+    const auto onTrayShown = [this] {
+        if (m_bridgeHook)
+        {
+            CheckTaskbarBridge();
+            ArmDeadline();
+        }
+        else if (m_showHook)
+        {
+            OnTaskbarCreated();
+        }
+    };
+    m_loop.SetWaitEntries({{m_process.get(), [this] { OnExplorerExited(); }},
+                           {m_ipc.StatusEvent(), onStatus},
+                           {m_trayShown.get(), onTrayShown}});
 }
 
 void Supervisor::OnExplorerExited()
 {
-    GP_LOG_INFO("host", "explorer exited: pid={}", m_engine.ExplorerPid());
+    const auto oldPid = m_engine.ExplorerPid();
+    GP_LOG_INFO("host", "explorer exited: pid={}", oldPid);
     m_tray.SetEffectsPaused(false);
     m_engine.OnExplorerExited();
     m_process.reset();
     m_loop.SetDeadline(0, {});
+    StopWatchingTray();
+    WatchTrayShow();
     UpdateWaitEntries();
     m_tray.SetTooltipKey("host.tooltip.waiting_restart");
+    // 新窗口可能早于旧句柄的退出信号出现。
+    const HWND tray = ::FindWindowW(L"Shell_TrayWnd", nullptr);
+    if (tray && base::os::GetWindowProcessId(tray) != oldPid)
+    {
+        OnTaskbarCreated();
+    }
 }
 
-void Supervisor::ReadStatus()
+bool Supervisor::ReadStatus()
 {
     // 引擎可在任务栏之前上报安全模式。托盘就绪后再消费首次快照，以免提前用掉一次性通知。
     if (m_engine.Phase() == AttachPhase::WaitingTaskbar)
     {
-        return;
+        return false;
     }
     contracts::ipc::EngineSection snapshot{};
     if (!m_engine.ExplorerPid() || !m_ipc.ReadEngine(snapshot))
     {
-        return;
+        return false;
     }
     const auto changes = m_engine.OnEngineStatus(snapshot);
+    if (changes.unpublishedForCurrentPid && snapshot.enginePid && m_engine.Phase() == AttachPhase::Grace)
+    {
+        GP_LOG_INFO("boot", "pid={} previous engine pid={} seq={}", m_engine.ExplorerPid(), snapshot.enginePid,
+                    snapshot.statusSeq);
+    }
     if (changes.statusChanged)
     {
         m_tray.SetTooltipKey(TooltipKey(m_engine.Status()));
@@ -220,10 +366,15 @@ void Supervisor::ReadStatus()
             base::i18n::GetString("host.warning.feature_faulted_title"),
             FormatHostText("host.warning.feature_faulted_body", L"{feature}", base::core::Utf8ToWide(id)));
     }
+    return changes.unpublishedForCurrentPid;
 }
 
 void Supervisor::ArmDeadline()
 {
+    if (m_bridgeHook && !m_engine.CanRetryOnBridge())
+    {
+        StopWatchingTray();
+    }
     if (const auto deadline = m_engine.Deadline())
     {
         m_loop.SetDeadline(*deadline, [this] { OnTimeout(); });
@@ -232,14 +383,19 @@ void Supervisor::ArmDeadline()
     {
         m_loop.SetDeadline(0, {});
     }
+    if (!m_engine.ShouldDeferTrayIcon(::GetTickCount64()))
+    {
+        m_tray.FlushPendingIcon();
+    }
 }
 
 void Supervisor::OnTimeout()
 {
     // 超时与状态事件可能同时就绪。使用最新快照，并只对仍受监护的同一桌面执行操作。
-    ReadStatus();
+    const bool unpublished = ReadStatus();
     if (!m_engine.Deadline())
     {
+        ArmDeadline();
         return;
     }
     const auto pid = m_engine.ExplorerPid();
@@ -256,7 +412,8 @@ void Supervisor::OnTimeout()
         options.loaderPath = base::os::JoinPath(dir.Value(), contracts::ids::kLoaderDllName);
     }
     const bool registered = m_engine.Phase() == AttachPhase::Grace && dir && RegistrationMatches(options.loaderPath);
-    const auto action = m_engine.OnTimeout(::GetTickCount64(), registered);
+    const bool absent = unpublished && TrayVisible(pid) && InstanceAbsent(pid);
+    const auto action = m_engine.OnTimeout(::GetTickCount64(), registered, absent);
     if (action == FallbackAction::None)
     {
         ArmDeadline();
@@ -268,13 +425,23 @@ void Supervisor::OnTimeout()
     }
     // 重试由主循环的一次性期限驱动，禁用服务内部的同步重试。
     options.retries = 0;
+    const bool bridge = HasTaskbarBridge(pid);
+    LARGE_INTEGER begin{}, end{};
+    ::QueryPerformanceCounter(&begin);
     const auto hr = dir ? services::injector::InjectLoader(pid, options) : dir.Error();
-    if (m_engine.OnInjectionResult(pid, SUCCEEDED(hr), ::GetTickCount64()))
+    ::QueryPerformanceCounter(&end);
+    GP_LOG_INFO("boot", "host={} pid={} event=Fallback qpc={} end={} absent={} hr=0x{:08X} bridge={}",
+                ::GetCurrentProcessId(), pid, begin.QuadPart, end.QuadPart, absent, static_cast<DWORD>(hr), bridge);
+    if (m_engine.OnInjectionResult(pid, hr, ::GetTickCount64()))
     {
         GP_LOG_WARN("host", "fallback stopped after three failures: pid={}, hr=0x{:08X}", pid, static_cast<DWORD>(hr));
         m_tray.SetTooltipKey("host.tooltip.auto_load_stopped");
         m_tray.ShowWarning(base::i18n::GetString("host.warning.load_failed_title"),
                            base::i18n::GetString("host.warning.load_failed_body"));
+    }
+    else if (!bridge && m_engine.CanRetryOnBridge())
+    {
+        WatchTaskbarBridge(pid);
     }
     ArmDeadline();
 }

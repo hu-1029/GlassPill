@@ -17,8 +17,16 @@ constinit std::atomic<bool> g_closing{false};
 
 void Start(LoadPath path)
 {
-    if (g_started.test() || g_closing.load() || !ShouldActivate(path, nullptr))
+    if (g_started.test() || g_closing.load())
     {
+        return;
+    }
+    if (!ShouldActivate(path, nullptr))
+    {
+        if (path == LoadPath::ShellServiceObject)
+        {
+            engine::runtime::MarkStartup(engine::runtime::StartupEvent::SsoRejected);
+        }
         return;
     }
     engine::runtime::RuntimeOptions options;

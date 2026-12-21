@@ -256,7 +256,8 @@ try
     {
         return E_NOT_VALID_STATE;
     }
-    const AttachRequest request(std::make_shared<detail::TreeSession>(m_impl->engine, m_impl->tree), xaml.get());
+    // 普通挂入也可能赶上首次 Add。在所属 UI 线程完成预写，避免绕经引擎 STA 再排队回 UI。
+    const AttachRequest request(std::make_shared<detail::TreeSession>(m_impl->engine, m_impl->tree, true), xaml.get());
     m_impl->session = request.session;
     const HRESULT hr = Attach(request);
     if (FAILED(hr))

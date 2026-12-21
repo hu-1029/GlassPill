@@ -221,6 +221,15 @@ std::vector<std::wstring> EnumerateExplorerModules(DWORD explorerPid)
         return {};
     }
 
+    // 复用现有句柄记录 Shell 创建时间，重启后也能与同一宿主的 HostEntry 对齐。
+    FILETIME created{}, exited{}, kernel{}, user{};
+    if (::GetProcessTimes(process.get(), &created, &exited, &kernel, &user))
+    {
+        const auto ticks = (static_cast<ULONGLONG>(created.dwHighDateTime) << 32) | created.dwLowDateTime;
+        GP_LOG_INFO("boot", "host={} pid={} event=ExplorerCreated createdUtc100ns={}", ::GetCurrentProcessId(),
+                    explorerPid, ticks);
+    }
+
     std::vector<HMODULE> modules(256U);
     DWORD bytesNeeded = 0U;
     bool enumerated = false;

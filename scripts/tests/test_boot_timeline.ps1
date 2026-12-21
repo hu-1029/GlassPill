@@ -25,5 +25,30 @@ $row = ConvertFrom-BootTimeline @params -Lines ($lines -notmatch 'BackgroundWrit
 if ($row.Status -ne 'Incomplete' -or $null -ne $row.LeadUs) { throw '缺失写入被误计为成功' }
 $row = ConvertFrom-BootTimeline @params -Lines ($lines -replace 'XamlHostHook','Injected')
 if ($row.Status -ne 'WrongSource') { throw '未排除注入路径' }
+$stages = foreach ($stage in 'SsoFactory','SsoCreate','SsoExec','SiteBound','AdviseBegin','FirstAdd','BackgroundMatch') {
+    "[boot] pid=51 run=$start event=$stage qpc=$($start + 4 * $hz) hz=$hz"
+}
+$row = ConvertFrom-BootTimeline @params -Lines (($lines -notmatch 'SsoOpen') + $stages)
+if ($row.Status -ne 'Incomplete' -or $row.Missing -ne 'SsoOpen' -or $row.SsoExecUs -ne 4e6 -or
+    $row.FirstAddUs -ne 4e6 -or $row.BackgroundMatchUs -ne 4e6 -or $null -ne $row.AdviseEndUs) {
+    throw '分段计数不能补齐缺失的 OPEN，也不能把缺失阶段记为零'
+}
+if ($null -ne $row.WindowScanBeginUs) { throw '旧日志缺少窗口枚举时刻，不应填零' }
+$startup = foreach ($stage in 'TransparencyStart','TransparencySettingsReady','BackgroundStart','WindowScanBegin','WindowScanEnd') {
+    "[boot] pid=51 run=$start event=$stage qpc=$($start + 2 * $hz) hz=$hz"
+}
+$row = ConvertFrom-BootTimeline @params -Lines ($lines + $startup)
+if ($row.TransparencyStartUs -ne 2e6 -or $row.TransparencySettingsReadyUs -ne 2e6 -or
+    $row.BackgroundStartUs -ne 2e6 -or $row.WindowScanBeginUs -ne 2e6 -or $row.WindowScanEndUs -ne 2e6) {
+    throw '背景启动、配置或窗口枚举分段缺失'
+}
 $row = ConvertFrom-BootTimeline @params -Lines $noise
 if ($row.Status -ne 'Incomplete' -or $row.RunQpc) { throw '复用了历史进程' }
+if (!(Test-BootSamplePending $row 14.1) -or (Test-BootSamplePending $row 30)) { throw '延迟进入的采集窗口错误' }
+$fallback = ($lines -notmatch 'SsoOpen') -replace 'XamlHostHook','Injected' -replace 'HookAttach','Attach'
+$row = ConvertFrom-BootTimeline @params -Lines ($fallback -notmatch 'BackgroundWrite')
+if (!(Test-BootSamplePending $row 15)) { throw '尚未写入就结束了采集' }
+$row = ConvertFrom-BootTimeline @params -Lines $fallback
+if ((Test-BootSamplePending $row 15) -or $row.Status -ne 'Incomplete') { throw '兜底写入不能补齐 SSO 事件' }
+$row = ConvertFrom-BootTimeline @params -Lines $lines
+if (Test-BootSamplePending $row 1) { throw '完整记录未提前结束' }

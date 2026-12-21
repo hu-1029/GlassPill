@@ -1,8 +1,12 @@
 ﻿#requires -Version 5.1
 [CmdletBinding()]
-param([switch]$InjectNow)
+param([switch]$InjectNow, [switch]$StartHost)
 
 $ErrorActionPreference = 'Stop'
+if ($InjectNow -and $StartHost) { throw '请在 -InjectNow 和 -StartHost 中选择一种启动方式。' }
+if ($StartHost -and !(Test-Path -LiteralPath "$PSScriptRoot\start-test-host.ps1" -PathType Leaf)) {
+    throw '缺少 start-test-host.ps1，请完整解压测试包。'
+}
 $build = [int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuildNumber
 if ($build -lt 22621) { throw "需要 Windows 11 Build 22621 或更高版本，当前为 $build。" }
 
@@ -30,7 +34,7 @@ if (-not (($native -eq 'AMD64' -and $machine -eq 0x8664) -or ($native -eq 'ARM64
     throw "GlassLoader.dll 与系统架构 $native 不匹配。"
 }
 
-# 只在子进程中提权复制、注册。一次性 /inject 应与桌面 Explorer 同级。
+# 只在子进程中提权复制、注册。启动宿主和一次性 /inject 都留在普通用户进程。
 $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 $admin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) {
@@ -44,10 +48,13 @@ if (-not $admin) {
         $inject = Start-Process $exe -ArgumentList '/inject' -PassThru -Wait
         if ($inject.ExitCode -ne 0) { throw "注册成功，但 /inject 失败，退出码 $($inject.ExitCode)。" }
     }
+    if ($StartHost) {
+        & "$PSScriptRoot\start-test-host.ps1" -InstallDir $target
+    }
     Write-Output "[testlab] Deployed to $target (InjectNow=$InjectNow)"
     return
 }
-if ($InjectNow) { throw '请从普通用户 PowerShell 运行 -InjectNow，脚本会单独提权注册。' }
+if ($InjectNow -or $StartHost) { throw '请从普通用户 PowerShell 运行启动选项，脚本会单独提权注册。' }
 
 $session = (Get-Process -Id $PID).SessionId
 $running = Get-Process -Name GlassPill, GlassPillSettings -ErrorAction SilentlyContinue |

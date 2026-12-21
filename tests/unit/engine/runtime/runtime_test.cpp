@@ -286,6 +286,8 @@ class RuntimeTest : public testing::Test
 TEST_F(RuntimeTest, StartupTimingBuffersEntryAndHookAndLogsEachOnce)
 {
     MarkStartup(StartupEvent::DllMain, 100);
+    MarkStartup(StartupEvent::SsoFactory, 110);
+    MarkStartup(StartupEvent::SsoFactory, 115);
     MarkStartup(StartupEvent::SsoOpen, 120);
     ASSERT_TRUE(Start());
     const auto count = [](std::string_view fragment) {
@@ -296,6 +298,7 @@ TEST_F(RuntimeTest, StartupTimingBuffersEntryAndHookAndLogsEachOnce)
         });
     };
     EXPECT_EQ(1, count("run=100 event=DllMain qpc=100 hz="));
+    EXPECT_EQ(1, count("run=100 event=SsoFactory qpc=110 hz="));
     EXPECT_EQ(1, count("run=100 event=SsoOpen qpc=120 hz="));
     EXPECT_EQ(1, count("run=100 event=Initialize qpc="));
     MarkStartup(StartupEvent::HookAttach, 160);

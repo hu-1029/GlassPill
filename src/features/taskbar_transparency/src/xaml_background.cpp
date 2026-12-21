@@ -292,9 +292,9 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
     uint64_t nextGeneration = 0;
 
     State(engine::runtime::FeatureContext& ctx, AccentController& controller, xaml::XamlHost& source,
-          xaml::RuleEngine& rulesEngine, HostEnumerator enumerate)
+          xaml::RuleEngine& rulesEngine, HostEnumerator enumerate, const TransparencySettings& initialSettings)
         : context(ctx), accent(controller), host(source), engine(rulesEngine), thread(source.Engine()),
-          enumerateHosts(enumerate ? enumerate : EnumerateHosts), settings(LoadSettings(ctx.Config()))
+          enumerateHosts(enumerate ? enumerate : EnumerateHosts), settings(initialSettings)
     {
     }
 
@@ -763,6 +763,9 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         {
             if (rule.id == rules::kRuleIdBackgroundFill)
             {
+                rule.onMatched = []() noexcept {
+                    engine::runtime::MarkStartup(engine::runtime::StartupEvent::BackgroundMatch);
+                };
                 rule.onWritten = [](PropertyId property, const xaml::PropertyValue& value) noexcept {
                     const auto opacity = std::get_if<double>(&value);
                     if (property == PropertyId::Opacity && opacity && *opacity == 0.0)
@@ -783,11 +786,16 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
                 for (size_t i = 0; i < group.size(); ++i)
                 {
                     group[i].selector = selectors.at(i);
+                    group[i].onMatched = nullptr;
                     // 宽泛选择器只能收集命中。与主规则同时命中时不能再压入一层隐藏动作。
                     group[i].actions = {};
                 }
             }
             RETURN_IF_FAILED(engine.ApplyRuleSet(owner, group));
+            if (owner == kOwner)
+            {
+                engine::runtime::MarkStartup(engine::runtime::StartupEvent::BackgroundRules);
+            }
             for (const auto& rule : group)
             {
                 const auto part = Identify(rule.id);
@@ -842,7 +850,7 @@ XamlBackground::~XamlBackground() noexcept
     Stop();
 }
 
-HRESULT XamlBackground::Start(engine::runtime::FeatureContext& context) noexcept
+HRESULT XamlBackground::Start(engine::runtime::FeatureContext& context, const TransparencySettings& settings) noexcept
 try
 {
     if (m_state)
@@ -860,7 +868,7 @@ try
         context.ReportStatus(FeatureStatus::Degraded, m_degradedHr);
         return S_FALSE;
     }
-    auto state = std::make_shared<State>(context, m_accent, *host, *engine, m_enumerate);
+    auto state = std::make_shared<State>(context, m_accent, *host, *engine, m_enumerate, settings);
     auto rollback = base::core::MakeScopeExit([&]() noexcept { state->Stop(); });
     const auto hr = state->Start();
     if (FAILED(hr))
