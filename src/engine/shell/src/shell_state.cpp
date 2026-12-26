@@ -77,16 +77,19 @@ detail::WindowSnapshot ReadWindow(HWND hwnd) noexcept
         return {};
     }
     const std::wstring_view className(buffer, static_cast<size_t>(length));
-    window.shellWindow = detail::IsShellWindow(className);
-    window.cloaked = detail::IsWindowCloaked(hwnd);
-    if (window.Excluded())
+    // 任务栏动画自身也会引发位置事件。桌面和任务栏不参与聚合，避免为它们同步查询 DWM。
+    if (detail::IsShellWindow(className))
     {
-        return window;
+        return {};
     }
-
-    window.monitor = ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
     window.surface = detail::QuerySurface(hwnd, className);
     window.tool = (::GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0;
+    // 先识别开始菜单等工具浮层，普通工具窗口始终没有贡献。
+    if ((window.tool && !window.surface) || detail::IsWindowCloaked(hwnd))
+    {
+        return {};
+    }
+    window.monitor = ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
     window.zoomed = ::IsZoomed(hwnd) != FALSE;
     (void)::GetWindowRect(hwnd, &window.rect);
     return window;

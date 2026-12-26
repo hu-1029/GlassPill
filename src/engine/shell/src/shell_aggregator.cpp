@@ -142,6 +142,19 @@ bool ShellAggregator::WasMaximized(HWND hwnd) const noexcept
 ShellStateDiff ShellAggregator::Commit()
 {
     ShellStateDiff diff;
+    // 拖动跨越多帧但不改变聚合结果时，不分配或复制显示器快照。
+    if (m_layout.size() == m_state.monitors.size())
+    {
+        size_t i = 0;
+        while (i < m_layout.size() && m_windows[i].Read(m_layout[i].handle) == m_state.monitors[i])
+        {
+            ++i;
+        }
+        if (i == m_layout.size())
+        {
+            return diff;
+        }
+    }
     ShellState next;
     next.monitors.reserve(m_layout.size());
     for (size_t i = 0; i < m_layout.size(); ++i)

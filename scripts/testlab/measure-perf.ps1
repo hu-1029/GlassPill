@@ -33,6 +33,12 @@ public static class GlassPillPerf {
     [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr mod, WinEvent callback, int pid, uint tid, uint flags);
     [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool K32GetProcessMemoryInfo(IntPtr handle, out Memory info, int size);
+    [DllImport("kernel32.dll", SetLastError=true)] static extern bool QueryProcessCycleTime(IntPtr handle, out ulong cycles);
+    public static ulong CycleCount(Process p) {
+        ulong cycles;
+        if (!QueryProcessCycleTime(p.Handle, out cycles)) throw new Win32Exception();
+        return cycles;
+    }
     // 仅 64 位 PROCESS_MEMORY_COUNTERS_EX2
     [StructLayout(LayoutKind.Explicit, Size=96)]
     struct Memory { [FieldOffset(80)] public long PrivateWorkingSet; }
@@ -136,6 +142,7 @@ function Get-PerfSample($Process, $Phase) {
         Phase=$Phase; Name=$Process.ProcessName; Id=$Process.Id
         WorkingSet64=$Process.WorkingSet64; PrivateMemorySize64=$Process.PrivateMemorySize64
         PrivateWS=[GlassPillPerf]::PrivateWS($Process); Handles=$Process.HandleCount
+        CpuCycles=[GlassPillPerf]::CycleCount($Process)
         Cpu=$Process.TotalProcessorTime.TotalMilliseconds; Time=$clock.Elapsed.TotalMilliseconds
     }
 }
@@ -216,10 +223,10 @@ function Write-PerfTable {
     ''
     "Win11 $build.$ubr $env:PROCESSOR_ARCHITECTURE · $(Get-Date -Format s) · idle=$IdleSeconds s · cycles=$Cycles · step=$StepMs ms"
     ''
-    '|阶段|进程|PID|经过 ms|WorkingSet64 B|PrivateMemorySize64 B|Private WS B|HandleCount|TotalProcessorTime ms|'
-    '|---|---|---:|---:|---:|---:|---:|---:|---:|'
+    '|阶段|进程|PID|经过 ms|WorkingSet64 B|PrivateMemorySize64 B|Private WS B|HandleCount|TotalProcessorTime ms|CPU cycles|'
+    '|---|---|---:|---:|---:|---:|---:|---:|---:|---:|'
     foreach ($r in $rows) {
-        '|{0}|{1}|{2}|{3:F1}|{4}|{5}|{6}|{7}|{8:F4}|' -f $r.Phase,$r.Name,$r.Id,$r.Time,$r.WorkingSet64,$r.PrivateMemorySize64,$r.PrivateWS,$r.Handles,$r.Cpu
+        '|{0}|{1}|{2}|{3:F1}|{4}|{5}|{6}|{7}|{8:F4}|{9}|' -f $r.Phase,$r.Name,$r.Id,$r.Time,$r.WorkingSet64,$r.PrivateMemorySize64,$r.PrivateWS,$r.Handles,$r.Cpu,$r.CpuCycles
     }
     ''
     if ($StartHost) {
@@ -232,7 +239,7 @@ function Write-PerfTable {
         $ms=$samples[-1].Time-$samples[0].Time
         '- {0} 空闲 CPU {1:F4} ms / {2:F1} ms（单核 {3:F6}%），私有工作集峰值 {4} B。' -f $p.ProcessName,$cpu,$ms,($cpu*100/$ms),($samples.PrivateWS | Measure-Object -Maximum).Maximum
     }
-    "- 宿主存续线程上下文切换增量 $switches（不是定时器唤醒归因）。"
+    "- 宿主上下文切换增量 $switches，线程数 $($before.Count) → $($after.Count)（不区分唤醒原因）。"
     "- $latency"
     "- 连续移动 10 s，$drag。线程响应 -1 表示未找到目标，DWM 计数为全桌面。"
 }
@@ -271,7 +278,8 @@ for ($s=0; $s -lt $IdleSeconds;) {
     $s+=$step
     Add-Phase "idle-$s"
 }
-$switches=Get-SwitchDelta $before (Get-SwitchCounts $app)
+$after=Get-SwitchCounts $app
+$switches=Get-SwitchDelta $before $after
 Assert-Running
 $log=Join-Path $env:LOCALAPPDATA 'GlassPill\logs\engine.log'
 $form=[Windows.Forms.Form]::new()
