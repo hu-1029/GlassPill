@@ -1,6 +1,7 @@
 #include <gp/base/config/backend.h>
 #include <gp/base/config/config_store.h>
 #include <gp/base/core/scope.h>
+#include <gp/base/core/strings.h>
 #include <gp/base/core/win32.h>
 #include <gp/base/ipc/named_objects.h>
 #include <gp/base/log/log.h>
@@ -136,9 +137,8 @@ int RunElevatedSelf(std::wstring_view flag) noexcept
     return static_cast<int>(exitCode);
 }
 
-HRESULT StopResidentHost() noexcept
+HRESULT StopWindowOwner(HWND window, UINT message, WPARAM command, std::wstring_view expectedPath = {}) noexcept
 {
-    const HWND window = MessageWindow::FindExisting();
     if (!window)
     {
         return S_FALSE;
@@ -149,12 +149,54 @@ HRESULT StopResidentHost() noexcept
         return E_FAIL;
     }
     wil::unique_handle process(::OpenProcess(SYNCHRONIZE, FALSE, pid));
-    const UINT message = MessageWindow::RegisterHostCommandMessage();
-    if (!process || !message || !::PostMessageW(window, message, static_cast<WPARAM>(HostMessageCommand::Quit), 0))
+    if (!process)
+    {
+        return E_FAIL;
+    }
+    if (!expectedPath.empty())
+    {
+        const auto path = gp::base::os::GetProcessImagePath(pid);
+        if (!path || !gp::base::core::EqualsIgnoreCase(path.Value(), expectedPath))
+        {
+            return E_ACCESSDENIED;
+        }
+    }
+    if (!message || !::PostMessageW(window, message, command, 0))
     {
         return E_FAIL;
     }
     return ::WaitForSingleObject(process.get(), 5000) == WAIT_OBJECT_0 ? S_OK : HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+}
+
+HRESULT StopResidentHost(std::wstring_view expectedPath = {}) noexcept
+{
+    return StopWindowOwner(MessageWindow::FindExisting(), MessageWindow::RegisterHostCommandMessage(),
+                           static_cast<WPARAM>(HostMessageCommand::Quit), expectedPath);
+}
+
+// 由新包内嵌的宿主执行，旧版本无需认识新参数。升级只停用旧引擎，保留用户设置和登录任务。
+HRESULT PrepareUpgrade() noexcept
+{
+    namespace os = gp::base::os;
+    namespace ids = gp::contracts::ids;
+    const auto root = os::GetKnownFolder(FOLDERID_ProgramFilesX64);
+    if (!root)
+    {
+        return root.Error();
+    }
+    const auto settings = os::JoinPath(root.Value(), L"GlassPill", ids::kSettingsExeName);
+    const auto host = os::JoinPath(root.Value(), L"GlassPill", ids::kHostExeName);
+    if (settings.empty() || host.empty())
+    {
+        return E_OUTOFMEMORY;
+    }
+    HRESULT hr = StopWindowOwner(::FindWindowW(ids::kSettingsWindowClass, nullptr), WM_CLOSE, 0, settings);
+    if (SUCCEEDED(hr))
+    {
+        hr = StopResidentHost(host);
+    }
+    // 常驻宿主退出后才写命令，避免其最后一次发布覆盖卸载请求。用户已退出时也要通知引擎。
+    return FAILED(hr) ? hr : gp::apps::host::UnloadCurrentEngine();
 }
 
 int HandleRegistrationCommand(bool isRegister) noexcept
@@ -272,9 +314,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     };
 
     const CliOptions cli = ParseHostCommandLine(argc, argv);
+    if (cli.action == HostCommandAction::PrepareUpgrade)
+    {
+        return SUCCEEDED(PrepareUpgrade()) ? 0 : 1;
+    }
 
     // 后台部署或从已提权的终端安装时，不为服务账户建任务，也不常驻高权限宿主。
-    if (cli.postInstall)
+    if (cli.postInstall || cli.postUpgrade)
     {
         DWORD session = 0;
         const auto elevated = gp::base::os::IsProcessElevated(::GetCurrentProcess());

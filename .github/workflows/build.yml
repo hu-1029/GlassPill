@@ -301,6 +301,13 @@ jobs:
             }
           }
 
+      - name: 验证运行中覆盖升级、旧版移除与 DLL 占用处理
+        if: matrix.preset == 'x64-release'
+        timeout-minutes: 5
+        env:
+          DOTNET_ROLL_FORWARD: Major
+        run: ./installer/wix/tests/upgrade.ps1 -Msi $env:msi_path
+
       - name: 上传 MSI 安装包
         if: endsWith(matrix.preset, '-release')
         uses: actions/upload-artifact@v4

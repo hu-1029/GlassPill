@@ -74,6 +74,20 @@ TEST(HostSystemCheckTest, EvaluatesBuildAndAutostartFlagIndependentlyOfHostOs)
 TEST(HostCliTest, ParsesAllSupportedFlagsAndIgnoresUnknownOnes)
 {
     {
+        const std::array<const wchar_t*, 2U> argv = {L"GlassPill.exe", L"/prepare-upgrade"};
+        const auto opts = ParseHostCommandLine(static_cast<int>(argv.size()), argv.data());
+        EXPECT_EQ(opts.action, HostCommandAction::PrepareUpgrade);
+        EXPECT_FALSE(opts.postInstall);
+        EXPECT_EQ(MapCliToForwardCommand(opts), HostMessageCommand::None);
+    }
+    {
+        const std::array<const wchar_t*, 2U> argv = {L"GlassPill.exe", L"/postupgrade"};
+        const auto opts = ParseHostCommandLine(static_cast<int>(argv.size()), argv.data());
+        EXPECT_TRUE(opts.postUpgrade);
+        EXPECT_FALSE(opts.postInstall);
+        EXPECT_EQ(MapCliToForwardCommand(opts), HostMessageCommand::None);
+    }
+    {
         const std::array<const wchar_t*, 1U> argv = {L"GlassPill.exe"};
         const CliOptions opts = ParseHostCommandLine(static_cast<int>(argv.size()), argv.data());
         EXPECT_EQ(opts.action, HostCommandAction::RunNormal);

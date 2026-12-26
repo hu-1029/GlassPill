@@ -18,6 +18,7 @@ enum class HostCommandAction : uint32_t
     Inject,
     Quit,
     EnterSafeMode,
+    PrepareUpgrade,
 };
 
 /// 跨实例通过 kHostCommandMessage (wParam) 传递的控制命令。
@@ -39,6 +40,8 @@ struct CliOptions
     bool autostart = false;
     /// 仅首次安装完成时创建当前用户的登录任务，普通登录不能重新打开已关闭的自启。
     bool postInstall = false;
+    /// 覆盖安装后以当前用户重启，保留原有的开机自启选择。
+    bool postUpgrade = false;
 };
 
 /// 系统版本检查决策。
