@@ -134,6 +134,11 @@ void ShellAggregator::Remove(HWND hwnd)
     Update(hwnd, {});
 }
 
+bool ShellAggregator::WasMaximized(HWND hwnd) const noexcept
+{
+    return std::ranges::any_of(m_windows, [hwnd](const auto& windows) { return windows.maximized.contains(hwnd); });
+}
+
 ShellStateDiff ShellAggregator::Commit()
 {
     ShellStateDiff diff;

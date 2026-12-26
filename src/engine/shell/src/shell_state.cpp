@@ -162,6 +162,18 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
         {
             return;
         }
+        if (event == EVENT_OBJECT_LOCATIONCHANGE)
+        {
+            LARGE_INTEGER ticks{};
+            ::QueryPerformanceCounter(&ticks);
+            if (::GetAncestor(hwnd, GA_ROOT) == hwnd)
+            {
+                // 普通拖动仍按帧去重。还原时 IsZoomed 已清零，需同时查上一帧的贡献。
+                const bool edge = (::IsZoomed(hwnd) != FALSE) != active->aggregate.WasMaximized(hwnd);
+                (void)active->frame.Queue(hwnd, edge ? ticks.QuadPart : 0);
+            }
+            return;
+        }
         if (event == EVENT_OBJECT_DESTROY && hwnd == active->desktop)
         {
             // 单独销毁任务栏时引擎仍需工作。仅跟踪本进程拥有的 Shell 桌面。
@@ -350,6 +362,7 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
             }
         }
         auto diff = aggregate.Commit();
+        diff.zoomEventTicks = changes.zoomEventTicks;
         diff.taskbarCreated = std::exchange(taskbarCreated, false);
         diff.displayChanged = std::exchange(displayChanged, false) || layoutChanged;
         diff.themeChanged = std::exchange(themeChanged, false);

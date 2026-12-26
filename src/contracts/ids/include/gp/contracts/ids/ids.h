@@ -87,6 +87,9 @@ inline constexpr wchar_t kEngineCommandEvent[] = L"Local\\GlassPill.EngineComman
 /// 命名事件：引擎 -> 宿主，通知引擎或功能状态已变化（冻结，禁止修改）。
 inline constexpr wchar_t kEngineStatusEvent[] = L"Local\\GlassPill.EngineStatus.Event.v1";
 
+/// 仅测试工具持有，存在时允许引擎记录最大化耗时。无需等待或定时检查。
+inline constexpr wchar_t kPerfTraceEvent[] = L"Local\\GlassPill.PerfTrace.Event.v1";
+
 /// 命名事件：引擎 -> 宿主，通知请求文件中有新的符号解析请求（冻结，禁止修改）。
 inline constexpr wchar_t kSymbolRequestEvent[] = L"Local\\GlassPill.SymbolRequest.Event.v1";
 

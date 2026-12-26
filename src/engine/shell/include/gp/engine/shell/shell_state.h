@@ -55,6 +55,8 @@ struct ShellStateDiff
     bool displayChanged = false;
     bool themeChanged = false;
     std::vector<HMONITOR> taskbarMonitors;
+    // 本批首个最大化/还原位置事件进入 WinEvent 回调时的 QPC，零表示没有对应事件。
+    int64_t zoomEventTicks = 0;
 };
 
 /// 由装配方注册到 ServiceRegistry。启动、使用、停止及运行中的析构均在引擎 STA 上进行。

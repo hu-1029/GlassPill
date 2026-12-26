@@ -35,8 +35,11 @@ class ShellAggregatorTest : public testing::Test
 
 TEST_F(ShellAggregatorTest, MaximizeRestoreMinimizeAndDestroy)
 {
+    EXPECT_FALSE(m_model.WasMaximized(kFirst));
     m_window.zoomed = true;
     m_model.Update(kFirst, m_window);
+    EXPECT_TRUE(m_model.WasMaximized(kFirst));
+    EXPECT_FALSE(m_model.WasMaximized(kSecond));
     const auto diff = m_model.Commit();
     ASSERT_EQ(1U, diff.monitors.size());
     EXPECT_TRUE(diff.monitors[0].maximizedChanged);
@@ -45,6 +48,7 @@ TEST_F(ShellAggregatorTest, MaximizeRestoreMinimizeAndDestroy)
 
     m_window.zoomed = false;
     m_model.Update(kFirst, m_window);
+    EXPECT_FALSE(m_model.WasMaximized(kFirst));
     EXPECT_EQ(1U, m_model.Commit().monitors.size());
     EXPECT_FALSE(m_model.Current().monitors[0].hasMaximizedWindow);
 
@@ -53,6 +57,7 @@ TEST_F(ShellAggregatorTest, MaximizeRestoreMinimizeAndDestroy)
     EXPECT_EQ(1U, m_model.Commit().monitors.size());
     m_window.minimized = true;
     m_model.Update(kFirst, m_window);
+    EXPECT_FALSE(m_model.WasMaximized(kFirst));
     EXPECT_EQ(1U, m_model.Commit().monitors.size());
     EXPECT_FALSE(m_model.Current().monitors[0].hasMaximizedWindow);
     m_model.Remove(kFirst);

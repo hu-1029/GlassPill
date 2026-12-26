@@ -76,6 +76,33 @@ TEST(ShellFrameTest, FiftyEventsProduceOneNotificationAndUnchangedFrameIsSilent)
     EXPECT_EQ(1, notifications);
 }
 
+TEST(ShellFrameTest, ZoomPromotesPendingFrameAndCancelInvalidatesPostedWork)
+{
+    EngineThread engine;
+    ASSERT_EQ(S_OK, engine.Start());
+    std::counting_semaphore<> flushed{0};
+    const auto hwnd = reinterpret_cast<HWND>(uintptr_t{2});
+    ShellFrame frame(engine, [&] {
+        const auto pending = frame.Take();
+        EXPECT_TRUE(pending.layout);
+        EXPECT_EQ(1U, pending.windows.size());
+        EXPECT_EQ(123, pending.zoomEventTicks);
+        flushed.release();
+    });
+    ASSERT_EQ(S_OK, engine.InvokeSync(
+                        [&] {
+                            EXPECT_EQ(S_OK, frame.Queue(hwnd, 1));
+                            frame.Cancel();
+                            EXPECT_EQ(S_OK, frame.Queue(nullptr));
+                            EXPECT_EQ(S_OK, frame.Queue(hwnd, 123));
+                            EXPECT_EQ(S_FALSE, frame.Queue(hwnd, 456));
+                        },
+                        5000));
+    EXPECT_TRUE(flushed.try_acquire_for(5s));
+    EXPECT_FALSE(flushed.try_acquire_for(60ms));
+    EXPECT_EQ(S_OK, engine.Stop(5000));
+}
+
 TEST(ShellStateTest, ServiceRegistrationAndRestartOnEngineThread)
 {
     EngineThread engine;

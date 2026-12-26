@@ -41,6 +41,7 @@ class ShellAggregator
     [[nodiscard]] bool SameLayout(const std::vector<MonitorInfo>& monitors) const noexcept;
     void Update(HWND hwnd, const WindowSnapshot& window);
     void Remove(HWND hwnd);
+    [[nodiscard]] bool WasMaximized(HWND hwnd) const noexcept;
     [[nodiscard]] ShellStateDiff Commit();
     [[nodiscard]] const ShellState& Current() const noexcept
     {

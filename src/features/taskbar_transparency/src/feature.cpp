@@ -1,4 +1,6 @@
 #include <gp/base/core/scope.h>
+#include <gp/base/log/log.h>
+#include <gp/contracts/ids/ids.h>
 #include <gp/contracts/settings/general.h>
 #include <gp/contracts/settings/taskbar_transparency.h>
 #include <gp/engine/runtime/feature.h>
@@ -16,6 +18,8 @@
 #include "state_machine.h"
 #include "transition_coordinator.h"
 #include "xaml_background.h"
+
+#include <wil/resource.h>
 
 #include <algorithm>
 #include <array>
@@ -491,7 +495,20 @@ class TaskbarTransparencyFeature final : public engine::runtime::IFeature, priva
             if (force || changed || created || resumed)
             {
                 const bool snap = initial || created || resumed || diff.displayChanged || !m_xamlLayer->IsStarted();
+                LARGE_INTEGER start{};
+                if (diff.zoomEventTicks && changed && item != diff.monitors.end() && item->maximizedChanged &&
+                    entry.state == contracts::settings::TaskbarState::Maximized)
+                {
+                    ::QueryPerformanceCounter(&start);
+                }
                 m_transitions.Change(monitor, {entry.shape, entry.effect}, snap ? 0U : settings.transitionMs);
+                // 切换已发起再检查采集开关，避免日志和内核调用进入计时区间。
+                if (start.QuadPart &&
+                    wil::unique_handle{::OpenEventW(SYNCHRONIZE, FALSE, contracts::ids::kPerfTraceEvent)})
+                {
+                    GP_LOG_INFO("perf", "pid={} zoomQpc={} changeQpc={}", ::GetCurrentProcessId(), diff.zoomEventTicks,
+                                start.QuadPart);
+                }
             }
             else if (created || diff.displayChanged || diff.themeChanged)
             {
