@@ -29,6 +29,43 @@ using gp::engine::dwm::WindowEffect;
 using gp::features::taskbar_transparency::LoadSettings;
 using gp::features::taskbar_transparency::TransparencySettings;
 
+TEST(TaskbarTransparencySettingsTest, ReloadsEveryOverrideCombinationWithoutLeakingOtherStates)
+{
+    ConfigStore store(CreateMemoryBackend());
+    constexpr TaskbarState states[]{TaskbarState::Maximized, TaskbarState::StartOpen, TaskbarState::SearchOpen,
+                                    TaskbarState::TaskViewOpen};
+    constexpr TaskbarEffect effects[]{TaskbarEffect::Transparent, TaskbarEffect::SolidColor, TaskbarEffect::Acrylic,
+                                      TaskbarEffect::Blur};
+    for (const auto duration : {0U, 167U, 500U})
+    {
+        ASSERT_EQ(S_OK, store.Set(tb::kTransitionMs, duration));
+        for (uint32_t offset = 0; offset < 4; ++offset)
+        {
+            const WindowEffect desktop{effects[offset], ColorFromArgb(0xB0123456U)};
+            ASSERT_EQ(S_OK, store.Set(tb::kDesktopEffect, desktop.type));
+            ASSERT_EQ(S_OK, store.Set(tb::kDesktopColor, desktop.color));
+            for (uint32_t mask = 0; mask < 16; ++mask)
+            {
+                SCOPED_TRACE(mask);
+                for (uint32_t i = 0; i < 4; ++i)
+                {
+                    ASSERT_EQ(S_OK, store.Set(tb::OverrideSetting(states[i]), (mask & (1U << i)) != 0));
+                    ASSERT_EQ(S_OK, store.Set(tb::EffectSetting(states[i]), effects[(offset + i + 1) % 4]));
+                    ASSERT_EQ(S_OK, store.Set(tb::ColorSetting(states[i]), ColorFromArgb(0x40765430U + i)));
+                }
+                const auto loaded = LoadSettings(store);
+                EXPECT_EQ(loaded.transitionMs, duration);
+                EXPECT_EQ(loaded.EffectFor(TaskbarState::Desktop), desktop);
+                for (uint32_t i = 0; i < 4; ++i)
+                {
+                    const WindowEffect own{effects[(offset + i + 1) % 4], ColorFromArgb(0x40765430U + i)};
+                    EXPECT_EQ(loaded.EffectFor(states[i]), (mask & (1U << i)) ? own : desktop);
+                }
+            }
+        }
+    }
+}
+
 TEST(TaskbarTransparencySettingsTest, EmptyStoreReturnsContractDefaultsAndInheritsDesktop)
 {
     ConfigStore store(CreateMemoryBackend());
