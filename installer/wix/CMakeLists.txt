@@ -2,6 +2,6 @@
 gp_add_shared_library(
     NAME installer_actions
     OUTPUT_NAME GlassPillInstallerActions
-    SOURCES upgrade.cpp
-    DEPS gp::base_os gp::contracts_ids gp::build_version msi ole32
+    SOURCES upgrade.cpp maintenance.cpp maintenance.rc
+    DEPS gp::base_os gp::contracts_ids gp::build_version gp::services_registration msi ole32 advapi32 user32
 )

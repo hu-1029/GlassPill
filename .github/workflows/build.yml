@@ -282,8 +282,15 @@ jobs:
             $name = if ($zh) { 'GlassPill 设置.lnk' } else { 'GlassPill Settings.lnk' }
             $menu = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) $name
             $desktop = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) $name
+            $profileDir = Join-Path $env:LOCALAPPDATA 'GlassPill'
+            $uninstallArgs = if ($zh) { 'PURGE_USER_DATA=1' } else { '' }
             Invoke-InstallerTest i $language $extra
             try {
+              foreach ($folder in 'cache','symbols','logs') {
+                $testDir = Join-Path $profileDir "$folder\msi-test"
+                New-Item -ItemType Directory -Path $testDir -Force | Out-Null
+                Set-Content -LiteralPath "$testDir\marker" -Value 'test'
+              }
               foreach ($file in 'GlassPill.exe','GlassLoader.dll','GlassPillSettings.exe') {
                 if ((Get-FileHash "$dir\$file").Hash -ne (Get-FileHash "build/x64-release/bin/$file").Hash) {
                   throw "Installed file mismatch: $file"
@@ -294,10 +301,13 @@ jobs:
                   (Get-Item $sso).GetValueNames() -notcontains 'AutoStart') { throw 'Registration mismatch' }
               if (!(Test-Path $menu) -or (Test-Path $desktop) -ne $zh) { throw "Shortcut mismatch: $language" }
             } finally {
-              Invoke-InstallerTest x $language ''
+              Invoke-InstallerTest x $language $uninstallArgs
             }
-            foreach ($path in $dir,$com,$sso,$menu,$desktop) {
+            foreach ($path in $dir,$com,$sso,$menu,$desktop,"$profileDir\cache","$profileDir\symbols") {
               if (Test-Path $path) { throw "Uninstall left $path" }
+            }
+            if ((Test-Path "$profileDir\logs\msi-test\marker") -eq $zh) {
+              throw "Unexpected log retention policy: $language"
             }
           }
 

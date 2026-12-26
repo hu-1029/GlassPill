@@ -84,7 +84,8 @@ try {
     Invoke-Package $broken 'rollback' 'i' 1603
     if (!(Select-String -Quiet -LiteralPath "$work\rollback.log" -Pattern 'Expected test failure') -or
         (Get-ProductState $oldCode) -ne 5 -or (Get-ProductState $newCode) -eq 5 -or
-        (Get-ChildItem $installed -Filter 'GlassLoader.old.*.dll')) {
+        (Get-ChildItem $installed -Filter 'GlassLoader.old.*.dll') -or
+        (Get-ChildItem $installed -Filter 'GlassLoader.pending.*.dll')) {
         Get-Content "$work\rollback.log" | Select-String 'TestRollback|StageLoader|RestoreLoader|Return value 3|error [0-9]{4}'
         throw 'Did not roll back at the expected point'
     }
@@ -98,7 +99,11 @@ try {
     foreach ($app in $apps) {
         if (!$app.WaitForInputIdle(10000) -or $app.HasExited) { throw 'Expected live old application' }
     }
+    $cache = Join-Path $env:LOCALAPPDATA 'GlassPill\cache'
+    New-Item -ItemType Directory -Path $cache -Force | Out-Null
+    Set-Content -LiteralPath "$cache\upgrade-marker" -Value 'keep'
     Invoke-Package $Msi 'upgrade'
+    if (!(Test-Path "$cache\upgrade-marker")) { throw 'Upgrade executed standalone uninstall cleanup' }
     foreach ($app in $apps) {
         if (!$app.HasExited -or $app.ExitCode -ne 0) { throw 'The old application did not exit normally' }
     }
@@ -120,4 +125,27 @@ try {
 } finally {
     if ($module -ne [IntPtr]::Zero) { [Runtime.InteropServices.NativeLibrary]::Free($module) }
 }
-Invoke-Package $Msi 'remove-upgrade' 'x'
+# 用无入口点的测试映像占住真实安装路径，独立卸载期间保持映射。
+Copy-Item -LiteralPath "$work\GlassLoader.dll" -Destination "$installed\GlassLoader.dll" -Force
+$module = [Runtime.InteropServices.NativeLibrary]::Load("$installed\GlassLoader.dll")
+try {
+    Invoke-Package $Msi 'remove-upgrade' 'x'
+    if ((Get-ProductState $newCode) -ne -1 -or (Test-Path $cache)) {
+        throw 'Product or cache survived standalone uninstall'
+    }
+    foreach ($file in 'GlassPill.exe','GlassPillSettings.exe','GlassLoader.dll') {
+        if (Test-Path "$installed\$file") { throw "Uninstall left $file" }
+    }
+    if (Test-Path $installed) {
+        $pending = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager').PendingFileRenameOperations
+        foreach ($entry in Get-ChildItem -LiteralPath $installed -Force) {
+            if ($entry.Name -notmatch '^GlassLoader\.old\.\d+\.dll$' -or
+                !($pending | Where-Object { $_.EndsWith($entry.FullName) })) {
+                throw "Unexpected uninstall residue: $entry"
+            }
+        }
+    }
+    Write-Output 'Verified standalone uninstall with a mapped DLL and no restart request'
+} finally {
+    [Runtime.InteropServices.NativeLibrary]::Free($module)
+}

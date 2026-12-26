@@ -1,10 +1,15 @@
+#include <gp/base/core/scope.h>
 #include <gp/base/core/strings.h>
 #include <gp/base/os/registry.h>
 #include <gp/contracts/ids/ids.h>
+#include <gp/services/registration/lifecycle.h>
 #include <gp/services/registration/registration.h>
 
 #include <gtest/gtest.h>
+#include <wil/resource.h>
 
+#include <filesystem>
+#include <fstream>
 #include <objbase.h>
 #include <string>
 
@@ -89,6 +94,78 @@ class RegistrationTest : public testing::Test
     std::wstring m_testRootPath;
     std::wstring m_clsidStr;
 };
+
+TEST(LoaderLifecycleTest, LoadedImageCanBeRenamedReplacedAndRetiredAfterRelease)
+{
+    namespace fs = std::filesystem;
+    using gp::services::registration::CleanupRetiredLoaders;
+    const auto dir = fs::temp_directory_path() / MakeUniqueTestGuid();
+    ASSERT_TRUE(fs::create_directory(dir));
+    GP_SCOPE_EXIT
+    {
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+    };
+    wchar_t system[MAX_PATH]{};
+    ASSERT_NE(0U, ::GetSystemDirectoryW(system, MAX_PATH));
+    const auto live = dir / L"GlassLoader.dll";
+    const auto old = dir / L"GlassLoader.old.134100001234567891.dll";
+    ASSERT_TRUE(fs::copy_file(fs::path(system) / L"version.dll", live));
+    wil::unique_hmodule module(::LoadLibraryW(live.c_str()));
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(::MoveFileW(live.c_str(), old.c_str()));
+    ASSERT_TRUE(fs::copy_file(fs::path(system) / L"winmm.dll", live));
+    ASSERT_NE(fs::file_size(live), fs::file_size(old));
+    const auto legacy = dir / (L"GlassLoader.old." + MakeUniqueTestGuid() + L".dll");
+    std::ofstream(legacy) << "legacy";
+    std::ofstream(dir / "GlassLoader.old.unrelated.dll") << "other";
+    std::ofstream(dir / "GlassLoader.pending.134100001234567891.dll") << "rollback";
+    EXPECT_EQ(S_FALSE, CleanupRetiredLoaders(dir.native()));
+    EXPECT_TRUE(fs::exists(old));
+    EXPECT_FALSE(fs::exists(legacy));
+    module.reset();
+    EXPECT_EQ(S_OK, CleanupRetiredLoaders(dir.native()));
+    EXPECT_FALSE(fs::exists(old));
+    EXPECT_TRUE(fs::exists(live));
+    EXPECT_TRUE(fs::exists(dir / "GlassLoader.old.unrelated.dll"));
+    EXPECT_TRUE(fs::exists(dir / "GlassLoader.pending.134100001234567891.dll"));
+}
+
+TEST_F(RegistrationTest, DefaultRemovalPreservesLogsAndSettingsAndPurgeOnlyDeletesProductData)
+{
+    namespace fs = std::filesystem;
+    using gp::services::registration::CleanupUserData;
+    const auto local = fs::temp_directory_path() / m_guidName;
+    ASSERT_TRUE(fs::create_directory(local));
+    GP_SCOPE_EXIT
+    {
+        std::error_code ec;
+        fs::remove_all(local, ec);
+    };
+    const auto root = local / L"GlassPill";
+    for (const auto name : {L"cache", L"symbols", L"logs", L"user-files"})
+    {
+        ASSERT_TRUE(fs::create_directories(root / name / L"nested"));
+        std::ofstream(root / name / L"nested" / L"file") << "data";
+    }
+    ASSERT_TRUE(::SetFileAttributesW((root / "symbols" / "nested" / "file").c_str(), FILE_ATTRIBUTE_READONLY));
+    auto user = RegKey::Open(HKEY_CURRENT_USER, m_testRootPath, KEY_ALL_ACCESS, RegView::Force64);
+    ASSERT_TRUE(user.Ok());
+    const auto key = user.Value().Get();
+    ASSERT_TRUE(RegKey::Create(key, L"Software\\GlassPill\\General").Ok());
+    ASSERT_TRUE(RegKey::Create(key, L"Software\\Other").Ok());
+    ASSERT_EQ(S_OK, CleanupUserData(local.native(), key, false));
+    EXPECT_FALSE(fs::exists(root / "cache"));
+    EXPECT_FALSE(fs::exists(root / "symbols"));
+    EXPECT_TRUE(fs::exists(root / "logs" / "nested" / "file"));
+    EXPECT_TRUE(RegKey::Open(key, L"Software\\GlassPill\\General").Ok());
+    EXPECT_EQ(S_OK, CleanupUserData(local.native(), key, true));
+    EXPECT_EQ(S_OK, CleanupUserData(local.native(), key, true));
+    EXPECT_FALSE(fs::exists(root / "logs"));
+    EXPECT_FALSE(RegKey::Open(key, L"Software\\GlassPill").Ok());
+    EXPECT_TRUE(fs::exists(root / "user-files" / "nested" / "file"));
+    EXPECT_TRUE(RegKey::Open(key, L"Software\\Other").Ok());
+}
 
 TEST_F(RegistrationTest, RegisterQueryMismatchAndUnregisterLifecycle)
 {

@@ -19,6 +19,8 @@ enum class HostCommandAction : uint32_t
     Quit,
     EnterSafeMode,
     PrepareUpgrade,
+    PrepareUninstall,
+    FinishUninstall,
 };
 
 /// 跨实例通过 kHostCommandMessage (wParam) 传递的控制命令。
@@ -42,6 +44,9 @@ struct CliOptions
     bool postInstall = false;
     /// 覆盖安装后以当前用户重启，保留原有的开机自启选择。
     bool postUpgrade = false;
+    bool deferCleanup = false;
+    bool purgeUserData = false;
+    bool restartExplorer = false;
 };
 
 /// 系统版本检查决策。

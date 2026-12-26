@@ -42,6 +42,26 @@ CliOptions ParseHostCommandLine(int argc, const wchar_t* const* argv) noexcept
         {
             options.action = HostCommandAction::PrepareUpgrade;
         }
+        else if (gp::base::core::EqualsIgnoreCase(arg, L"prepare-uninstall"))
+        {
+            options.action = HostCommandAction::PrepareUninstall;
+        }
+        else if (gp::base::core::EqualsIgnoreCase(arg, L"finish-uninstall"))
+        {
+            options.action = HostCommandAction::FinishUninstall;
+        }
+        else if (gp::base::core::EqualsIgnoreCase(arg, L"defer-cleanup"))
+        {
+            options.deferCleanup = true;
+        }
+        else if (gp::base::core::EqualsIgnoreCase(arg, L"purge-user-data"))
+        {
+            options.purgeUserData = true;
+        }
+        else if (gp::base::core::EqualsIgnoreCase(arg, L"restart-explorer"))
+        {
+            options.restartExplorer = true;
+        }
         else if (gp::base::core::EqualsIgnoreCase(arg, L"inject"))
         {
             options.action = HostCommandAction::Inject;

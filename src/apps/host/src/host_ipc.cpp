@@ -91,10 +91,8 @@ template <class T, size_t N> void ReadArray(T (&out)[N], T (&in)[N]) noexcept
     }
 }
 
-} // namespace
-
-HRESULT UnloadCurrentEngine(std::wstring_view sharedStateName, std::wstring_view commandEventName,
-                            DWORD timeoutMs) noexcept
+HRESULT SendAndWait(ipc::HostCommand action, std::wstring_view sharedStateName, std::wstring_view commandEventName,
+                    DWORD timeoutMs) noexcept
 {
     auto command = gp::base::ipc::NamedEvent::Open(commandEventName.empty() ? gp::contracts::ids::kEngineCommandEvent
                                                                             : commandEventName);
@@ -110,7 +108,7 @@ HRESULT UnloadCurrentEngine(std::wstring_view sharedStateName, std::wstring_view
         return section.Error();
     }
     auto& state = *section.Value().Get();
-    const auto request = Publish(state.host, 0U, ipc::HostCommand::UnloadEngine, ipc::kConflictNone);
+    const auto request = Publish(state.host, 0U, action, ipc::kConflictNone);
     const HRESULT hr = command.Value().Set();
     if (FAILED(hr))
     {
@@ -133,7 +131,7 @@ HRESULT UnloadCurrentEngine(std::wstring_view sharedStateName, std::wstring_view
             {
                 return FAILED(error) ? error : E_FAIL;
             }
-            if (status == ipc::EngineStatus::NotLoaded)
+            if (action == ipc::HostCommand::StopAllFeatures || status == ipc::EngineStatus::NotLoaded)
             {
                 return FAILED(error) ? error : S_OK;
             }
@@ -144,6 +142,21 @@ HRESULT UnloadCurrentEngine(std::wstring_view sharedStateName, std::wstring_view
         }
         ::Sleep(10);
     }
+}
+} // namespace
+
+HRESULT UnloadCurrentEngine(std::wstring_view sharedStateName, std::wstring_view commandEventName,
+                            DWORD timeoutMs) noexcept
+{
+    return SendAndWait(ipc::HostCommand::UnloadEngine, sharedStateName, commandEventName, timeoutMs);
+}
+
+HRESULT StopAndUnloadEngine(std::wstring_view sharedStateName, std::wstring_view commandEventName,
+                            DWORD timeoutMs) noexcept
+{
+    const auto stopped = SendAndWait(ipc::HostCommand::StopAllFeatures, sharedStateName, commandEventName, timeoutMs);
+    // 最终卸载会再次停用全部功能。即使第一步超时也要尝试释放服务，以最终回执为准。
+    return stopped == S_FALSE ? S_FALSE : UnloadCurrentEngine(sharedStateName, commandEventName, timeoutMs);
 }
 
 HostIpc::~HostIpc() noexcept

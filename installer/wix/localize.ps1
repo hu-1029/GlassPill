@@ -21,7 +21,7 @@ function Set-Translation($Database, $Source, $Target) {
         $translations.Add($Source[$key], $Target[$key])
     }
     foreach ($query in @(
-        "SELECT ``Property``, ``Value`` FROM ``Property`` WHERE ``Property``='ProductLanguage'",
+        'SELECT `Property`, `Value` FROM `Property`',
         "SELECT ``Feature``, ``Title`` FROM ``Feature`` WHERE ``Feature``='DesktopShortcut'",
         'SELECT `Shortcut`, `Name` FROM `Shortcut`',
         'SELECT `Condition`, `Description` FROM `LaunchCondition`'
@@ -29,6 +29,9 @@ function Set-Translation($Database, $Source, $Target) {
         $view = $Database.OpenView($query)
         $view.Execute()
         while ($record = $view.Fetch()) {
+            if ($query.EndsWith('FROM `Property`') -and $record.StringData(1) -notin @(
+                'ProductLanguage','GpRemoveText','GpUpgradeText','GpPurgeLabel','GpRestartLabel',
+                'GpCancelLabel','GpContinueLabel')) { continue }
             $value = $record.StringData(2)
             $start = $value.IndexOf('|') + 1
             $text = $value.Substring($start)

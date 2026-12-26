@@ -3,8 +3,12 @@
 #include <gp/base/os/file_version.h>
 #include <gp/base/os/paths.h>
 #include <gp/contracts/ids/ids.h>
+#include <gp/services/registration/lifecycle.h>
 #include <gp/version.h>
 
+#include <wil/resource.h>
+
+#include <aclapi.h>
 #include <iterator>
 #include <msiquery.h>
 #include <objbase.h>
@@ -26,16 +30,93 @@ bool Missing(DWORD error) noexcept
     return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
 }
 
+// 普通宿主默认不能删除 Program Files 下的文件。只给交互用户删除已退役单个文件的权限，
+// 不放开安装目录、在用文件、硬链接或重解析点。授权失败时仍保留系统启动清理。
+void AllowRetiredDeletion(const std::wstring& path) noexcept
+{
+    wil::unique_hfile file(::CreateFileW(path.c_str(), READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES,
+                                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                         FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!file || !::GetFileInformationByHandle(file.get(), &info) || info.nNumberOfLinks != 1 ||
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)))
+    {
+        return;
+    }
+    BYTE sid[SECURITY_MAX_SID_SIZE]{};
+    DWORD size = sizeof(sid);
+    PACL original = nullptr;
+    wil::unique_hlocal_security_descriptor descriptor;
+    if (!::CreateWellKnownSid(WinInteractiveSid, nullptr, sid, &size) ||
+        ::GetSecurityInfo(file.get(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &original, nullptr,
+                          descriptor.put()) != ERROR_SUCCESS ||
+        !original)
+    {
+        return;
+    }
+    EXPLICIT_ACCESSW access{};
+    access.grfAccessPermissions = DELETE;
+    access.grfAccessMode = GRANT_ACCESS;
+    ::BuildTrusteeWithSidW(&access.Trustee, sid);
+    PACL acl = nullptr;
+    if (::SetEntriesInAclW(1, &access, original, &acl) == ERROR_SUCCESS)
+    {
+        wil::unique_hlocal_ptr<ACL> updated(acl);
+        (void)::SetSecurityInfo(file.get(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, updated.get(),
+                                nullptr);
+    }
+}
+
+void LogError(MSIHANDLE install, const wchar_t* message, DWORD error) noexcept
+{
+    PMSIHANDLE record = ::MsiCreateRecord(1);
+    if (record)
+    {
+        ::MsiRecordSetStringW(record, 0, message);
+        ::MsiRecordSetInteger(record, 1, static_cast<int>(error));
+        ::MsiProcessMessage(install, INSTALLMESSAGE_INFO, record);
+    }
+}
+
+void Retire(MSIHANDLE install, const std::wstring& dir, const std::wstring& backup, bool uninstall)
+{
+    (void)gp::services::registration::CleanupRetiredLoaders(dir);
+    if (!::DeleteFileW(backup.c_str()) && !Missing(::GetLastError()))
+    {
+        FILETIME now{};
+        ::GetSystemTimePreciseAsFileTime(&now);
+        const auto ticks = (static_cast<ULONGLONG>(now.dwHighDateTime) << 32) | now.dwLowDateTime;
+        const auto retired = os::JoinPath(dir, L"GlassLoader.old." + std::to_wstring(ticks) + L".dll");
+        const bool renamed = ::MoveFileW(backup.c_str(), retired.c_str()) != FALSE;
+        const auto& path = renamed ? retired : backup;
+        // 只登记本次退役的唯一文件名，避免下次重启误删已重装的新 DLL。
+        if (!::MoveFileExW(path.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT))
+        {
+            LogError(install, L"GlassPill: cannot schedule retired DLL deletion, error [1]", ::GetLastError());
+        }
+        if (renamed)
+        {
+            AllowRetiredDeletion(retired);
+        }
+    }
+    if (uninstall && !::RemoveDirectoryW(dir.c_str()) && ::GetLastError() == ERROR_DIR_NOT_EMPTY)
+    {
+        // Windows 仅会删除空目录，保留其他程序或用户放入的文件。
+        (void)::MoveFileExW(dir.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+    }
+}
+
 UINT Rotate(MSIHANDLE install, Phase phase) noexcept
 try
 {
     // 提权操作只接受本事务的 GUID。固定系统目录和文件名，不使用命令行传入的安装路径。
-    wchar_t data[39]{};
+    wchar_t data[40]{};
     DWORD count = static_cast<DWORD>(std::size(data));
     GUID id{};
     wchar_t token[39]{};
-    if (::MsiGetPropertyW(install, L"CustomActionData", data, &count) != ERROR_SUCCESS || count != 38 ||
-        data[0] != L'{' || FAILED(::CLSIDFromString(data, &id)) || !::StringFromGUID2(id, token, 39))
+    if (::MsiGetPropertyW(install, L"CustomActionData", data, &count) != ERROR_SUCCESS || count != 39 ||
+        (data[0] != L'U' && data[0] != L'R') || data[1] != L'{' || FAILED(::CLSIDFromString(data + 1, &id)) ||
+        !::StringFromGUID2(id, token, 39))
     {
         return ERROR_INSTALL_FAILURE;
     }
@@ -55,7 +136,9 @@ try
         return ERROR_INSTALL_FAILURE;
     }
     const auto loader = os::JoinPath(dir, gp::contracts::ids::kLoaderDllName);
-    const auto backup = os::JoinPath(dir, std::wstring(L"GlassLoader.old.") + token + L".dll");
+    const bool uninstall = data[0] == L'R';
+    // 提交前的备份不能被同时登录的宿主当成可删除的旧文件。
+    const auto backup = os::JoinPath(dir, std::wstring(L"GlassLoader.pending.") + token + L".dll");
     if (loader.empty() || backup.empty())
     {
         return ERROR_INSTALL_FAILURE;
@@ -74,11 +157,23 @@ try
         }
         const auto version = os::GetFileVersion(loader);
         constexpr os::FileVersion current{GP_VERSION_MAJOR, GP_VERSION_MINOR, GP_VERSION_PATCH, GP_VERSION_BUILD};
-        if (version && version.Value() >= current)
+        if (!uninstall && version && version.Value() >= current)
         {
             return ERROR_SUCCESS;
         }
-        return ::MoveFileW(loader.c_str(), backup.c_str()) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
+        if (::MoveFileW(loader.c_str(), backup.c_str()))
+        {
+            return ERROR_SUCCESS;
+        }
+        const DWORD error = ::GetLastError();
+        if (uninstall &&
+            (error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION || error == ERROR_ACCESS_DENIED))
+        {
+            // 第三方句柄可能不共享删除权限。让 RemoveFiles 接管，不因暂存失败中止卸载。
+            LogError(install, L"GlassPill: falling back to MSI RemoveFiles, error [1]", error);
+            return ERROR_SUCCESS;
+        }
+        return Missing(error) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
     }
     if (phase == Phase::Restore)
     {
@@ -86,12 +181,8 @@ try
         return ::MoveFileW(backup.c_str(), loader.c_str()) || Missing(::GetLastError()) ? ERROR_SUCCESS
                                                                                         : ERROR_INSTALL_FAILURE;
     }
-    // 只在提交后清理。Explorer 尚持有映射时，仅安排旧副本在下次正常启动时删除。
-    if (::DeleteFileW(backup.c_str()) || Missing(::GetLastError()))
-    {
-        return ERROR_SUCCESS;
-    }
-    return ::MoveFileExW(backup.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
+    Retire(install, dir, backup, uninstall);
+    return ERROR_SUCCESS;
 }
 catch (...)
 {
@@ -111,11 +202,14 @@ extern "C" __declspec(dllexport) UINT __stdcall PlanLoaderUpgrade(MSIHANDLE inst
         return ERROR_INSTALL_FAILURE;
     }
     GUID id{};
-    wchar_t token[39]{};
-    if (FAILED(::CoCreateGuid(&id)) || !::StringFromGUID2(id, token, 39))
+    wchar_t token[40]{};
+    INSTALLSTATE installed{}, action{};
+    if (::MsiGetFeatureStateW(install, L"Main", &installed, &action) != ERROR_SUCCESS || FAILED(::CoCreateGuid(&id)) ||
+        !::StringFromGUID2(id, token + 1, 39))
     {
         return ERROR_INSTALL_FAILURE;
     }
+    token[0] = action == INSTALLSTATE_ABSENT ? L'R' : L'U';
     for (const auto name : {L"StageLoader", L"RestoreLoader", L"RetireLoader"})
     {
         if (::MsiSetPropertyW(install, name, token) != ERROR_SUCCESS)

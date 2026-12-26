@@ -14,6 +14,7 @@
 #include <gp/contracts/settings/general.h>
 #include <gp/services/autostart/autostart.h>
 #include <gp/services/injector/injector.h>
+#include <gp/services/registration/lifecycle.h>
 #include <gp/services/registration/registration.h>
 #include <gp/services/symbol_resolver/request_processor.h>
 #include <gp/version.h>
@@ -175,7 +176,7 @@ HRESULT StopResidentHost(std::wstring_view expectedPath = {}) noexcept
 }
 
 // 由新包内嵌的宿主执行，旧版本无需认识新参数。升级只停用旧引擎，保留用户设置和登录任务。
-HRESULT PrepareUpgrade() noexcept
+HRESULT PrepareMaintenance() noexcept
 {
     namespace os = gp::base::os;
     namespace ids = gp::contracts::ids;
@@ -196,7 +197,7 @@ HRESULT PrepareUpgrade() noexcept
         hr = StopResidentHost(host);
     }
     // 常驻宿主退出后才写命令，避免其最后一次发布覆盖卸载请求。用户已退出时也要通知引擎。
-    return FAILED(hr) ? hr : gp::apps::host::UnloadCurrentEngine();
+    return FAILED(hr) ? hr : gp::apps::host::StopAndUnloadEngine();
 }
 
 int HandleRegistrationCommand(bool isRegister) noexcept
@@ -314,9 +315,24 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     };
 
     const CliOptions cli = ParseHostCommandLine(argc, argv);
-    if (cli.action == HostCommandAction::PrepareUpgrade)
+    if (cli.action == HostCommandAction::PrepareUpgrade || cli.action == HostCommandAction::PrepareUninstall)
     {
-        return SUCCEEDED(PrepareUpgrade()) ? 0 : 1;
+        const HRESULT hr = PrepareMaintenance();
+        // MSI 把不可逆的用户清理留到提交后，避免取消或回滚误删登录任务。
+        if (cli.action == HostCommandAction::PrepareUninstall && !cli.deferCleanup)
+        {
+            return SUCCEEDED(gp::services::autostart::DisableAutostart()) && SUCCEEDED(hr) ? 0 : 1;
+        }
+        return SUCCEEDED(hr) ? 0 : 1;
+    }
+    if (cli.action == HostCommandAction::FinishUninstall)
+    {
+        const auto task = gp::services::autostart::DisableAutostart();
+        const auto local = gp::base::os::GetKnownFolder(FOLDERID_LocalAppData);
+        const auto data =
+            local ? gp::services::registration::CleanupUserData(local.Value(), HKEY_CURRENT_USER, cli.purgeUserData)
+                  : local.Error();
+        return SUCCEEDED(task) && SUCCEEDED(data) ? 0 : 1;
     }
 
     // 后台部署或从已提权的终端安装时，不为服务账户建任务，也不常驻高权限宿主。
@@ -416,6 +432,19 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     GP_LOG_INFO("boot", "host={} event=HostEntry qpc={} hz={} autostart={} createdUtc100ns={} entryUtc100ns={}",
                 ::GetCurrentProcessId(), entry.QuadPart, frequency.QuadPart, cli.autostart, createdUtc,
                 ticks(entryUtc));
+
+    if (cli.postUpgrade && cli.restartExplorer)
+    {
+        const auto hr = gp::services::registration::RestartDesktopShell();
+        if (hr != S_OK)
+        {
+            GP_LOG_WARN("host", "Shell restart not confirmed: 0x{:08X}", static_cast<DWORD>(hr));
+        }
+    }
+    if (const auto dir = gp::base::os::GetModuleDirectory(nullptr); dir)
+    {
+        (void)gp::services::registration::CleanupRetiredLoaders(dir.Value());
+    }
 
     HostEventLoop eventLoop;
     MessageWindow messageWindow;
