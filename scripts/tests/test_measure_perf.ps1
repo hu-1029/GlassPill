@@ -33,7 +33,7 @@ $rows=foreach ($p in $app,$shell) {
     foreach ($i in 0,1) {
         [pscustomobject]@{
             Id=$p.Id; Name=$p.ProcessName; Phase="idle-$i"; WorkingSet64=1024
-            PrivateMemorySize64=2048; PrivateWS=512+$i; Handles=15; Cpu=$i; Time=$i*60000; CpuCycles=12345
+            PrivateMemorySize64=2048; PrivateWS=512+$i; Handles=15; Gdi=17; User=21; Cpu=$i; Time=$i*60000; CpuCycles=12345
         }
     }
 }
@@ -44,5 +44,14 @@ $report=Write-PerfTable
 if (@($report -match '^\|idle-.*\|12345\|$').Count -ne 4 -or @($report -match '峰值 513 B').Count -ne 2 -or
     !($report -match '切换增量 5，线程数 2 → 2')) {
     throw '采样表缺少进程或混用了工作集与私有字节。'
+}
+$StartHost='fixture'
+$control=$rows[2]
+$baseline=$rows[3]
+$loaded=$rows[3]
+$controlDrag='trayMaxMs=1.234'
+$report=Write-PerfTable
+if (@($report -match '^\|idle-.*\|15\|17\|21\|').Count -ne 4 -or !($report -match '未加载时.*trayMaxMs=1.234')) {
+    throw 'GUI 资源或未加载移动对照缺失。'
 }
 Write-Output 'Performance probe tests passed.'

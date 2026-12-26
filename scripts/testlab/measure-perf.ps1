@@ -24,6 +24,12 @@ public static class GlassPillPerf {
     [DllImport("user32.dll")] static extern IntPtr FindWindow(string cls, string title);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
     [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+    [DllImport("user32.dll", SetLastError=true)] static extern uint GetGuiResources(IntPtr process, uint flags);
+    public static long GuiObjects(Process process, uint flags) {
+        var count=GetGuiResources(process.Handle,flags);
+        if (count==0 && Marshal.GetLastWin32Error()!=0) return -1;
+        return count;
+    }
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int height, uint flags);
     [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr result);
@@ -142,6 +148,7 @@ function Get-PerfSample($Process, $Phase) {
         Phase=$Phase; Name=$Process.ProcessName; Id=$Process.Id
         WorkingSet64=$Process.WorkingSet64; PrivateMemorySize64=$Process.PrivateMemorySize64
         PrivateWS=[GlassPillPerf]::PrivateWS($Process); Handles=$Process.HandleCount
+        Gdi=[GlassPillPerf]::GuiObjects($Process,0); User=[GlassPillPerf]::GuiObjects($Process,1)
         CpuCycles=[GlassPillPerf]::CycleCount($Process)
         Cpu=$Process.TotalProcessorTime.TotalMilliseconds; Time=$clock.Elapsed.TotalMilliseconds
     }
@@ -223,15 +230,16 @@ function Write-PerfTable {
     ''
     "Win11 $build.$ubr $env:PROCESSOR_ARCHITECTURE · $(Get-Date -Format s) · idle=$IdleSeconds s · cycles=$Cycles · step=$StepMs ms"
     ''
-    '|阶段|进程|PID|经过 ms|WorkingSet64 B|PrivateMemorySize64 B|Private WS B|HandleCount|TotalProcessorTime ms|CPU cycles|'
-    '|---|---|---:|---:|---:|---:|---:|---:|---:|---:|'
+    '|阶段|进程|PID|经过 ms|WorkingSet64 B|PrivateMemorySize64 B|Private WS B|HandleCount|GDI|USER|TotalProcessorTime ms|CPU cycles|'
+    '|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|'
     foreach ($r in $rows) {
-        '|{0}|{1}|{2}|{3:F1}|{4}|{5}|{6}|{7}|{8:F4}|{9}|' -f $r.Phase,$r.Name,$r.Id,$r.Time,$r.WorkingSet64,$r.PrivateMemorySize64,$r.PrivateWS,$r.Handles,$r.Cpu,$r.CpuCycles
+        '|{0}|{1}|{2}|{3:F1}|{4}|{5}|{6}|{7}|{8}|{9}|{10:F4}|{11}|' -f $r.Phase,$r.Name,$r.Id,$r.Time,$r.WorkingSet64,$r.PrivateMemorySize64,$r.PrivateWS,$r.Handles,$r.Gdi,$r.User,$r.Cpu,$r.CpuCycles
     }
     ''
     if ($StartHost) {
         $delta=$loaded.PrivateMemorySize64-$baseline.PrivateMemorySize64
         '- Explorer 未加载 CPU {0:F4} ms / {1:F1} ms，加载后私有字节增量 {2} B。' -f ($baseline.Cpu-$control.Cpu),($baseline.Time-$control.Time),$delta
+        "- 未加载时连续移动 10 s，$controlDrag。此时无引擎线程。"
     }
     foreach ($p in $app,$shell) {
         $samples=@($rows | Where-Object { $_.Id -eq $p.Id -and $_.Phase -like 'idle*' })
@@ -255,6 +263,18 @@ $clock=[Diagnostics.Stopwatch]::StartNew()
 $existing=@(Get-Process GlassPill -ErrorAction SilentlyContinue | Where-Object SessionId -eq $shell.SessionId)
 if ($StartHost) {
     if ($existing.Count -or (Test-Loaded) -or (Get-Item -LiteralPath $StartHost).Name -ne 'GlassPill.exe') { throw '加载对照需要尚未运行宿主及加载器的干净会话。' }
+    # 先在同一任务栏进程重放移动序列，再关闭窗口并等待对照静置，避免把移动开销计入空闲 CPU。
+    $controlForm=[Windows.Forms.Form]::new()
+    try {
+        $controlForm.Text='GlassPill B11-S6'
+        $controlForm.Show()
+        [GlassPillPerf]::Pump(500)
+        $rows.Add((Get-PerfSample $shell 'control-drag-start'))
+        $controlDrag=[GlassPillPerf]::Drag($controlForm,0)
+        $rows.Add((Get-PerfSample $shell 'control-drag-end'))
+    } finally { $controlForm.Dispose() }
+    Start-Sleep -Seconds 10
+    if (Test-Loaded) { throw '未加载移动对照无效。' }
     $control=Get-PerfSample $shell 'control-start'
     $rows.Add($control)
     Start-Sleep -Seconds $IdleSeconds
@@ -303,6 +323,10 @@ try {
     Add-Phase 'settled-10s'
     [GlassPillPerf]::Pump(20000)
     Add-Phase 'settled-30s'
+    if ($Cycles -ge 500) {
+        [GlassPillPerf]::Pump(30000)
+        Add-Phase 'settled-60s'
+    }
     $lines=Get-Content -LiteralPath $log -Encoding UTF8
     $latency=Get-LatencySummary $lines $shell.Id $begin $end $Cycles
     $engineTid=0
