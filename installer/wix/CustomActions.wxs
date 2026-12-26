@@ -1,0 +1,12 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <!-- 注册由 WriteRegistryValues 在事务内完成。提交成功后才以调用者身份启动常驻宿主。
+         仅首次安装启用自启，维护、升级和卸载都保留用户的选择。 -->
+    <CustomAction Id="StartGlassPill" FileRef="HostExe" ExeCommand="/postinstall"
+                  Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom Action="StartGlassPill" After="InstallFinalize"
+              Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT REMOVE AND &amp;Main = 3" />
+    </InstallExecuteSequence>
+  </Fragment>
+</Wix>

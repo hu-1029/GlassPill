@@ -1,0 +1,42 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- 与 contracts/ids 的 CLSID_GlassLoaderShellService 及 services/registration 保持一致。 -->
+  <?define LoaderClsid="{3CE5E967-7A49-4DC4-91A2-28B76087B971}" ?>
+  <Fragment>
+    <ComponentGroup Id="Application" Directory="INSTALLFOLDER">
+      <Component Id="Host" Bitness="always64">
+        <File Id="HostExe" Source="$(var.BinDir)\GlassPill.exe" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="SOFTWARE\GlassPill\Installer"
+                       Name="Build_$(var.Release)" Type="string" Value="$(var.Build)" />
+      </Component>
+      <Component Id="Loader" Bitness="always64">
+        <File Id="LoaderDll" Source="$(var.BinDir)\GlassLoader.dll" KeyPath="yes" />
+        <RegistryKey Root="HKLM" Key="SOFTWARE\Classes\CLSID\$(var.LoaderClsid)">
+          <RegistryValue Type="string" Value="GlassPill Loader" />
+          <RegistryKey Key="InprocServer32">
+            <RegistryValue Type="string" Value="[#LoaderDll]" />
+            <RegistryValue Name="ThreadingModel" Type="string" Value="Apartment" />
+          </RegistryKey>
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\ShellServiceObjects\$(var.LoaderClsid)">
+          <RegistryValue Type="string" Value="GlassPill Loader" />
+          <RegistryValue Name="AutoStart" Type="string" Value="" />
+        </RegistryKey>
+      </Component>
+      <Component Id="Settings" Bitness="always64">
+        <File Id="SettingsExe" Source="$(var.BinDir)\GlassPillSettings.exe" KeyPath="yes">
+          <Shortcut Id="SettingsMenu" Directory="ProgramMenuFolder" Name="!(loc.Settings)"
+                    WorkingDirectory="INSTALLFOLDER" Advertise="yes" />
+        </File>
+      </Component>
+    </ComponentGroup>
+
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="DesktopLink">
+        <Shortcut Id="SettingsDesktop" Name="!(loc.Settings)" Target="[#SettingsExe]"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\GlassPill\Installer" Name="DesktopShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+  </Fragment>
+</Wix>

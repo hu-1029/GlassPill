@@ -217,7 +217,8 @@ jobs:
           Write-Output "LegalCopyright:   $($vi.LegalCopyright)"
           Write-Output "FileDescription:  $($vi.FileDescription)"
           Write-Output "OriginalFilename: $($vi.OriginalFilename)"
-          $expectedVersion = "0.1.0.${{ github.run_number }}"
+          $version = Get-Content resources/version/version.json -Raw | ConvertFrom-Json
+          $expectedVersion = "$($version.major).$($version.minor).$($version.patch).$env:GITHUB_RUN_NUMBER"
           if ($vi.FileVersion -ne $expectedVersion) {
             Write-Error "FileVersion 不匹配：期望 $expectedVersion，实际 $($vi.FileVersion)"
             exit 1
@@ -230,6 +231,26 @@ jobs:
             Write-Error "LegalCopyright 不能为空"
             exit 1
           }
+
+      - name: 构建并运行 WiX ICE 校验（简体中文、英文）
+        if: endsWith(matrix.preset, '-release')
+        env:
+          DOTNET_ROLL_FORWARD: Major
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $arch = '${{ matrix.preset }}'.Split('-')[0]
+          foreach ($culture in 'zh-CN', 'en-US') {
+            & ./installer/wix/build.ps1 -Architecture $arch -Culture $culture
+          }
+
+      - name: 上传 MSI 安装包
+        if: endsWith(matrix.preset, '-release')
+        uses: actions/upload-artifact@v4
+        with:
+          name: GlassPill-${{ matrix.preset }}-msi
+          path: build/${{ matrix.preset }}/msi/*/GlassPill-*.msi
+          if-no-files-found: error
 
       - name: 运行冒烟验证
         if: matrix.run_smoke

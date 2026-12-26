@@ -37,6 +37,8 @@ struct CliOptions
     HostCommandAction action = HostCommandAction::RunNormal;
     /// 是否由开机自启（/autostart）启动；为 true 时不弹出任何交互提示。
     bool autostart = false;
+    /// 仅首次安装完成时创建当前用户的登录任务，普通登录不能重新打开已关闭的自启。
+    bool postInstall = false;
 };
 
 /// 系统版本检查决策。

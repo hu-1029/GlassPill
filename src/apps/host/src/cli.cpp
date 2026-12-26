@@ -54,6 +54,10 @@ CliOptions ParseHostCommandLine(int argc, const wchar_t* const* argv) noexcept
         {
             options.autostart = true;
         }
+        else if (gp::base::core::EqualsIgnoreCase(arg, L"postinstall"))
+        {
+            options.postInstall = true;
+        }
     }
 
     return options;
@@ -79,7 +83,7 @@ HostMessageCommand MapCliToForwardCommand(const CliOptions& options) noexcept
     case HostCommandAction::EnterSafeMode:
         return HostMessageCommand::EnterSafeMode;
     case HostCommandAction::RunNormal:
-        return options.autostart ? HostMessageCommand::None : HostMessageCommand::OpenSettings;
+        return (options.autostart || options.postInstall) ? HostMessageCommand::None : HostMessageCommand::OpenSettings;
     default:
         return HostMessageCommand::None;
     }

@@ -86,6 +86,16 @@ TEST(HostCliTest, ParsesAllSupportedFlagsAndIgnoresUnknownOnes)
         const CliOptions opts = ParseHostCommandLine(static_cast<int>(argv.size()), argv.data());
         EXPECT_EQ(opts.action, HostCommandAction::RunNormal);
         EXPECT_TRUE(opts.autostart);
+        EXPECT_FALSE(opts.postInstall);
+        EXPECT_EQ(MapCliToForwardCommand(opts), HostMessageCommand::None);
+    }
+
+    {
+        const std::array<const wchar_t*, 2U> argv = {L"GlassPill.exe", L"/postinstall"};
+        const CliOptions opts = ParseHostCommandLine(static_cast<int>(argv.size()), argv.data());
+        EXPECT_EQ(opts.action, HostCommandAction::RunNormal);
+        EXPECT_FALSE(opts.autostart);
+        EXPECT_TRUE(opts.postInstall);
         EXPECT_EQ(MapCliToForwardCommand(opts), HostMessageCommand::None);
     }
 

@@ -11,6 +11,7 @@
 #include <gp/contracts/ids/ids.h>
 #include <gp/contracts/ipc/shared_state.h>
 #include <gp/contracts/settings/general.h>
+#include <gp/services/autostart/autostart.h>
 #include <gp/services/injector/injector.h>
 #include <gp/services/registration/registration.h>
 #include <gp/services/symbol_resolver/request_processor.h>
@@ -272,6 +273,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 
     const CliOptions cli = ParseHostCommandLine(argc, argv);
 
+    // 后台部署或从已提权的终端安装时，不为服务账户建任务，也不常驻高权限宿主。
+    if (cli.postInstall)
+    {
+        DWORD session = 0;
+        const auto elevated = gp::base::os::IsProcessElevated(::GetCurrentProcess());
+        if (elevated.Failed() || elevated.Value() || !::ProcessIdToSessionId(::GetCurrentProcessId(), &session) ||
+            session == 0)
+        {
+            return 0;
+        }
+    }
+
     // /quit 优先处理：无需系统版本检查或弹窗，若无已运行实例则立即以退出码 0 正常退出。
     if (cli.action == HostCommandAction::Quit)
     {
@@ -311,6 +324,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     {
         gp::base::log::ShutdownLogging();
     };
+
+    // 在单实例检查前完成设置，即便用户已经手动启动了宿主。
+    if (cli.postInstall && cli.action == HostCommandAction::RunNormal)
+    {
+        const auto path = gp::base::os::GetModulePath(nullptr);
+        const HRESULT hr = path.Failed() ? path.Error() : gp::services::autostart::EnableAutostart({path.Value()});
+        if (FAILED(hr))
+        {
+            GP_LOG_WARN("host", "failed to enable autostart after install: 0x{:08X}", static_cast<DWORD>(hr));
+        }
+    }
 
     bool alreadyRunning = false;
     auto singletonRes = gp::base::ipc::NamedMutex::Create(gp::contracts::ids::kHostSingletonMutex, &alreadyRunning);
