@@ -84,6 +84,9 @@ struct Runtime::Session
     PTP_WAIT commandWait = nullptr;
     bool finishing = false;
     bool paused = false;
+    uint32_t exitRequest = 0;
+    base::os::OsInfo systemInfo{};
+    std::wstring crashDirectory;
     HRESULT ipcError = S_OK;
 
     [[nodiscard]] bool Done() const noexcept
@@ -211,6 +214,7 @@ struct Runtime::Session
             }
             if (ipc.state.status != EngineStatus::SafeMode)
             {
+                exitRequest = config.Get(contracts::settings::general::kSafeModeExitRequest);
                 ipc.state.safeModeReason = SafeModeReason::HostCommanded;
                 ipc.state.status = EngineStatus::SafeMode;
             }
@@ -327,14 +331,12 @@ struct Runtime::Session
             inputs.Value().shiftDown = test->shiftDown;
         }
         const auto decision = safety::EvaluateSafeMode(inputs.Value());
+        systemInfo = std::move(os).Value();
+        crashDirectory = base::os::JoinPath(dataRoot, contracts::ids::kCrashFolder);
         if (!decision.active)
         {
             RETURN_IF_FAILED(guard->Arm());
             armed = true;
-            const HRESULT hr = safety::InstallExceptionRecorder(
-                options.module, base::os::JoinPath(dataRoot, contracts::ids::kCrashFolder));
-            RETURN_IF_FAILED(hr);
-            recorder = hr == S_OK;
         }
 
         ipcError = ipc.Open(Prefix(), static_cast<uint32_t>(options.loadPath));
@@ -343,13 +345,75 @@ struct Runtime::Session
             GP_LOG_WARN("runtime", "shared state unavailable: hr=0x{:08X}", static_cast<uint32_t>(ipcError));
             SetError(ipcError, "ipc");
         }
+        exitRequest = config.Get(contracts::settings::general::kSafeModeExitRequest);
+        changes.emplace(thread, kSettingsWindowMs, [this] { OnConfigChanged(); });
+        RETURN_IF_FAILED(watcher.Start(HKEY_CURRENT_USER, root, [this] { (void)changes->Trigger(); }, 0));
+        RETURN_IF_FAILED(Listen());
         if (decision.active)
         {
             ipc.state.safeModeReason = decision.reason;
-            RETURN_IF_FAILED(Listen());
             Publish(EngineStatus::SafeMode);
             return S_OK;
         }
+        return StartFeatures();
+    }
+
+    void OnConfigChanged() noexcept
+    {
+        if (finishing || ipc.state.status != EngineStatus::SafeMode)
+        {
+            Reload();
+            return;
+        }
+        const auto request = config.Get(contracts::settings::general::kSafeModeExitRequest);
+        if (!request || request == exitRequest)
+        {
+            return;
+        }
+        exitRequest = request;
+        // 退出仅解除临时按键保护。系统版本、持久强制开关与失败计数仍须通过检查。
+        auto inputs = safety::ReadSafeModeInputs(*guard, config, systemInfo);
+        if (!inputs)
+        {
+            SetError(inputs.Error(), "safe_mode");
+            Publish(EngineStatus::SafeMode);
+            return;
+        }
+        inputs.Value().shiftDown = false;
+        const auto decision = safety::EvaluateSafeMode(inputs.Value());
+        if (decision.active)
+        {
+            ipc.state.safeModeReason = decision.reason;
+            Publish(EngineStatus::SafeMode);
+            return;
+        }
+        ipc.state.safeModeReason = SafeModeReason::None;
+        SetError(S_OK, "");
+        paused = false;
+        const HRESULT hr = safety::GuardedCall("runtime.resume", [this] { return StartFeatures(); });
+        if (FAILED(hr))
+        {
+            Finish(ShutdownReason::Abnormal, hr);
+        }
+    }
+
+    HRESULT StartFeatures()
+    {
+        if (!armed || manager)
+        {
+            RETURN_IF_FAILED(guard->Arm());
+            armed = true;
+        }
+        if (manager)
+        {
+            // 宿主临时进入安全模式时仍持有原服务和功能实例。
+            manager->StartAll();
+            Publish(Health());
+            return S_OK;
+        }
+        const HRESULT hr = safety::InstallExceptionRecorder(options.module, crashDirectory);
+        RETURN_IF_FAILED(hr);
+        recorder = hr == S_OK;
 
         Publish(EngineStatus::Starting);
         if (options.registerServices)
@@ -358,16 +422,12 @@ struct Runtime::Session
             options.registerServices(services, thread);
         }
         manager = std::make_unique<FeatureManager>(
-            services, config, std::move(os).Value(),
-            [this](std::span<const FeatureSnapshot> features) { OnFeatures(features); });
+            services, config, systemInfo, [this](std::span<const FeatureSnapshot> features) { OnFeatures(features); });
         manager->Register(options.features);
         // 未启用的功能不会产生状态变更回调，初始快照也必须完整上报。
         ipc.UpdateFeatures(manager->Snapshot());
         manager->StartAll();
 
-        changes.emplace(thread, kSettingsWindowMs, [this] { Reload(); });
-        RETURN_IF_FAILED(watcher.Start(HKEY_CURRENT_USER, root, [this] { (void)changes->Trigger(); }, 0));
-        RETURN_IF_FAILED(Listen());
         Publish(Health());
         return S_OK;
     }

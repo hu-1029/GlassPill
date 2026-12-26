@@ -135,6 +135,27 @@ int RunElevatedSelf(std::wstring_view flag) noexcept
     return static_cast<int>(exitCode);
 }
 
+HRESULT StopResidentHost() noexcept
+{
+    const HWND window = MessageWindow::FindExisting();
+    if (!window)
+    {
+        return S_FALSE;
+    }
+    DWORD pid = 0;
+    if (!::GetWindowThreadProcessId(window, &pid))
+    {
+        return E_FAIL;
+    }
+    wil::unique_handle process(::OpenProcess(SYNCHRONIZE, FALSE, pid));
+    const UINT message = MessageWindow::RegisterHostCommandMessage();
+    if (!process || !message || !::PostMessageW(window, message, static_cast<WPARAM>(HostMessageCommand::Quit), 0))
+    {
+        return E_FAIL;
+    }
+    return ::WaitForSingleObject(process.get(), 5000) == WAIT_OBJECT_0 ? S_OK : HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+}
+
 int HandleRegistrationCommand(bool isRegister) noexcept
 {
     const auto elevatedRes = gp::base::os::IsProcessElevated(::GetCurrentProcess());
@@ -146,7 +167,12 @@ int HandleRegistrationCommand(bool isRegister) noexcept
     if (!isRegister)
     {
         const HRESULT hr = gp::services::registration::UnregisterLoader();
-        return SUCCEEDED(hr) ? 0 : 1;
+        // 先撤销加载点和宿主兜底，避免与常驻宿主并发写命令或在下一轮启动重新接管。
+        if (FAILED(hr) || FAILED(StopResidentHost()))
+        {
+            return 1;
+        }
+        return SUCCEEDED(gp::apps::host::UnloadCurrentEngine()) ? 0 : 1;
     }
 
     const auto dirRes = gp::base::os::GetModuleDirectory(nullptr);

@@ -408,6 +408,53 @@ TEST_F(RuntimeTest, CrashLoopDoesNotRegisterServicesOrClearEvidence)
     EXPECT_EQ(3U, m_config.Get(kFailures));
 }
 
+TEST_F(RuntimeTest, ThreeAbnormalStartsLatchUntilExplicitExitAndRearmProtection)
+{
+    for (uint32_t i = 1; i <= 3; ++i)
+    {
+        ASSERT_TRUE(Start());
+        m_runtime.Shutdown(ShutdownReason::Abnormal);
+        ASSERT_EQ(i, m_config.Get(kFailures));
+    }
+    ASSERT_TRUE(Start(EngineStatus::SafeMode));
+    EXPECT_EQ(ipc::SafeModeReason::CrashLoop, m_state.safeModeReason);
+    EXPECT_EQ(3, m_probe->starts.load());
+    ASSERT_EQ(S_OK, m_config.Set(kFailures, 0U));
+    ASSERT_TRUE(Send(ipc::HostCommand::StartAllFeatures));
+    EXPECT_EQ(E_ACCESSDENIED, m_state.lastError);
+    ASSERT_EQ(S_OK, m_config.Set(gp::contracts::settings::general::kSafeModeExitRequest, 1U));
+    ASSERT_TRUE(WaitFor([&] { return m_state.status == EngineStatus::Running; }));
+    EXPECT_EQ(ipc::SafeModeReason::None, m_state.safeModeReason);
+    EXPECT_EQ(1U, m_config.Get(kFailures));
+    EXPECT_EQ(4, m_probe->starts.load());
+    ASSERT_TRUE(Send(ipc::HostCommand::UnloadEngine));
+    EXPECT_EQ(FeatureStatus::Disabled, m_state.features[0].status);
+    EXPECT_EQ(0U, m_config.Get(kFailures));
+}
+
+TEST_F(RuntimeTest, ShiftAndHostSafeModeRequireFreshExitAndRespectGlobalSwitch)
+{
+    namespace general = gp::contracts::settings::general;
+    m_options.testEnvironment->shiftDown = true;
+    ASSERT_EQ(S_OK, m_config.Set(general::kSafeModeExitRequest, 7U));
+    ASSERT_TRUE(Start(EngineStatus::SafeMode));
+    EXPECT_EQ(ipc::SafeModeReason::ShiftKey, m_state.safeModeReason);
+    ASSERT_EQ(S_OK, m_config.Set(general::kEnabled, false));
+    ASSERT_EQ(S_OK, m_config.Set(general::kSafeModeExitRequest, 8U));
+    ASSERT_TRUE(WaitFor([&] { return m_state.status == EngineStatus::Running; }));
+    EXPECT_EQ(0, m_probe->starts.load());
+    ASSERT_TRUE(Send(ipc::HostCommand::EnterSafeMode));
+    ASSERT_EQ(S_OK, m_config.Set(general::kEnabled, true));
+    ASSERT_EQ(S_OK, m_config.Set(general::kForceSafeMode, true));
+    ASSERT_EQ(S_OK, m_config.Set(general::kSafeModeExitRequest, 9U));
+    ASSERT_TRUE(WaitFor([&] { return m_state.safeModeReason == ipc::SafeModeReason::UserForced; }));
+    EXPECT_EQ(0, m_probe->starts.load());
+    ASSERT_EQ(S_OK, m_config.Set(general::kForceSafeMode, false));
+    ASSERT_EQ(S_OK, m_config.Set(general::kSafeModeExitRequest, 10U));
+    ASSERT_TRUE(WaitFor([&] { return m_state.status == EngineStatus::Running; }));
+    EXPECT_EQ(1, m_probe->starts.load());
+}
+
 TEST_F(RuntimeTest, RestartPreservesAckAndRejectsReplay)
 {
     ASSERT_TRUE(Start());

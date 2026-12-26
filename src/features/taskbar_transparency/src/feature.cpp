@@ -478,13 +478,19 @@ class TaskbarTransparencyFeature final : public engine::runtime::IFeature, priva
         for (const auto& entry : m_stateMachine.CurrentAppearances())
         {
             const auto monitor = entry.monitor;
+            if (entry.fullscreen)
+            {
+                continue;
+            }
             const auto item = std::ranges::find(diff.monitors, monitor, &engine::shell::MonitorShellDiff::monitor);
             const bool created = (item != diff.monitors.end() && item->added) ||
                                  std::ranges::find(diff.taskbarMonitors, monitor) != diff.taskbarMonitors.end();
             const bool changed = std::ranges::find(changes, monitor, &AppearanceChange::monitor) != changes.end();
-            if (!entry.fullscreen && (force || changed || created))
+            // 全屏期间可能只改变分割线、几何或显示环境，材质相同也要在退出时重新应用。
+            const bool resumed = item != diff.monitors.end() && item->fullscreenChanged;
+            if (force || changed || created || resumed)
             {
-                const bool snap = initial || created || diff.displayChanged || !m_xamlLayer->IsStarted();
+                const bool snap = initial || created || resumed || diff.displayChanged || !m_xamlLayer->IsStarted();
                 m_transitions.Change(monitor, {entry.shape, entry.effect}, snap ? 0U : settings.transitionMs);
             }
             else if (created || diff.displayChanged || diff.themeChanged)

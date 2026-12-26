@@ -19,4 +19,5 @@ gp_add_library(
         dwmapi
         shcore
         user32
+        wtsapi32
 )

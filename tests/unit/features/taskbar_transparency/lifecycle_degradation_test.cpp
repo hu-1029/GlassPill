@@ -537,6 +537,27 @@ TEST(TaskbarTransparencyLifecycleTest, OnSettingsChangedAnimatesAndAppliesTransi
     EXPECT_EQ(harness->xamlCalls.back().effect.type, TaskbarEffect::SolidColor);
     EXPECT_EQ(harness->xamlCalls.back().durationMs, 0U);
 
+    ASSERT_EQ(S_OK, store.Set(tb::kTransitionMs, 500U));
+    ASSERT_EQ(S_OK, store.Set(tb::kMaximizedEffect, TaskbarEffect::Acrylic));
+    manager.ApplySettings(store);
+    ASSERT_EQ(harness->xamlCalls.size(), 5U);
+    EXPECT_EQ(harness->xamlCalls.back().durationMs, 500U);
+    EXPECT_EQ(harness->xamlCalls.back().effect.type, TaskbarEffect::Acrylic);
+
+    // 全屏内的显示重建和分割线变更不能刷新冻结轨道。退出时即使材质未变也需补刷一次。
+    maximized.monitors.front().hasFullscreenWindow = true;
+    diff.monitors.front().fullscreenChanged = true;
+    diff.displayChanged = true;
+    harness->shellCallback(maximized, diff);
+    ASSERT_EQ(S_OK, store.Set(tb::kHideBorder, false));
+    manager.ApplySettings(store);
+    EXPECT_EQ(harness->xamlCalls.size(), 5U);
+    maximized.monitors.front().hasFullscreenWindow = false;
+    diff.displayChanged = false;
+    harness->shellCallback(maximized, diff);
+    ASSERT_EQ(harness->xamlCalls.size(), 6U);
+    EXPECT_EQ(harness->xamlCalls.back().durationMs, 0U);
+
     manager.StopAll();
     g_activeTestHarness = nullptr;
 }

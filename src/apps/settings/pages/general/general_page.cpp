@@ -142,7 +142,9 @@ HRESULT ClearSafeModeFlags(base::config::ConfigStore& store) noexcept
     {
         return hrForce;
     }
-    return store.BumpRevision();
+    const auto request = store.Get(general::kSafeModeExitRequest);
+    const HRESULT hrRequest = store.Set(general::kSafeModeExitRequest, request + 1U);
+    return FAILED(hrRequest) ? hrRequest : store.BumpRevision();
 }
 
 gp::Result<DWORD> RunElevatedHostRegister(std::wstring_view hostExePath, HWND ownerHwnd) noexcept
@@ -519,7 +521,7 @@ void GeneralPage::RefreshSafeModeStatus() noexcept
             message.append(Tr("settings.general.safe_mode.reason_prefix"));
             message.append(FormatSafeModeReason(status.reason));
             SetStatus(*m_safeModeBar, *m_safeModeCard, Severity::Warning, std::move(message));
-            m_exitSafeModeButton->SetEnabled(true);
+            m_exitSafeModeButton->SetEnabled(status.reason != SafeModeReason::UnsupportedBuild);
         }
         else
         {

@@ -16,8 +16,10 @@
 #include <wil/resource.h>
 
 #include <array>
+#include <atomic>
 #include <objbase.h>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace
@@ -145,6 +147,33 @@ TEST(HostIpcTest, SendHostCommandPublishesSeqLockCommandAndSignalsEvent)
     EXPECT_EQ(eventRes.Value().Wait(1000U), gp::base::ipc::WaitResult::Signaled);
     EXPECT_EQ(stateRes.Value().Get()->host.command, HostCommand::StartAllFeatures);
     EXPECT_EQ(stateRes.Value().Get()->host.commandSeq, 4ULL);
+}
+
+TEST(HostIpcTest, UnregisterWaitsForNewUnloadAcknowledgementAndToleratesAbsentEngine)
+{
+    using gp::apps::host::UnloadCurrentEngine;
+    const std::wstring stateName = L"Local\\GlassPill.HostTest." + MakeUniqueToken();
+    const auto eventName = stateName + L".Command";
+    EXPECT_EQ(S_FALSE, UnloadCurrentEngine(stateName, eventName));
+    auto mapping =
+        gp::base::ipc::SharedSection<SharedStateV1>::CreateOrOpen(stateName, kSharedStateMagic, kSharedStateVersion);
+    auto event = gp::base::ipc::NamedEvent::Create(eventName);
+    ASSERT_TRUE(mapping.Ok());
+    ASSERT_TRUE(event.Ok());
+    auto& state = *mapping.Value().Get();
+    EXPECT_EQ(HRESULT_FROM_WIN32(ERROR_TIMEOUT), UnloadCurrentEngine(stateName, eventName, 0));
+    ASSERT_EQ(gp::base::ipc::WaitResult::Signaled, event.Value().Wait(0));
+    state.engine.status = gp::contracts::ipc::EngineStatus::Running;
+    std::jthread engine([&] {
+        ASSERT_EQ(gp::base::ipc::WaitResult::Signaled, event.Value().Wait(3000));
+        EXPECT_EQ(HostCommand::UnloadEngine, state.host.command);
+        EXPECT_EQ(0U, state.host.hostPid);
+        std::atomic_ref(state.engine.statusSeq).store(1);
+        std::atomic_ref(state.engine.commandAckSeq).store(state.host.commandSeq);
+        std::atomic_ref(state.engine.status).store(gp::contracts::ipc::EngineStatus::NotLoaded);
+        std::atomic_ref(state.engine.statusSeq).store(2);
+    });
+    EXPECT_EQ(S_OK, UnloadCurrentEngine(stateName, eventName));
 }
 
 TEST(HostIpcTest, PublishesLifetimeAndReadsOnlyStableEngineSnapshots)

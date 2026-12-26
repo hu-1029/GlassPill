@@ -18,6 +18,7 @@
 #include <iterator>
 #include <string_view>
 #include <utility>
+#include <wtsapi32.h>
 
 namespace gp::engine::shell
 {
@@ -122,6 +123,8 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
     bool observedTray = false;
     bool displayChanged = false;
     bool themeChanged = false;
+    bool sessionNotifications = false;
+    bool rescanWindows = false;
     std::vector<std::weak_ptr<Callback>> subscribers;
 
     explicit Impl(runtime::EngineThread& thread)
@@ -214,13 +217,25 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
                 active->NotifyExit();
                 return 0;
             }
-            if (message == WM_DISPLAYCHANGE || message == WM_SETTINGCHANGE || message == WM_DPICHANGED ||
-                message == WM_THEMECHANGED)
+            const bool resume =
+                message == WM_POWERBROADCAST && (wParam == PBT_APMRESUMEAUTOMATIC || wParam == PBT_APMRESUMESUSPEND);
+            const bool reconnect =
+                message == WM_WTSSESSION_CHANGE && (wParam == WTS_SESSION_UNLOCK || wParam == WTS_CONSOLE_CONNECT ||
+                                                    wParam == WTS_REMOTE_CONNECT || wParam == WTS_REMOTE_DISCONNECT);
+            if (resume || reconnect || message == WM_DISPLAYCHANGE || message == WM_SETTINGCHANGE ||
+                message == WM_DPICHANGED || message == WM_THEMECHANGED || message == WM_SYSCOLORCHANGE ||
+                message == WM_DWMCOLORIZATIONCOLORCHANGED)
             {
-                active->displayChanged |= message == WM_DISPLAYCHANGE || message == WM_DPICHANGED;
-                active->themeChanged |= message == WM_THEMECHANGED ||
-                                        (message == WM_SETTINGCHANGE && lParam &&
-                                         std::wstring_view(reinterpret_cast<LPCWSTR>(lParam)) == L"ImmersiveColorSet");
+                // 会话切换期间可能漏掉窗口事件，即使分辨率未变也需要重新枚举。
+                active->rescanWindows |= resume || reconnect;
+                active->displayChanged |=
+                    resume || reconnect || message == WM_DISPLAYCHANGE || message == WM_DPICHANGED;
+                active->themeChanged |=
+                    message == WM_THEMECHANGED || message == WM_SYSCOLORCHANGE ||
+                    message == WM_DWMCOLORIZATIONCOLORCHANGED ||
+                    (message == WM_SETTINGCHANGE &&
+                     (wParam == SPI_SETHIGHCONTRAST ||
+                      (lParam && std::wstring_view(reinterpret_cast<LPCWSTR>(lParam)) == L"ImmersiveColorSet")));
                 (void)active->frame.Queue(nullptr);
             }
             if (message == WM_CLOSE)
@@ -249,6 +264,8 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
         {
             return base::core::HResultFromLastError();
         }
+        // 终端服务可能尚未就绪。失败时继续接收电源、显示和主题广播。
+        sessionNotifications = ::WTSRegisterSessionNotification(receiver, NOTIFY_FOR_THIS_SESSION) != FALSE;
         for (size_t i = 0; i < hooks.size(); ++i)
         {
             const auto [first, last] = kEventRanges[i];
@@ -287,6 +304,10 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
         }
         if (receiver)
         {
+            if (sessionNotifications)
+            {
+                ::WTSUnRegisterSessionNotification(receiver);
+            }
             ::RemoveWindowSubclass(receiver, OnMessage, 1);
             ::DestroyWindow(receiver);
             receiver = nullptr;
@@ -294,14 +315,14 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
         subscribers.clear();
     }
 
-    HRESULT RefreshLayout()
+    HRESULT RefreshLayout(bool rescan = false)
     {
         auto monitors = EnumerateMonitors();
         if (monitors.empty())
         {
             return E_FAIL;
         }
-        if (aggregate.SameLayout(monitors))
+        if (!rescan && aggregate.SameLayout(monitors))
         {
             return S_FALSE;
         }
@@ -319,7 +340,7 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
     void Flush()
     {
         const auto changes = frame.Take();
-        const bool layoutChanged = changes.layout && RefreshLayout() == S_OK;
+        const bool layoutChanged = changes.layout && RefreshLayout(std::exchange(rescanWindows, false)) == S_OK;
         if (!layoutChanged)
         {
             for (const HWND hwnd : changes.windows)

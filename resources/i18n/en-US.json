@@ -110,7 +110,7 @@
   "settings.general.safe_mode.active": "Safe Mode is active; all features are paused",
   "settings.general.safe_mode.reason_prefix": "Reason: ",
   "settings.general.safe_mode.exit": "Exit Safe Mode",
-  "settings.general.safe_mode.exit_done": "Crash counter cleared and Force Safe Mode disabled. Restart Explorer to take effect.",
+  "settings.general.safe_mode.exit_done": "Crash counter cleared. Safe mode exit requested. Check the engine status to confirm recovery.",
   "settings.general.safe_mode.restart_ok": "Explorer restart requested.",
   "settings.general.safe_mode.restart_failed": "Failed to restart Explorer. Please restart explorer.exe from Task Manager.",
 

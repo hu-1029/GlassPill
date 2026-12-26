@@ -214,6 +214,7 @@ TEST(SettingsAppTest, EvaluatesAndClearsSafeModeAndBumpsRevision)
     EXPECT_EQ(store.Get(kConsecutiveFailuresSetting), 0U);
     EXPECT_FALSE(store.Get(kForceSafeMode));
     EXPECT_EQ(store.Revision(), revBefore + 1U);
+    EXPECT_EQ(store.Get(gp::contracts::settings::general::kSafeModeExitRequest), 1U);
 
     // 校验缺失路径不拉起 UAC
     EXPECT_EQ(RunElevatedHostRegister(L"", nullptr).Error(), E_INVALIDARG);

@@ -110,7 +110,7 @@
   "settings.general.safe_mode.active": "当前处于安全模式，所有功能已暂停",
   "settings.general.safe_mode.reason_prefix": "原因：",
   "settings.general.safe_mode.exit": "退出安全模式",
-  "settings.general.safe_mode.exit_done": "已清零崩溃计数并关闭强制安全模式，请重启资源管理器使更改生效。",
+  "settings.general.safe_mode.exit_done": "已清零崩溃计数并请求退出安全模式。请查看引擎状态确认恢复。",
   "settings.general.safe_mode.restart_ok": "已请求重启资源管理器。",
   "settings.general.safe_mode.restart_failed": "重启资源管理器失败，请在任务管理器中手动重启 explorer.exe。",
 

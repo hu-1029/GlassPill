@@ -93,6 +93,52 @@ template <class T, size_t N> void ReadArray(T (&out)[N], T (&in)[N]) noexcept
 
 } // namespace
 
+HRESULT UnloadCurrentEngine(std::wstring_view sharedStateName, std::wstring_view commandEventName,
+                            DWORD timeoutMs) noexcept
+{
+    auto command = gp::base::ipc::NamedEvent::Open(commandEventName.empty() ? gp::contracts::ids::kEngineCommandEvent
+                                                                            : commandEventName);
+    if (!command)
+    {
+        return command.Error() == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) ? S_FALSE : command.Error();
+    }
+    auto section = SharedStateSection::OpenExisting(sharedStateName.empty() ? gp::contracts::ids::kSharedStateName
+                                                                            : sharedStateName,
+                                                    ipc::kSharedStateMagic, ipc::kSharedStateVersion);
+    if (!section)
+    {
+        return section.Error();
+    }
+    auto& state = *section.Value().Get();
+    const auto request = Publish(state.host, 0U, ipc::HostCommand::UnloadEngine, ipc::kConflictNone);
+    const HRESULT hr = command.Value().Set();
+    if (FAILED(hr))
+    {
+        return hr;
+    }
+
+    // 仅一次性命令行进程限时等待，不消费其他观察者的自动复位事件。
+    const auto started = ::GetTickCount64();
+    const std::atomic_ref<uint64_t> sequence(state.engine.statusSeq);
+    for (;;)
+    {
+        const auto before = sequence.load(std::memory_order_acquire);
+        const auto ack = Load(state.engine.commandAckSeq);
+        const auto status = Load(state.engine.status);
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if (ipc::IsSeqSnapshotConsistent(before, sequence.load(std::memory_order_relaxed)) && ack == request &&
+            status == ipc::EngineStatus::NotLoaded)
+        {
+            return S_OK;
+        }
+        if (::GetTickCount64() - started >= timeoutMs)
+        {
+            return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+        }
+        ::Sleep(10);
+    }
+}
+
 HostIpc::~HostIpc() noexcept
 {
     if (m_state.IsValid())
