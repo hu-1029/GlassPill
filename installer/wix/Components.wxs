@@ -1,6 +1,4 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <!-- 与 contracts/ids 的 CLSID_GlassLoaderShellService 及 services/registration 保持一致。 -->
-  <?define LoaderClsid="{3CE5E967-7A49-4DC4-91A2-28B76087B971}" ?>
   <Fragment>
     <ComponentGroup Id="Application" Directory="INSTALLFOLDER">
       <Component Id="Host" Bitness="always64">

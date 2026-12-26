@@ -252,6 +252,55 @@ jobs:
           }
           "msi_path=$($packages[0].FullName)" >> $env:GITHUB_ENV
 
+      - name: 在临时 Windows 构建机实装和卸载 x64 MSI（中英文）
+        if: matrix.preset == 'x64-release'
+        timeout-minutes: 5
+        run: |
+          # 独立步骤确保上一步只读会话已经关闭。限定在 GitHub 的一次性构建机上。
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable runner required' }
+          $msi = $env:msi_path
+          $dir = Join-Path $env:ProgramFiles 'GlassPill'
+          $clsid = '{3CE5E967-7A49-4DC4-91A2-28B76087B971}'
+          $com = "HKLM:\SOFTWARE\Classes\CLSID\$clsid\InprocServer32"
+          $sso = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\ShellServiceObjects\$clsid"
+          if ((Test-Path $dir) -or (Test-Path $com) -or (Test-Path $sso)) { throw 'Expected clean runner' }
+
+          function Invoke-InstallerTest($mode, $language, $extra) {
+            $log = Join-Path $env:RUNNER_TEMP "GlassPill-$language-$mode.log"
+            $argsList = "/$mode `"$msi`" /qn /norestart /L*v `"$log`" $extra"
+            $result = Start-Process msiexec.exe -ArgumentList $argsList -Wait -PassThru
+            if ($result.ExitCode -ne 0) {
+              Select-String -LiteralPath $log -Pattern 'Return value 3|Error [0-9]{4}|Note: 1: 2203' -Context 3,0
+              throw "msiexec /$mode ($language) failed: $($result.ExitCode)"
+            }
+            Write-Output "msiexec /$mode ($language) OK"
+          }
+
+          foreach ($language in 'en-US', 'zh-CN') {
+            $zh = $language -eq 'zh-CN'
+            $extra = if ($zh) { 'TRANSFORMS=:2052 DESKTOPSHORTCUT=1' } else { '' }
+            $name = if ($zh) { 'GlassPill 设置.lnk' } else { 'GlassPill Settings.lnk' }
+            $menu = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) $name
+            $desktop = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) $name
+            Invoke-InstallerTest i $language $extra
+            try {
+              foreach ($file in 'GlassPill.exe','GlassLoader.dll','GlassPillSettings.exe') {
+                if ((Get-FileHash "$dir\$file").Hash -ne (Get-FileHash "build/x64-release/bin/$file").Hash) {
+                  throw "Installed file mismatch: $file"
+                }
+              }
+              if ((Get-Item $com).GetValue('') -ne "$dir\GlassLoader.dll" -or
+                  (Get-Item $com).GetValue('ThreadingModel') -ne 'Apartment' -or
+                  (Get-Item $sso).GetValueNames() -notcontains 'AutoStart') { throw 'Registration mismatch' }
+              if (!(Test-Path $menu) -or (Test-Path $desktop) -ne $zh) { throw "Shortcut mismatch: $language" }
+            } finally {
+              Invoke-InstallerTest x $language ''
+            }
+            foreach ($path in $dir,$com,$sso,$menu,$desktop) {
+              if (Test-Path $path) { throw "Uninstall left $path" }
+            }
+          }
+
       - name: 上传 MSI 安装包
         if: endsWith(matrix.preset, '-release')
         uses: actions/upload-artifact@v4

@@ -12,8 +12,19 @@
            UpgradeCode="$(var.UpgradeCode)" Language="!(loc.Language)"
            Scope="perMachine" InstallerVersion="500" Compressed="yes">
     <MediaTemplate EmbedCab="yes" />
+    <!-- Explorer 持有加载器时，禁止 Restart Manager 自动关闭桌面。 -->
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="DisableShutdown" />
+    <Property Id="MsiLogging" Value="voicewarmup" />
     <MajorUpgrade DowngradeErrorMessage="!(loc.Downgrade)" AllowSameVersionUpgrades="yes"
                   IgnoreLanguage="yes" Schedule="afterInstallInitialize" />
+
+    <!-- 手动部署没有 MSI 产品记录。文件占用检查之前先拦截，避免接管旧版注册。 -->
+    <Property Id="GP_EXISTING_LOADER" Secure="yes">
+      <RegistrySearch Id="ExistingLoader" Root="HKLM" Bitness="always64" Type="raw"
+                      Key="SOFTWARE\Classes\CLSID\$(var.LoaderClsid)\InprocServer32" />
+    </Property>
+    <Launch Condition="Installed OR WIX_UPGRADE_DETECTED OR WIX_DOWNGRADE_DETECTED OR NOT GP_EXISTING_LOADER"
+            Message="!(loc.LegacyLoader)" />
 
     <!-- VersionNT 会受兼容层影响，必须同时检查系统原生视图中的实际内部版本。 -->
     <Property Id="GP_WINDOWS_BUILD" Secure="yes">

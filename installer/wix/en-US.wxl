@@ -2,6 +2,7 @@
 <WixLocalization xmlns="http://wixtoolset.org/schemas/v4/wxl" Culture="en-US" Codepage="936">
   <String Id="Language" Value="1033" />
   <String Id="Settings" Value="GlassPill Settings" />
+  <String Id="LegacyLoader" Value="A manually registered GlassPill loader was found. Uninstall the old version and restart Windows before installing." />
   <String Id="WindowsRequired" Value="GlassPill requires Windows 11 22H2 (build 22621) or later. Please update Windows before installing." />
   <String Id="NativeArmRequired" Value="Please install the ARM64 version of GlassPill on this device." />
   <String Id="Downgrade" Value="A newer version of GlassPill is installed. Use the same version or a newer installer." />
