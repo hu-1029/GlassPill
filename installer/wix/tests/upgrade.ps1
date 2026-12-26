@@ -42,12 +42,17 @@ function Invoke-Package([string]$Package, [string]$Step, [string]$Mode='i', [int
 function Get-ProductCode([string]$Package) {
     $db = $installer.OpenDatabase($Package, 0)
     $view = $db.OpenView("SELECT ``Value`` FROM ``Property`` WHERE ``Property`` = 'ProductCode'")
-    $view.Execute()
+    [void]$view.Execute()
     $code = $view.Fetch().StringData(1)
-    $view.Close()
+    [void]$view.Close()
     [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($view)
     [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($db)
-    return $code
+    return [string]$code
+}
+
+function Get-ProductState([string]$Code) {
+    # ProductState is an indexed COM property. PowerShell 7 may bind it as a method and throw.
+    return $installer.GetType().InvokeMember('ProductState', [Reflection.BindingFlags]::GetProperty, $null, $installer, @($Code))
 }
 
 $installer = New-Object -ComObject WindowsInstaller.Installer
@@ -64,8 +69,8 @@ foreach ($sql in @(
     "INSERT INTO ``InstallExecuteSequence`` (``Action``,``Sequence``) VALUES ('TestRollback',6550)"
 )) {
     $view = $db.OpenView($sql)
-    $view.Execute()
-    $view.Close()
+    [void]$view.Execute()
+    [void]$view.Close()
     [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($view)
 }
 $db.Commit()
@@ -74,10 +79,11 @@ Invoke-Package $old 'install-previous'
 $apps = @()
 $module = [IntPtr]::Zero
 try {
+    # Hold an inert image mapping independently of the host throughout rollback and upgrade.
     $module = [Runtime.InteropServices.NativeLibrary]::Load("$installed\GlassLoader.dll")
     Invoke-Package $broken 'rollback' 'i' 1603
     if (!(Select-String -Quiet -LiteralPath "$work\rollback.log" -Pattern 'Expected test failure') -or
-        $installer.ProductState($oldCode) -ne 5 -or $installer.ProductState($newCode) -eq 5 -or
+        (Get-ProductState $oldCode) -ne 5 -or (Get-ProductState $newCode) -eq 5 -or
         (Get-ChildItem $installed -Filter 'GlassLoader.old.*.dll')) {
         Get-Content "$work\rollback.log" | Select-String 'TestRollback|StageLoader|RestoreLoader|Return value 3|error [0-9]{4}'
         throw 'Did not roll back at the expected point'
@@ -92,12 +98,11 @@ try {
     foreach ($app in $apps) {
         if (!$app.WaitForInputIdle(10000) -or $app.HasExited) { throw 'Expected live old application' }
     }
-    # Hold an actual image mapping independently of the host. Never load the real desktop extension.
     Invoke-Package $Msi 'upgrade'
     foreach ($app in $apps) {
         if (!$app.HasExited -or $app.ExitCode -ne 0) { throw 'The old application did not exit normally' }
     }
-    if ($installer.ProductState($oldCode) -ne -1 -or $installer.ProductState($newCode) -ne 5) {
+    if ((Get-ProductState $oldCode) -ne -1 -or (Get-ProductState $newCode) -ne 5) {
         throw 'Expected only the new product to remain registered'
     }
     foreach ($file in 'GlassPill.exe','GlassPillSettings.exe','GlassLoader.dll') {
