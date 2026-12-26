@@ -9,6 +9,7 @@
 #include <gp/engine/runtime/coalescer.h>
 #include <gp/engine/runtime/runtime.h>
 #include <gp/engine/runtime/startup_timing.h>
+#include <gp/engine/runtime/unload_scope.h>
 #include <gp/engine/safety/crash_guard.h>
 #include <gp/engine/safety/exception_recorder.h>
 #include <gp/engine/safety/guarded_call.h>
@@ -31,11 +32,12 @@ namespace
 using contracts::ipc::HostCommand;
 using contracts::ipc::SafeModeReason;
 constexpr DWORD kShutdownTimeoutMs = 3000;
+constexpr DWORD kUnloadTimeoutMs = 1500;
 constexpr DWORD kSettingsWindowMs = 50;
 } // namespace
 
 // 每轮启动独立持有所有回调上下文，退出通知完成之前不允许新一轮启动复用资源。
-struct Runtime::Session
+struct Runtime::Session : std::enable_shared_from_this<Session>
 {
     explicit Session(const RuntimeOptions& source) : options(source)
     {
@@ -83,6 +85,7 @@ struct Runtime::Session
     std::mutex waitMutex;
     PTP_WAIT commandWait = nullptr;
     bool finishing = false;
+    uint64_t pendingUnload = 0;
     bool paused = false;
     uint32_t exitRequest = 0;
     base::os::OsInfo systemInfo{};
@@ -453,13 +456,61 @@ struct Runtime::Session
             ::WaitForThreadpoolWaitCallbacks(wait, TRUE);
             ::CloseThreadpoolWait(wait);
         }
+        // 仅显式卸载需要等待外部队列。Shell 退出时 UI 线程可能正在等待引擎关闭。
+        std::optional<UnloadScope> scope;
+        if (ack)
+        {
+            error = safety::GuardedCall("runtime.unload.begin", [&] {
+                scope.emplace([weak = weak_from_this()](HRESULT result) {
+                    if (auto self = weak.lock())
+                    {
+                        // 不在 UI 线程触碰 IPC。投递失败由 STA 的一次性期限兜底。
+                        (void)self->thread.Post([weak, result] {
+                            if (auto active = weak.lock())
+                            {
+                                active->CompleteUnload(result);
+                            }
+                        });
+                    }
+                });
+            });
+        }
         if (manager)
         {
             manager->StopAll();
             manager.reset();
         }
+        // RuleStore 析构也可能提交还原任务，必须纳入同一批次。
         services.Clear();
         options.registerServices = nullptr;
+        if (scope)
+        {
+            pendingUnload = ack;
+            const auto hr = safety::GuardedCall("runtime.unload.deadline", [&]() -> HRESULT {
+                const auto timer =
+                    thread.PostDelayed([this] { CompleteUnload(HRESULT_FROM_WIN32(ERROR_TIMEOUT)); }, kUnloadTimeoutMs);
+                return timer ? S_OK : E_FAIL;
+            });
+            if (FAILED(hr))
+            {
+                CompleteUnload(hr);
+            }
+            return;
+        }
+        CompleteFinish(reason, error, ack);
+    }
+
+    void CompleteUnload(HRESULT result) noexcept
+    {
+        // 超时、意外退出和最后一次 UI 回调竞争时，只由 STA 发布一次最终状态。
+        if (const auto ack = std::exchange(pendingUnload, 0))
+        {
+            CompleteFinish(ShutdownReason::Unload, result, ack);
+        }
+    }
+
+    void CompleteFinish(ShutdownReason reason, HRESULT error, uint64_t ack) noexcept
+    {
         if (armed && reason != ShutdownReason::Abnormal)
         {
             const HRESULT hr = guard->Disarm();
@@ -475,7 +526,11 @@ struct Runtime::Session
             ipc.state.commandAckSeq = ack;
         }
         ipc.state.safeModeReason = SafeModeReason::None;
-        SetError(error, FAILED(error) ? "initialize" : "");
+        if (ack && FAILED(error))
+        {
+            GP_LOG_ERROR("runtime", "unload cleanup failed: hr=0x{:08X}", static_cast<uint32_t>(error));
+        }
+        SetError(error, FAILED(error) ? (ack ? "unload" : "initialize") : "");
         Publish(FAILED(error) ? EngineStatus::Faulted : EngineStatus::NotLoaded);
         ipc.Close();
         if (recorder)
@@ -514,9 +569,16 @@ try
     }
     RETURN_IF_FAILED(session->thread.StartWithExitHandler([weak = std::weak_ptr<Session>(session)] {
         // WM_QUIT 或 GetMessage 失败会跳过队列里的关闭请求。此时窗口和 COM 仍然可用。
-        if (auto active = weak.lock(); active && active->admission == S_OK && !active->finishing)
+        if (auto active = weak.lock(); active && active->admission == S_OK)
         {
-            active->Finish(ShutdownReason::Abnormal);
+            if (active->pendingUnload)
+            {
+                active->CompleteUnload(E_ABORT);
+            }
+            else if (!active->finishing)
+            {
+                active->Finish(ShutdownReason::Abnormal);
+            }
         }
     }));
     // 只等待互斥体判定。磁盘、注册表和所有外部回调都在返回后异步处理。

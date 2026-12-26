@@ -82,7 +82,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy-test.ps1 -Injec
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\restart-explorer.ps1
 ```
 
-脚本请求当前任务栏所属的 Explorer 正常退出。默认等 30 秒，约每 25 ms 检查一次。新任务栏须与桌面窗口同属新 Explorer、可见、与屏幕相交且未被 DWM 隐藏。脚本连续观察同一窗口 2 秒后才返回。`TaskbarReadyMs` 从进程创建算到这段稳定期的起点，不含额外观察时间。仍需目视核对图标、XAML 内容和首帧。若桌面无法恢复，使用上面预留的应急入口。
+脚本先取得旧 Explorer 的进程句柄，再请求正常退出。旧进程退出后，只有桌面和任务栏窗口连续缺失 750 ms，且复查仍未出现时，脚本才尝试启动一次 Explorer。若旧进程滞留，脚本会报错并中止后续测试，不强杀进程。若桌面缺失，按 Ctrl+Shift+Esc 使用上面预留的应急入口。
+
+默认等 30 秒，约每 25 ms 检查一次。若旧进程临近超时才退出，至少留 3 秒供新窗口出现。新任务栏须与桌面窗口同属新 Explorer、可见、与屏幕相交且未被 DWM 隐藏。脚本连续观察同一窗口 2 秒后才返回。`TaskbarReadyMs` 从进程创建算到这段稳定期的起点，不含额外观察时间。`PreviousExplorerPid` 和 `PreviousExitMs` 记录旧进程及退出耗时，`LaunchRequested` 记录脚本是否发起启动。仍需目视核对图标、XAML 内容和首帧。
 
 **S6 性能采样结束后不要自动重启 Explorer。** 保留报告，核对取回的文件，再按测试机的恢复计划回滚。反注册和重启后的桌面恢复应分开验证，详见[性能报告](performance-report.md)。
 

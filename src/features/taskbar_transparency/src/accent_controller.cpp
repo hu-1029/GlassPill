@@ -7,6 +7,7 @@
 #include <gp/engine/hook/hook_registry.h>
 #include <gp/engine/hook/reentrancy.h>
 #include <gp/engine/runtime/startup_timing.h>
+#include <gp/engine/runtime/unload_scope.h>
 #include <gp/engine/shell/taskbar_locator.h>
 
 #include "rules/dwm_rules.h"
@@ -317,6 +318,7 @@ void Restore(size_t index, const engine::runtime::FeatureContext& context) noexc
     const auto refresh = ::PostMessageW(hwnd, WM_DWMCOMPOSITIONCHANGED, 0, 0);
     if (FAILED(region) || FAILED(accent) || FAILED(host) || FAILED(backdrop) || !refresh)
     {
+        engine::runtime::UnloadScope::Fail(E_FAIL);
         context.LogWarn("taskbar restore incomplete: hwnd={} region={} accent={} host={} backdrop={} refresh={}",
                         static_cast<void*>(hwnd), region, accent, host, backdrop, refresh);
     }
@@ -434,6 +436,7 @@ void AccentController::Stop() noexcept
         const auto hr = registry ? registry->UninstallGroup(kGroup) : E_NOINTERFACE;
         if (FAILED(hr))
         {
+            engine::runtime::UnloadScope::Fail(hr);
             m_context->LogWarn("DWM hook removal failed: 0x{:08X}", static_cast<DWORD>(hr));
             // 拆卸失败时 IAT 仍可能指向本模块，保留其宿主引用，撤掉全部策略后只透传。
             (void)m_view.release();

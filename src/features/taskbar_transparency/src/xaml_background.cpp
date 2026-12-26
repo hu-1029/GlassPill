@@ -4,6 +4,7 @@
 #include <gp/base/core/strings.h>
 #include <gp/engine/runtime/engine_thread.h>
 #include <gp/engine/runtime/startup_timing.h>
+#include <gp/engine/runtime/unload_scope.h>
 #include <gp/engine/shell/taskbar_locator.h>
 #include <gp/engine/xaml/element_backdrop.h>
 #include <gp/engine/xaml/xaml_host.h>
@@ -867,7 +868,8 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         {
             (void)thread.Cancel(check);
         }
-        const TransitionSpec transition{settings.transitionMs};
+        // 卸载回执必须对应最终原值，不能在队列内再启动一段异步动画。
+        const TransitionSpec transition{engine::runtime::UnloadScope::Active() ? 0U : settings.transitionMs};
         for (auto& [handle, entry] : entries)
         {
             entry.bounds.reset();

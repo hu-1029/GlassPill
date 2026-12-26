@@ -1,4 +1,5 @@
 #include <gp/base/log/log.h>
+#include <gp/engine/runtime/unload_scope.h>
 #include <gp/engine/safety/guarded_call.h>
 #include <gp/engine/xaml/element_backdrop.h>
 
@@ -404,8 +405,9 @@ struct BoundsToken
     ~BoundsToken() noexcept
     {
         watch->stopped.store(true);
-        (void)safety::GuardedCall("xaml.unobserve",
-                                  [&] { return watch->context->Enqueue([item = watch] { item->Stop(); }); });
+        const auto hr = safety::GuardedCall("xaml.unobserve",
+                                            [&] { return watch->context->Enqueue([item = watch] { item->Stop(); }); });
+        runtime::UnloadScope::Fail(hr);
     }
 };
 
@@ -615,9 +617,9 @@ void ElementBackdrop::Remove(TransitionSpec transition) noexcept
 {
     if (auto state = std::exchange(m_impl, {}))
     {
-        (void)safety::GuardedCall("xaml.backdrop.remove", [&] {
+        const auto hr = safety::GuardedCall("xaml.backdrop.remove", [&] {
             return state->source->Enqueue([state, transition] {
-                (void)safety::GuardedCall("xaml.backdrop.detach", [&] { state->Detach(); });
+                const auto detached = safety::GuardedCall("xaml.backdrop.detach", [&] { state->Detach(); });
                 if (transition.durationMs && state->border)
                 {
                     const auto fade = safety::GuardedCall("xaml.backdrop.fade", [&] {
@@ -631,8 +633,10 @@ void ElementBackdrop::Remove(TransitionSpec transition) noexcept
                     }
                 }
                 state->Erase();
+                THROW_IF_FAILED(detached);
             });
         });
+        runtime::UnloadScope::Fail(hr);
     }
 }
 } // namespace gp::engine::xaml

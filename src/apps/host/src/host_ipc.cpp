@@ -125,11 +125,18 @@ HRESULT UnloadCurrentEngine(std::wstring_view sharedStateName, std::wstring_view
         const auto before = sequence.load(std::memory_order_acquire);
         const auto ack = Load(state.engine.commandAckSeq);
         const auto status = Load(state.engine.status);
+        const auto error = Load(state.engine.lastError);
         std::atomic_thread_fence(std::memory_order_acquire);
-        if (ipc::IsSeqSnapshotConsistent(before, sequence.load(std::memory_order_relaxed)) && ack == request &&
-            status == ipc::EngineStatus::NotLoaded)
+        if (ipc::IsSeqSnapshotConsistent(before, sequence.load(std::memory_order_relaxed)) && ack == request)
         {
-            return S_OK;
+            if (status == ipc::EngineStatus::Faulted)
+            {
+                return FAILED(error) ? error : E_FAIL;
+            }
+            if (status == ipc::EngineStatus::NotLoaded)
+            {
+                return FAILED(error) ? error : S_OK;
+            }
         }
         if (::GetTickCount64() - started >= timeoutMs)
         {

@@ -174,6 +174,16 @@ TEST(HostIpcTest, UnregisterWaitsForNewUnloadAcknowledgementAndToleratesAbsentEn
         std::atomic_ref(state.engine.statusSeq).store(2);
     });
     EXPECT_EQ(S_OK, UnloadCurrentEngine(stateName, eventName));
+    engine.join();
+    std::jthread failedRestore([&] {
+        ASSERT_EQ(gp::base::ipc::WaitResult::Signaled, event.Value().Wait(3000));
+        std::atomic_ref(state.engine.statusSeq).store(3);
+        std::atomic_ref(state.engine.commandAckSeq).store(state.host.commandSeq);
+        std::atomic_ref(state.engine.status).store(gp::contracts::ipc::EngineStatus::Faulted);
+        std::atomic_ref(state.engine.lastError).store(RO_E_CLOSED);
+        std::atomic_ref(state.engine.statusSeq).store(4);
+    });
+    EXPECT_EQ(RO_E_CLOSED, UnloadCurrentEngine(stateName, eventName));
 }
 
 TEST(HostIpcTest, PublishesLifetimeAndReadsOnlyStableEngineSnapshots)

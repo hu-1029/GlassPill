@@ -1,6 +1,7 @@
 #include "rule_store.h"
 
 #include <gp/base/log/log.h>
+#include <gp/engine/runtime/unload_scope.h>
 #include <gp/engine/safety/guarded_call.h>
 
 #include "selector_match.h"
@@ -109,6 +110,7 @@ void PropertyBinding::Restore(TransitionSpec transition) noexcept
     });
     if (FAILED(hr))
     {
+        runtime::UnloadScope::Fail(hr);
         GP_LOG_WARN("xaml", "Restore failed: 0x{:08X}", static_cast<DWORD>(hr));
     }
 }

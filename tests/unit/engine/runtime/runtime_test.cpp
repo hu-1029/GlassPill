@@ -9,6 +9,7 @@
 #include <gp/contracts/settings/schema.h>
 #include <gp/engine/runtime/runtime.h>
 #include <gp/engine/runtime/startup_timing.h>
+#include <gp/engine/runtime/unload_scope.h>
 #include <gp/version.h>
 
 #include <gtest/gtest.h>
@@ -16,8 +17,10 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <format>
+#include <future>
 #include <memory>
 #include <objbase.h>
 #include <stdexcept>
@@ -47,6 +50,7 @@ struct Probe
     std::atomic<int> reloads{0};
     std::atomic<DWORD> threadId{0};
     std::vector<int> shutdownOrder;
+    std::function<void()> onStop;
 };
 
 template <int Id> struct Service
@@ -94,6 +98,10 @@ class MockFeature final : public IFeature
             EXPECT_EQ(m_probe->threadId.load(), ::GetCurrentThreadId());
             ++m_probe->stops;
             m_probe->shutdownOrder.push_back(0);
+            if (m_probe->onStop)
+            {
+                m_probe->onStop();
+            }
         }
     }
 
@@ -254,14 +262,20 @@ class RuntimeTest : public testing::Test
         return m_runtime.Initialize(m_options) == S_OK && WaitFor([&] { return m_state.status == expected; });
     }
 
-    bool Send(ipc::HostCommand command)
+    uint64_t Request(ipc::HostCommand command)
     {
         auto& host = m_mapping.Get()->host;
         const std::atomic_ref<uint64_t> seq(host.commandSeq);
         const auto next = seq.fetch_add(1, std::memory_order_acq_rel) + ipc::kSeqLockPublishIncrement;
         std::atomic_ref<ipc::HostCommand>(host.command).store(command, std::memory_order_relaxed);
         seq.store(next, std::memory_order_release);
-        return m_command.Set() == S_OK && WaitFor([&] { return m_state.commandAckSeq == next; });
+        return m_command.Set() == S_OK ? next : 0;
+    }
+
+    bool Send(ipc::HostCommand command)
+    {
+        const auto next = Request(command);
+        return next && WaitFor([&] { return m_state.commandAckSeq == next; });
     }
 
     void ExpectInstanceReleased() const
@@ -394,6 +408,62 @@ TEST_F(RuntimeTest, AcknowledgesCommandsAfterExecutionAndKeepsSafeModeLatched)
     ASSERT_TRUE(Send(ipc::HostCommand::UnloadEngine));
     EXPECT_EQ(EngineStatus::NotLoaded, m_state.status);
     EXPECT_EQ(0U, m_config.Get(kFailures));
+}
+
+TEST_F(RuntimeTest, UnloadAcknowledgementFollowsLastRestore)
+{
+    auto posted = std::make_shared<std::promise<std::function<void()>>>();
+    auto ready = posted->get_future();
+    m_probe->onStop = [posted] {
+        std::function<void()> task = [] {};
+        UnloadScope::Track(task);
+        posted->set_value(std::move(task));
+    };
+    ASSERT_TRUE(Start());
+    const auto seq = Request(ipc::HostCommand::UnloadEngine);
+    ASSERT_NE(0ULL, seq);
+    ASSERT_EQ(std::future_status::ready, ready.wait_for(std::chrono::seconds(3)));
+    auto restore = ready.get();
+    ASSERT_TRUE(WaitFor([&] { return m_state.features[0].status == FeatureStatus::Disabled; }));
+    EXPECT_EQ(EngineStatus::Stopping, m_state.status);
+    EXPECT_NE(seq, m_state.commandAckSeq);
+    restore();
+    ASSERT_TRUE(WaitFor([&] { return m_state.commandAckSeq == seq; }));
+    EXPECT_EQ(EngineStatus::NotLoaded, m_state.status);
+    EXPECT_EQ(S_OK, m_state.lastError);
+}
+
+TEST_F(RuntimeTest, LostRestoreFailsUnloadEvenWhenFeatureStopReturned)
+{
+    m_probe->onStop = [] {
+        std::function<void()> dropped = [] {};
+        UnloadScope::Track(dropped);
+    };
+    ASSERT_TRUE(Start());
+    ASSERT_TRUE(Send(ipc::HostCommand::UnloadEngine));
+    EXPECT_EQ(EngineStatus::Faulted, m_state.status);
+    EXPECT_EQ(RO_E_CLOSED, m_state.lastError);
+}
+
+TEST_F(RuntimeTest, LateRestoreCannotReplaceTimeoutAcknowledgement)
+{
+    auto posted = std::make_shared<std::promise<std::function<void()>>>();
+    auto ready = posted->get_future();
+    m_probe->onStop = [posted] {
+        std::function<void()> task = [] {};
+        UnloadScope::Track(task);
+        posted->set_value(std::move(task));
+    };
+    ASSERT_TRUE(Start());
+    ASSERT_TRUE(Send(ipc::HostCommand::UnloadEngine));
+    EXPECT_EQ(EngineStatus::Faulted, m_state.status);
+    EXPECT_EQ(HRESULT_FROM_WIN32(ERROR_TIMEOUT), m_state.lastError);
+    const auto version = m_state.statusSeq;
+    m_runtime.Shutdown(ShutdownReason::Normal);
+    ASSERT_EQ(std::future_status::ready, ready.wait_for(std::chrono::seconds(0)));
+    ready.get()();
+    ASSERT_TRUE(Snapshot(m_mapping.Get()->engine, m_state));
+    EXPECT_EQ(version, m_state.statusSeq);
 }
 
 TEST_F(RuntimeTest, CrashLoopDoesNotRegisterServicesOrClearEvidence)
