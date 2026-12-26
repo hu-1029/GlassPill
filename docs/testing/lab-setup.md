@@ -82,7 +82,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy-test.ps1 -Injec
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\restart-explorer.ps1
 ```
 
-脚本请求当前任务栏所属的 Explorer 正常退出。`TaskbarReadyMs` 从新 Explorer 进程创建算到首次观测到其 `Shell_TrayWnd` 可见，约每 25 ms 检查一次，默认等 30 秒。该值用于粗测，无法据此判断 XAML 已绘制或首帧无闪烁。若桌面无法恢复，使用上面预留的应急入口。
+脚本请求当前任务栏所属的 Explorer 正常退出。默认等 30 秒，约每 25 ms 检查一次。新任务栏须与桌面窗口同属新 Explorer、可见、与屏幕相交且未被 DWM 隐藏。脚本连续观察同一窗口 2 秒后才返回。`TaskbarReadyMs` 从进程创建算到这段稳定期的起点，不含额外观察时间。仍需目视核对图标、XAML 内容和首帧。若桌面无法恢复，使用上面预留的应急入口。
+
+**S6 性能采样结束后不要自动重启 Explorer。** 保留报告，核对取回的文件，再按测试机的恢复计划回滚。反注册和重启后的桌面恢复应分开验证，详见[性能报告](performance-report.md)。
 
 ## B11-S4 首帧采集
 

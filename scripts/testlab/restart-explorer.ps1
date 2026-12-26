@@ -10,7 +10,14 @@ if (-not ('GlassPillLab.Tray' -as [type])) {
     Add-Type -Namespace GlassPillLab -Name Tray -MemberDefinition @'
 [DllImport("user32.dll", CharSet=CharSet.Unicode)]
 public static extern IntPtr FindWindow(string className, string title);
-[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+[DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+[DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+[DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, uint attribute, out uint value, uint size);
+public static bool IsTrayVisible(IntPtr hwnd) {
+    uint cloaked;
+    return hwnd != IntPtr.Zero && IsWindowVisible(hwnd) && MonitorFromWindow(hwnd, 0) != IntPtr.Zero
+        && DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked == 0; // DWMWA_CLOAKED
+}
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
 [DllImport("user32.dll")] public static extern IntPtr GetShellWindow();
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
@@ -35,7 +42,9 @@ if (-not [GlassPillLab.Tray]::PostMessage($tray, 0x5B4, [IntPtr]::Zero, [IntPtr]
 $timer = [Diagnostics.Stopwatch]::StartNew()
 $vacant = $null
 $launched = $false
-while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+$candidate = $null
+# 首次可见后额外观察两秒。超时后不接受新候选，防止窗口反复重建时无限延期。
+while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds -or $candidate) {
     $tray = [GlassPillLab.Tray]::FindWindow('Shell_TrayWnd', $null)
     if (!$launched -and $tray -eq [IntPtr]::Zero -and [GlassPillLab.Tray]::GetShellWindow() -eq [IntPtr]::Zero) {
         if ($null -eq $vacant) { $vacant = [Diagnostics.Stopwatch]::StartNew() }
@@ -45,16 +54,26 @@ while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
             $launched = $true
         }
     } else { $vacant = $null }
-    if ([GlassPillLab.Tray]::IsWindowVisible($tray)) {
+    $ready = $false
+    if ([GlassPillLab.Tray]::IsTrayVisible($tray)) {
         $current = Get-TaskbarOwner $tray
-        if ($current -and $current.Id -ne $old.Id) {
-            # 按任务栏实际所属进程的创建时间计时，兼容系统自动拉起 Shell。
-            [pscustomobject]@{
-                ExplorerPid = $current.Id
-                TaskbarReadyMs = [math]::Round(([DateTime]::Now - $current.StartTime).TotalMilliseconds)
-            }
-            return
+        [uint32]$desktopOwner = 0
+        [void][GlassPillLab.Tray]::GetWindowThreadProcessId([GlassPillLab.Tray]::GetShellWindow(), [ref]$desktopOwner)
+        $ready = $current -and $current.Id -ne $old.Id -and $current.Id -eq $desktopOwner
+    }
+    if (!$ready) {
+        $candidate = $null
+    } elseif (!$candidate -or $candidate.Tray -ne $tray -or $candidate.ExplorerPid -ne $current.Id) {
+        if ($timer.Elapsed.TotalSeconds -ge $TimeoutSeconds) { break }
+        $candidate = [pscustomobject]@{
+            Tray = $tray
+            ExplorerPid = $current.Id
+            TaskbarReadyMs = [math]::Round(([DateTime]::Now - $current.StartTime).TotalMilliseconds)
+            Since = $timer.ElapsedMilliseconds
         }
+    } elseif ($timer.ElapsedMilliseconds - $candidate.Since -ge 2000) {
+        $candidate | Select-Object ExplorerPid, TaskbarReadyMs
+        return
     }
     Start-Sleep -Milliseconds 25
 }
@@ -62,4 +81,4 @@ if (!$launched -and [GlassPillLab.Tray]::GetShellWindow() -eq [IntPtr]::Zero -an
     [GlassPillLab.Tray]::FindWindow('Shell_TrayWnd', $null) -eq [IntPtr]::Zero) {
     Start-Process "$env:SystemRoot\explorer.exe" -WorkingDirectory $env:SystemRoot
 }
-throw "等待新 Shell_TrayWnd 可见超时（$TimeoutSeconds 秒，旧 PID=$($old.Id)，已发起启动=$launched）。"
+throw "等待新 Shell_TrayWnd 稳定可见超时（$TimeoutSeconds 秒，旧 PID=$($old.Id)，已发起启动=$launched）。"

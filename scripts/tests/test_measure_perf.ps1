@@ -49,8 +49,13 @@ $StartHost='fixture'
 $control=$rows[2]
 $baseline=$rows[3]
 $loaded=$rows[3]
-$controlDrag='trayMaxMs=1.234'
+$rows[1].CpuCycles++
+$rows[1].Cpu=0
+$controlDrag='trayMaxMs=1.234 DWM frames=1, displayed=0, dropped=0 (no display progress)'
 $report=Write-PerfTable
+if (!($report -match '1 段') -or !($report -match 'idle-0 → idle-1') -or !($report -match '无法判断是否掉帧')) {
+    throw '未提示 CPU 时间与周期数的差异或无效呈现计数。'
+}
 if (@($report -match '^\|idle-.*\|15\|17\|21\|').Count -ne 4 -or !($report -match '未加载时.*trayMaxMs=1.234')) {
     throw 'GUI 资源或未加载移动对照缺失。'
 }

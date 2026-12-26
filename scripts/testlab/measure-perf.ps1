@@ -135,7 +135,8 @@ public static class GlassPillPerf {
         } finally { UnhookWinEvent(hook); GC.KeepAlive(callback); }
         return String.Format("moves={0}, LOCATIONCHANGE={1}, trayMaxMs={2:F3}, engineMaxMs={3:F3}, {4}",
             moves,events,shellMax,engineMax,timing ? String.Format("DWM frames={0}, displayed={1}, dropped={2}, missed={3}, late={4}",
-            b.frame-a.frame,b.displayed-a.displayed,b.dropped-a.dropped,b.missed-a.missed,b.late-a.late) : "DWM unavailable");
+            b.frame-a.frame,b.displayed-a.displayed,b.dropped-a.dropped,b.missed-a.missed,b.late-a.late)
+            + (b.displayed <= a.displayed ? " (no display progress)" : "") : "DWM unavailable");
     }
 }
 '@
@@ -246,10 +247,23 @@ function Write-PerfTable {
         $cpu=$samples[-1].Cpu-$samples[0].Cpu
         $ms=$samples[-1].Time-$samples[0].Time
         '- {0} 空闲 CPU {1:F4} ms / {2:F1} ms（单核 {3:F6}%），私有工作集峰值 {4} B。' -f $p.ProcessName,$cpu,$ms,($cpu*100/$ms),($samples.PrivateWS | Measure-Object -Maximum).Maximum
+        if ($p.Id -eq $app.Id) {
+            $active=@(for ($i=1; $i -lt $samples.Count; $i++) {
+                if ($samples[$i].CpuCycles -gt $samples[$i-1].CpuCycles) {
+                    "$($samples[$i-1].Phase) → $($samples[$i].Phase)"
+                }
+            })
+            "- 宿主 CPU 周期数增加的区间共 $($active.Count) 段。区间数不能换算为唤醒次数。"
+            if ($active.Count) { "  - $($active -join '，')" }
+        }
     }
     "- 宿主上下文切换增量 $switches，线程数 $($before.Count) → $($after.Count)（不区分唤醒原因）。"
     "- $latency"
     "- 连续移动 10 s，$drag。线程响应 -1 表示未找到目标，DWM 计数为全桌面。"
+    if ($drag -match 'no display progress|DWM unavailable' -or
+        ($StartHost -and $controlDrag -match 'no display progress|DWM unavailable')) {
+        '- DWM 缺少有效的显示帧增量，无法判断是否掉帧。'
+    }
 }
 
 if ($MyInvocation.InvocationName -eq '.') { return }
