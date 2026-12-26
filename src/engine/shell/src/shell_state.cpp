@@ -171,8 +171,20 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
             ::QueryPerformanceCounter(&ticks);
             if (::GetAncestor(hwnd, GA_ROOT) == hwnd)
             {
-                // 普通拖动仍按帧去重。还原时 IsZoomed 已清零，需同时查上一帧的贡献。
-                const bool edge = (::IsZoomed(hwnd) != FALSE) != active->aggregate.WasMaximized(hwnd);
+                const bool zoomed = ::IsZoomed(hwnd) != FALSE;
+                const bool edge = zoomed != active->aggregate.WasMaximized(hwnd);
+                if (!zoomed && !edge)
+                {
+                    RECT rect{};
+                    wchar_t name[256];
+                    const int length = ::GetClassNameW(hwnd, name, static_cast<int>(std::size(name)));
+                    if (length > 0 && ::GetWindowRect(hwnd, &rect) &&
+                        active->aggregate.CanIgnoreMove(hwnd, rect, {name, static_cast<size_t>(length)}))
+                    {
+                        // 保留此前已排队的帧。普通小窗移动本身无需启动计时器或同步访问 DWM。
+                        return;
+                    }
+                }
                 (void)active->frame.Queue(hwnd, edge ? ticks.QuadPart : 0);
             }
             return;
@@ -187,6 +199,11 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
                 return;
             }
             active->desktop = shell;
+        }
+        // 销毁时已无法可靠查询父窗口。未贡献过状态的子窗口也无需逐个排队。
+        if (event == EVENT_OBJECT_DESTROY && !active->aggregate.HasContribution(hwnd))
+        {
+            return;
         }
         const auto root = event == EVENT_OBJECT_DESTROY ? hwnd : ::GetAncestor(hwnd, GA_ROOT);
         if (root == hwnd &&

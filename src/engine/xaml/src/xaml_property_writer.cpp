@@ -546,6 +546,11 @@ struct ElementBackdrop::Impl
 
     void Erase()
     {
+        if (border)
+        {
+            // 移除可能早于宽度、画刷和圆角动画结束，不能依赖脱树后的 Completed 释放对象。
+            detail::CancelElementTransitions(border);
+        }
         if (canvas)
         {
             const auto parent = detail::x::Media::VisualTreeHelper::GetParent(canvas).try_as<detail::controls::Grid>();

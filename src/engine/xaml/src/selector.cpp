@@ -1,6 +1,8 @@
 #include <gp/base/log/log.h>
 #include <gp/engine/xaml/selector.h>
 
+#include "selector_match.h"
+
 #include <algorithm>
 
 namespace gp::engine::xaml
@@ -212,13 +214,18 @@ gp::Result<Selector> ParseSelector(std::wstring_view text) noexcept
 
 bool Matches(const Selector& selector, ElementHandle handle, const ElementMirror& mirror)
 {
-    const auto& parts = selector.parts;
-    if (parts.empty())
+    if (selector.parts.empty())
     {
         return false;
     }
     const auto leaf = mirror.Find(handle);
-    if (!leaf || !MatchPart(parts.back(), *leaf))
+    return leaf && detail::MatchesNode(selector, *leaf, mirror);
+}
+
+bool detail::MatchesNode(const Selector& selector, const ElementNode& leaf, const ElementMirror& mirror)
+{
+    const auto& parts = selector.parts;
+    if (parts.empty() || !MatchPart(parts.back(), leaf))
     {
         return false;
     }
@@ -228,7 +235,22 @@ bool Matches(const Selector& selector, ElementHandle handle, const ElementMirror
     {
         return true;
     }
-    const auto ancestors = mirror.Ancestors(handle);
+    // 全为直接父子关系时只有一条候选路径，不必构造祖先和候选列表。
+    if (std::all_of(parts.begin() + 1, parts.end(), [](const auto& part) { return part.directChild; }))
+    {
+        auto parent = leaf.parent;
+        for (size_t i = parts.size() - 1; i > 0; --i)
+        {
+            const auto node = mirror.Find(parent);
+            if (!node || !MatchPart(parts[i - 1], *node))
+            {
+                return false;
+            }
+            parent = node->parent;
+        }
+        return true;
+    }
+    const auto ancestors = mirror.Ancestors(leaf.handle);
     std::vector<size_t> candidates{0};
     for (size_t i = parts.size() - 1; i > 0; --i)
     {

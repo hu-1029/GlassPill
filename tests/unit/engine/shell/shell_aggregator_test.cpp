@@ -33,6 +33,27 @@ class ShellAggregatorTest : public testing::Test
     WindowSnapshot m_window{kLeft.handle, {-600, 50, -100, 350}, true};
 };
 
+TEST_F(ShellAggregatorTest, IgnoreOnlyOrdinaryMovesWithoutOldOrNewContributions)
+{
+    constexpr auto app = L"AppWindow";
+    const RECT small{20, 20, 120, 120};
+    EXPECT_TRUE(m_model.CanIgnoreMove(kFirst, small, app));
+    EXPECT_FALSE(m_model.CanIgnoreMove(kFirst, small, L""));
+    EXPECT_FALSE(m_model.CanIgnoreMove(kFirst, small, L"windows.ui.core.corewindow"));
+    EXPECT_FALSE(m_model.CanIgnoreMove(kFirst, kLeft.work, app));
+    EXPECT_FALSE(m_model.CanIgnoreMove(kFirst, kRight.rect, app));
+    m_window.zoomed = true;
+    m_model.Update(kFirst, m_window);
+    EXPECT_FALSE(m_model.CanIgnoreMove(kFirst, small, app));
+    EXPECT_TRUE(m_model.CanIgnoreMove(kSecond, small, app));
+    m_window.zoomed = false;
+    m_window.surface = ShellSurface::TaskView;
+    m_model.Update(kFirst, m_window);
+    EXPECT_FALSE(m_model.CanIgnoreMove(kFirst, small, app));
+    m_model.Remove(kFirst);
+    EXPECT_TRUE(m_model.CanIgnoreMove(kFirst, small, app));
+}
+
 TEST_F(ShellAggregatorTest, MaximizeRestoreMinimizeAndDestroy)
 {
     EXPECT_FALSE(m_model.WasMaximized(kFirst));

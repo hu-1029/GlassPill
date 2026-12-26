@@ -139,6 +139,34 @@ bool ShellAggregator::WasMaximized(HWND hwnd) const noexcept
     return std::ranges::any_of(m_windows, [hwnd](const auto& windows) { return windows.maximized.contains(hwnd); });
 }
 
+bool ShellAggregator::HasContribution(HWND hwnd) const noexcept
+{
+    return std::ranges::any_of(m_windows, [hwnd](const auto& windows) {
+        return windows.maximized.contains(hwnd) || windows.fullscreen.contains(hwnd) || windows.start.contains(hwnd) ||
+               windows.search.contains(hwnd) || windows.taskView.contains(hwnd);
+    });
+}
+
+bool ShellAggregator::CanIgnoreMove(HWND hwnd, const RECT& rect, std::wstring_view className) const noexcept
+{
+    // 调用方已排除 IsZoomed。还原、跨屏和浮层隐藏必须撤回旧贡献。
+    if (className.empty() || m_layout.empty() || HasContribution(hwnd))
+    {
+        return false;
+    }
+    // 浮层尺寸可能很小。这里只按类名保守筛选，避免在 WinEvent 内查询进程或标题。
+    for (const auto& rule : DefaultSurfaceWindowRules())
+    {
+        if (rule.className.empty() || base::core::EqualsIgnoreCase(className, rule.className))
+        {
+            return false;
+        }
+    }
+    // 无边框窗口不一定具有 WS_MAXIMIZE。与 Classify 共用覆盖判定，包含负坐标副屏。
+    return std::ranges::none_of(
+        m_layout, [&](const auto& monitor) { return Covers(rect, monitor.work) || Covers(rect, monitor.rect); });
+}
+
 ShellStateDiff ShellAggregator::Commit()
 {
     ShellStateDiff diff;

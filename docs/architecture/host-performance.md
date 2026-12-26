@@ -44,7 +44,7 @@
 | 等待对象 | 标识 | 唤醒触发条件 | 稳态空闲期触发频率 |
 |---|---|---|---|
 | 符号请求通知事件 | `Local\GlassPill.SymbolRequest.Event.v1`（自动重置 `NamedEvent`） | 仅当 `GlassLoader.dll` 在本地偏移缓存未命中、将新请求写入 `%LOCALAPPDATA%\GlassPill\cache\symbol-requests-v1.txt` 并调用 `SetEvent` 时 | `0` |
-| 启动一次性消费 | `::SubmitThreadpoolWork(tpWork)`（仅在 `RequestProcessor::Start` 中调用一次） | 仅在宿主启动瞬间执行一次，检查请求文件是否已有积压未处理项；若为空则立即返回 | 仅启动 1 次，稳态为 `0` |
+| 启动积压处理 | `RequestProcessor::Start` 先注册事件等待，再检查请求文件 | 文件不存在时省去工作项。文件存在或查询失败时提交一次异步扫描，保留积压恢复与错误处理 | 启动 0 或 1 次，稳态为 `0` |
 
 ### 2.3 异步滚动日志写盘线程：`base/log`
 

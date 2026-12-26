@@ -206,8 +206,14 @@ bool IsTaskbar(HWND hwnd, bool includeSecondary) noexcept
            (includeSecondary && engine::shell::kSecondaryTaskbarClass == name);
 }
 
-HRESULT SetRegion(HWND hwnd, std::span<const RECT> rects, uint32_t radius) noexcept
+HRESULT SetRegion(HWND hwnd, std::span<const RECT> rects, uint32_t radius, bool alreadyFullWidth = false) noexcept
 {
+    // 全宽切换材质时避免重复清空区域引起窗口位置消息和重绘。退出胶囊仍无条件撤销裁剪。
+    RECT existing{};
+    if (alreadyFullWidth && rects.empty() && ::GetWindowRgnBox(hwnd, &existing) == ERROR)
+    {
+        return S_OK;
+    }
     Region combined;
     if (!rects.empty())
     {
@@ -304,7 +310,7 @@ void Restore(size_t index, const engine::runtime::FeatureContext& context) noexc
         return;
     }
     const auto& saved = g_windows[index];
-    const auto region = SetRegion(hwnd, {}, 0);
+    const auto region = SetRegion(hwnd, {}, 0, saved.shape == TaskbarShape::FullWidth);
     const auto accent = dwm::SetAccentPolicy(hwnd, {});
     const auto host = SetHostBackdrop(hwnd, saved.host);
     const auto backdrop = dwm::SetSystemBackdrop(hwnd, saved.backdrop);
@@ -572,6 +578,7 @@ HRESULT AccentController::Apply(HWND hwnd, TaskbarShape effectiveShape, dwm::Win
     }
     const auto target = MakeTarget(effectiveShape, effect);
     auto& saved = g_windows[index];
+    const bool alreadyFullWidth = saved.shape == TaskbarShape::FullWidth && effectiveShape == TaskbarShape::FullWidth;
     saved.shape = effectiveShape;
     saved.count = target.capsule ? std::min(activeCapsuleRects.size(), saved.rects.size()) : 0U;
     std::copy_n(activeCapsuleRects.begin(), saved.count, saved.rects.begin());
@@ -581,8 +588,8 @@ HRESULT AccentController::Apply(HWND hwnd, TaskbarShape effectiveShape, dwm::Win
     const auto backdrop = dwm::SetSystemBackdrop(hwnd, DWMSBT_NONE);
     const auto host = SetHostBackdrop(hwnd, target.capsule ? TRUE : FALSE);
     const auto accent = dwm::SetAccentPolicy(hwnd, target.Policy());
-    const auto region =
-        SetRegion(hwnd, std::span<const RECT>(saved.rects).first(saved.count), m_settings.capsule.cornerRadius);
+    const auto region = SetRegion(hwnd, std::span<const RECT>(saved.rects).first(saved.count),
+                                  m_settings.capsule.cornerRadius, alreadyFullWidth);
     if (first)
     {
         m_context->LogInfo("first DWM apply: hwnd={} shape={} region={} accent={} host={} backdrop={}",

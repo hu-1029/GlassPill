@@ -245,6 +245,21 @@ TEST(XamlBackgroundTest, EarlyAddHidesInlineAndRestoresOriginalOnSettingsChangeA
         EXPECT_DOUBLE_EQ(0.0, writer.Number(3, PropertyId::Opacity));
         ASSERT_EQ(S_OK, tree->Add(9, L"Rectangle", 2, L"BackgroundFill"));
         EXPECT_DOUBLE_EQ(0.0, writer.Number(9, PropertyId::Opacity));
+        // 图标同时匹配主备选择器。仅胶囊配置需要观察，临时展开时仍要保留同一令牌。
+        ASSERT_EQ(S_OK, tree->Add(20, L"Taskbar.TaskbarFrame"));
+        ASSERT_EQ(S_OK, tree->Add(21, L"Grid", 20, L"RootGrid"));
+        ASSERT_EQ(S_OK, tree->Add(22, L"Taskbar.TaskbarCollapsibleView", 21));
+        background.OnSettingsChanged(settings);
+        EXPECT_FALSE(writer.watches.contains(22));
+        settings.shape = TaskbarShape::CapsuleDock;
+        background.OnSettingsChanged(settings);
+        const auto watch = writer.watches[22];
+        ASSERT_FALSE(watch.expired());
+        ASSERT_EQ(S_OK, background.SetAppearance(monitor, TaskbarShape::FullWidth, transparent, {}, {}));
+        EXPECT_FALSE(watch.expired());
+        settings.shape = TaskbarShape::FullWidth;
+        background.OnSettingsChanged(settings);
+        EXPECT_TRUE(watch.expired());
         background.Stop();
         EXPECT_EQ(original, writer.values.at(fill));
         EXPECT_FALSE(writer.values.contains({9, PropertyId::Opacity}));

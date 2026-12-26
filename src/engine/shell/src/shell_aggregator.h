@@ -42,6 +42,8 @@ class ShellAggregator
     void Update(HWND hwnd, const WindowSnapshot& window);
     void Remove(HWND hwnd);
     [[nodiscard]] bool WasMaximized(HWND hwnd) const noexcept;
+    [[nodiscard]] bool HasContribution(HWND hwnd) const noexcept;
+    [[nodiscard]] bool CanIgnoreMove(HWND hwnd, const RECT& rect, std::wstring_view className) const noexcept;
     [[nodiscard]] ShellStateDiff Commit();
     [[nodiscard]] const ShellState& Current() const noexcept
     {

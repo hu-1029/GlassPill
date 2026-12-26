@@ -266,6 +266,9 @@ struct Entry
     RECT rendered{};
     bool hovered = false;
     bool failed = false;
+    bool removed = false;
+    std::shared_ptr<void> bounds;
+    uint64_t boundsGeneration = 0;
     EngineThread::TimerId hide = 0;
     std::unique_ptr<xaml::ElementBackdrop> backdrop;
     uint64_t generation = 0;
@@ -285,7 +288,6 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
     EngineThread::TimerId check = 0;
     std::map<ElementHandle, Entry> entries;
     std::map<HMONITOR, Appearance> overrides;
-    std::map<ElementHandle, RECT> measurements;
     std::mutex dispatch;
     bool stopped = false;
     bool queued = false;
@@ -570,14 +572,36 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         return S_OK;
     }
 
-    void Measure(ElementHandle handle, RECT rect)
+    HRESULT UpdateBoundsWatch(ElementHandle handle, Entry& entry)
     {
-        if (!host.Mirror().Find(handle))
+        // 只监听最终接管的图标区和托盘。胶囊暂时展开时继续测量，便于还原时从最新尺寸收拢。
+        if (settings.shape == TaskbarShape::FullWidth)
         {
-            return;
+            entry.bounds.reset();
+            entry.boundsGeneration = 0;
+            return S_OK;
         }
-        measurements[handle] = rect;
-        if (const auto it = entries.find(handle); it != entries.end())
+        if (entry.bounds || (entry.part != Part::Icons && entry.part != Part::Tray))
+        {
+            return S_OK;
+        }
+        entry.content = {};
+        const auto generation = ++nextGeneration;
+        entry.boundsGeneration = generation;
+        return engine.ObserveElementBounds(
+            handle,
+            [weak = weak_from_this(), generation](ElementHandle id, RECT rect) {
+                if (auto state = weak.lock())
+                {
+                    state->Post([=](State& current) { current.Measure(id, generation, rect); });
+                }
+            },
+            entry.bounds);
+    }
+
+    void Measure(ElementHandle handle, uint64_t generation, RECT rect)
+    {
+        if (const auto it = entries.find(handle); it != entries.end() && it->second.boundsGeneration == generation)
         {
             auto& entry = it->second;
             if (!::EqualRect(&entry.content, &rect))
@@ -647,14 +671,19 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         {
             auto& [handle, entry] = *current;
             const auto match = matches.find(handle);
-            if (match != matches.end() && match->second.owner == entry.owner &&
+            if (!entry.removed && match != matches.end() && match->second.owner == entry.owner &&
+                match->second.id == entry.id && match->second.host.window == entry.host.window &&
                 match->second.host.island == entry.host.island && match->second.host.monitor == entry.host.monitor)
             {
                 ++current;
                 continue;
             }
             Clear(entry, {});
-            (void)engine.SetElementValues(entry.owner, entry.id, handle, {}, {settings.transitionMs});
+            // Remove 已由 RuleStore 撤销。旧元素的迟到清理不能改写复用该句柄的新元素。
+            if (!entry.removed)
+            {
+                (void)engine.SetElementValues(entry.owner, entry.id, handle, {}, {settings.transitionMs});
+            }
             dirty[entry.host.window] = entry.host;
             current = entries.erase(current);
         }
@@ -663,11 +692,13 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         {
             auto [it, added] = entries.try_emplace(handle, std::move(match));
             auto& entry = it->second;
-            if (added)
+            if (added || settingsChanged || (force && (!only || only == entry.host.monitor)))
             {
-                if (const auto saved = measurements.find(handle); saved != measurements.end())
+                const auto hr = UpdateBoundsWatch(handle, entry);
+                if (FAILED(hr))
                 {
-                    entry.content = saved->second;
+                    Unavailable(handle, hr);
+                    continue;
                 }
             }
             // 已有显示器的形态和材质由过渡编排交接，尚无覆盖的元素直接跟随桌面设置。
@@ -697,11 +728,15 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
     {
         if (change.kind == xaml::TreeChange::Kind::Remove)
         {
-            measurements.erase(change.handle);
-            if (!entries.contains(change.handle))
+            const auto it = entries.find(change.handle);
+            if (it == entries.end())
             {
                 return;
             }
+            it->second.removed = true;
+            it->second.bounds.reset();
+            it->second.boundsGeneration = 0;
+            it->second.generation = 0;
         }
         if (!queued)
         {
@@ -783,32 +818,29 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         {
             if (owner == kFallback)
             {
+                std::vector<xaml::ElementRule> alternatives;
                 for (size_t i = 0; i < group.size(); ++i)
                 {
-                    group[i].selector = selectors.at(i);
-                    group[i].onMatched = nullptr;
+                    if (group[i].selector == selectors.at(i))
+                    {
+                        continue;
+                    }
+                    auto& rule = alternatives.emplace_back(group[i]);
+                    rule.selector = selectors.at(i);
+                    rule.onMatched = nullptr;
                     // 宽泛选择器只能收集命中。与主规则同时命中时不能再压入一层隐藏动作。
-                    group[i].actions = {};
+                    rule.actions = {};
+                }
+                group = std::move(alternatives);
+                if (group.empty())
+                {
+                    continue;
                 }
             }
             RETURN_IF_FAILED(engine.ApplyRuleSet(owner, group));
             if (owner == kOwner)
             {
                 engine::runtime::MarkStartup(engine::runtime::StartupEvent::BackgroundRules);
-            }
-            for (const auto& rule : group)
-            {
-                const auto part = Identify(rule.id);
-                if (part == Part::Icons || part == Part::Tray)
-                {
-                    RETURN_IF_FAILED(engine.ObserveElementBounds(
-                        owner, rule.selector, [weak = weak_from_this()](ElementHandle handle, RECT rect) {
-                            if (auto state = weak.lock())
-                            {
-                                state->Post([handle, rect](State& current) { current.Measure(handle, rect); });
-                            }
-                        }));
-                }
             }
         }
         check = thread.PostDelayed(
@@ -838,6 +870,7 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         const TransitionSpec transition{settings.transitionMs};
         for (auto& [handle, entry] : entries)
         {
+            entry.bounds.reset();
             Clear(entry, transition);
         }
         (void)engine.RemoveRuleSet(kFallback, transition);

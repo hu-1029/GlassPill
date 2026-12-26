@@ -194,10 +194,8 @@ struct Transition : std::enable_shared_from_this<Transition>
         }
     }
 
-    template <typename T> void Layout(const Object& before, const Object& after)
+    template <typename T> void Layout(const Object& before, T from, T to)
     {
-        const auto from = winrt::unbox_value<T>(before);
-        const auto to = winrt::unbox_value<T>(after);
         temporary = true;
         end.element.SetValue(end.property, before);
         timer = system::DispatcherQueue::GetForCurrentThread().CreateTimer();
@@ -238,6 +236,22 @@ void StopTransition(const x::FrameworkElement& element, PropertyId id, bool fini
     }
 }
 
+void CancelElementTransitions(const x::FrameworkElement& element)
+{
+    // 即将移出树的自建衬底不再需要最终值。Stop 可能重入，跨调用只持有动画的强引用。
+    const auto first = MakeKey(element, PropertyId{});
+    auto it = g_active.lower_bound(first);
+    while (it != g_active.end() && it->first.first == first.first)
+    {
+        const auto key = it->first;
+        {
+            const auto current = it->second;
+            current->Stop(false);
+        }
+        it = g_active.upper_bound(key);
+    }
+}
+
 void ChangeValue(const x::FrameworkElement& element, PropertyId id, const x::DependencyProperty& property,
                  const Object& value, bool unset, TransitionSpec spec, double autoWidth,
                  std::function<void()> completed)
@@ -265,29 +279,46 @@ void ChangeValue(const x::FrameworkElement& element, PropertyId id, const x::Dep
         // 先解析 ClearValue 后的样式值。数字属性直接以最终本地状态为动画基值。
         end.Apply();
         const auto after = element.GetValue(property);
-        const auto key = MakeKey(element, id);
-        const auto current = std::make_shared<Transition>(key, end, spec);
-        current->completed = completed;
-        g_active.emplace(key, current);
+        // 先落实本地值。起点已是终点时省去动画和计时器，保留显式完成回调的时间语义。
+        const auto start = [&] {
+            const auto key = MakeKey(element, id);
+            auto current = std::make_shared<Transition>(key, end, spec);
+            current->completed = completed;
+            g_active.emplace(key, current);
+            return current;
+        };
+        const auto layout = [&]<typename T>() {
+            const auto from = winrt::unbox_value<T>(before);
+            const auto to = winrt::unbox_value<T>(after);
+            if (completed || from != to)
+            {
+                start()->Layout(before, from, to);
+            }
+        };
         if (brush)
         {
-            current->Brush(color, after);
+            // 画刷即使色值相同，材质、透明度和对象身份也可能不同。
+            start()->Brush(color, after);
         }
         else if (id == PropertyId::Margin)
         {
-            current->Layout<x::Thickness>(before, after);
+            layout.operator()<x::Thickness>();
         }
         else if (id == PropertyId::CornerRadius)
         {
-            current->Layout<x::CornerRadius>(before, after);
+            layout.operator()<x::CornerRadius>();
         }
         else
         {
             const auto from = winrt::unbox_value<double>(before);
             const auto to = winrt::unbox_value<double>(after);
+            if (!completed && from == to)
+            {
+                return;
+            }
             const bool width = id == PropertyId::Width;
             // Auto 在依赖属性中为 NaN，动画端点使用布局实测宽度。
-            current->Begin<animation::DoubleAnimation>(element,
+            start()->Begin<animation::DoubleAnimation>(element,
                                                        width                      ? L"Width"
                                                        : id == PropertyId::Height ? L"Height"
                                                                                   : L"Opacity",

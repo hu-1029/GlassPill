@@ -48,6 +48,8 @@ class RuleEngine final : private base::core::NonMovable
                              std::span<const PropertyAction> actions, TransitionSpec transition = {}) noexcept;
     /// 回调在元素的 UI 线程上执行，矩形相对 XAML 根，以 DIP 为单位。
     HRESULT ObserveElementBounds(std::string_view owner, std::wstring_view selector, BoundsCallback callback) noexcept;
+    /// 仅监听已选定的元素。调用方在元素移除或不再需要布局时释放令牌。
+    HRESULT ObserveElementBounds(ElementHandle handle, BoundsCallback callback, std::shared_ptr<void>& token) noexcept;
     HRESULT RemoveRuleSet(std::string_view owner) noexcept;
     /// 同时适用于回到下层规则以及恢复原始本地值。
     HRESULT RemoveRuleSet(std::string_view owner, TransitionSpec transition) noexcept;

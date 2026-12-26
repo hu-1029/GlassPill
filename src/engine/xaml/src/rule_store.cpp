@@ -3,6 +3,7 @@
 #include <gp/base/log/log.h>
 #include <gp/engine/safety/guarded_call.h>
 
+#include "selector_match.h"
 #include "transition.h"
 
 #include <wil/result.h>
@@ -236,7 +237,7 @@ HRESULT RuleStore::Observe(std::string_view owner, std::wstring_view selector, R
 
 void RuleStore::Match(Observer& observer, const ElementNode& node)
 {
-    if (!Matches(observer.selector, node.handle, m_mirror))
+    if (!MatchesNode(observer.selector, node, m_mirror))
     {
         observer.tokens.erase(node.handle);
     }
@@ -261,7 +262,7 @@ void RuleStore::Match(Rule& rule, const ElementNode& node, InlineWrites* writes)
     {
         return;
     }
-    if (Matches(rule.selector, node.handle, m_mirror))
+    if (MatchesNode(rule.selector, node, m_mirror))
     {
         if (rule.hits.insert(node.handle).second)
         {

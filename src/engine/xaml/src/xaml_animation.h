@@ -17,4 +17,5 @@ void ChangeValue(const winrt::Windows::UI::Xaml::FrameworkElement& element, Prop
                  const winrt::Windows::Foundation::IInspectable& value, bool unset, TransitionSpec spec,
                  double autoWidth, std::function<void()> completed = {});
 void StopTransition(const winrt::Windows::UI::Xaml::FrameworkElement& element, PropertyId id, bool finish);
+void CancelElementTransitions(const winrt::Windows::UI::Xaml::FrameworkElement& element);
 } // namespace gp::engine::xaml::detail
