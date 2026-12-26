@@ -232,7 +232,7 @@ jobs:
             exit 1
           }
 
-      - name: 构建并运行 WiX ICE 校验（简体中文、英文）
+      - name: 构建单个多语言 MSI 并运行 WiX ICE 校验
         if: endsWith(matrix.preset, '-release')
         env:
           DOTNET_ROLL_FORWARD: Major
@@ -240,16 +240,24 @@ jobs:
           dotnet tool install --global wix --version 5.0.2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $arch = '${{ matrix.preset }}'.Split('-')[0]
-          foreach ($culture in 'zh-CN', 'en-US') {
-            & ./installer/wix/build.ps1 -Architecture $arch -Culture $culture
+          & ./installer/wix/build.ps1 -Architecture $arch
+          $packages = @(Get-ChildItem "build/${{ matrix.preset }}/msi" -Recurse -File -Filter *.msi)
+          if ($packages.Count -ne 1) { throw "Expected one $arch MSI, got $($packages.Count)" }
+          # 只打开本机架构的安装会话，验证英文环境的默认选择，不执行安装序列。
+          if ($arch -eq 'x64' -and (Get-UICulture).Name -eq 'en-US') {
+            $installer = New-Object -ComObject WindowsInstaller.Installer
+            $session = $installer.OpenPackage($packages[0].FullName, 0)
+            if ($session.Property('ProductLanguage') -ne '1033') { throw 'Expected English MSI session' }
+            Write-Output 'Verified automatic English selection'
           }
+          "msi_path=$($packages[0].FullName)" >> $env:GITHUB_ENV
 
       - name: 上传 MSI 安装包
         if: endsWith(matrix.preset, '-release')
         uses: actions/upload-artifact@v4
         with:
           name: GlassPill-${{ matrix.preset }}-msi
-          path: build/${{ matrix.preset }}/msi/*/GlassPill-*.msi
+          path: ${{ env.msi_path }}
           if-no-files-found: error
 
       - name: 运行冒烟验证
