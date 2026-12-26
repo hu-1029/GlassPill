@@ -37,14 +37,14 @@
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="GlassPill" />
     </StandardDirectory>
-    <Feature Id="Main" Title="GlassPill" Level="1" AllowAbsent="no">
-      <ComponentGroupRef Id="Application" />
-    </Feature>
     <!-- 可通过 msiexec /i ... DESKTOPSHORTCUT=1 选装，后续升级由 MSI 迁移功能状态。 -->
     <Property Id="DESKTOPSHORTCUT" Secure="yes" />
-    <Feature Id="DesktopShortcut" Title="!(loc.Settings)" Level="2">
-      <Level Value="1" Condition="DESKTOPSHORTCUT = 1" />
-      <ComponentRef Id="DesktopLink" />
+    <Feature Id="Main" Title="GlassPill" Level="1" AllowAbsent="no">
+      <ComponentGroupRef Id="Application" />
+      <Feature Id="DesktopShortcut" Title="!(loc.Settings)" Level="2">
+        <Level Value="1" Condition="DESKTOPSHORTCUT = 1" />
+        <ComponentRef Id="DesktopLink" />
+      </Feature>
     </Feature>
     <CustomActionRef Id="StartGlassPill" />
   </Package>

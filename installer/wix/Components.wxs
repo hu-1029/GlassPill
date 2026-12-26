@@ -32,7 +32,8 @@
 
     <StandardDirectory Id="DesktopFolder">
       <Component Id="DesktopLink">
-        <Shortcut Id="SettingsDesktop" Name="!(loc.Settings)" Target="[#SettingsExe]"
+        <!-- 快捷方式是可选子功能，通过必装主功能的安装目录定位设置程序，避免跨功能文件引用。 -->
+        <Shortcut Id="SettingsDesktop" Name="!(loc.Settings)" Target="[INSTALLFOLDER]GlassPillSettings.exe"
                   WorkingDirectory="INSTALLFOLDER" />
         <RegistryValue Root="HKCU" Key="Software\GlassPill\Installer" Name="DesktopShortcut"
                        Type="integer" Value="1" KeyPath="yes" />
