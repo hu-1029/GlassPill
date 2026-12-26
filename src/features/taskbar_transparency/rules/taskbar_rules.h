@@ -182,10 +182,15 @@ inline constexpr std::array<engine::xaml::ElementRule, 5> kTaskbarRulesBuild2630
      26300U, kHideOpacityActions},
 }};
 
-// 已校准 Build 不再启用通配名兜底，避免命中其他浮层中的同名元素。
+// 26300.10251 实测托盘嵌入任务栏列表。保留独立根路径，按窗口选择，避免误改其他浮层。
 inline constexpr FallbackSelectors kFallbackSelectorsBuild26300{
-    kTaskbarRulesBuild26300[0].selector, kTaskbarRulesBuild26300[1].selector, kTaskbarRulesBuild26300[2].selector,
-    kTaskbarRulesBuild26300[3].selector, kTaskbarRulesBuild26300[4].selector,
+    kTaskbarRulesBuild26300[0].selector,
+    kTaskbarRulesBuild26300[1].selector,
+    kTaskbarRulesBuild26300[2].selector,
+    L"Windows.UI.Xaml.Hosting.DesktopWindowXamlSource > Windows.UI.Xaml.Internal.RootScrollViewer > "
+    L"ScrollContentPresenter > Border > Taskbar.TaskbarFrame > Grid > Microsoft.UI.Xaml.Controls.ItemsRepeater > "
+    L"Taskbar.TaskbarExtensionElement > ContentPresenter > SystemTray.SystemTrayFrame",
+    kTaskbarRulesBuild26300[4].selector,
 };
 
 /// 按系统 Build 选择对应的任务栏 XAML 规则草案组；低于最低支持 Build 时返回空视图。

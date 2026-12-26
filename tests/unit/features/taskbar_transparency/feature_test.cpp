@@ -176,8 +176,9 @@ TEST(TaskbarTransparencyRulesTest, DraftRulesSplitByBuildAndAllSelectorsParseCle
 
     verifyGroup(rules22621, rules::kMinSupportedBuild, rules::kBuild23H2Max);
     verifyGroup(rules26100, rules::kBuild24H2Min, 0U);
+    verifyGroup(rules::GetTaskbarRulesForBuild(26300U), 26300U, 26300U);
 
-    for (const uint32_t build : {22621U, 26100U})
+    for (const uint32_t build : {22621U, 26100U, 26300U})
     {
         const auto& fallback = rules::GetFallbackSelectorsForBuild(build);
         EXPECT_TRUE(ParseSelector(fallback.backgroundFill).Ok());

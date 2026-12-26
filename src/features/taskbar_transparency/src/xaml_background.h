@@ -48,7 +48,7 @@ struct Appearance
 };
 
 using Actions = std::vector<engine::xaml::PropertyAction>;
-[[nodiscard]] Actions ElementActions(Part part, const Appearance& appearance, bool hovered);
+[[nodiscard]] Actions ElementActions(Part part, const Appearance& appearance, bool hovered, bool embedded = false);
 [[nodiscard]] Actions BackdropActions(RECT content, const Appearance& appearance, bool visible, UINT dpi);
 [[nodiscard]] Actions FullWidthBackdrop(RECT bounds, Appearance appearance, UINT dpi);
 [[nodiscard]] RECT PhysicalBounds(RECT bounds, POINT origin, UINT dpi) noexcept;
