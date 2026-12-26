@@ -37,6 +37,8 @@ function Set-Translation($Database, $Source, $Target) {
             $view.Modify(2, $record) # msiViewModifyUpdate
         }
         $view.Close()
+        # 在下一种语言重用副本前释放视图持有的数据库句柄。
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($view)
     }
 }
 
