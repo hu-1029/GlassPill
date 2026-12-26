@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>GlassPill 构建规划书 · 执行控制台</title>
+<link rel="icon" href="data:image/svg+xml;base64,__GLASSPILL_ICON__">
 <style>
 :root {
   --bg: #0f1117;
@@ -90,15 +91,7 @@ a:hover { text-decoration: underline; }
 .brand-icon {
   width: 34px;
   height: 34px;
-  border-radius: 8px;
-  background: linear-gradient(135deg, #4c8dff, #7b61ff);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  font-weight: 700;
-  font-size: 16px;
-  box-shadow: 0 2px 10px rgba(76, 141, 255, 0.35);
+  flex-shrink: 0;
 }
 .brand-title {
   font-size: 17px;
@@ -639,7 +632,7 @@ a:hover { text-decoration: underline; }
 <header class="topbar">
   <div class="topbar-row">
     <div class="brand">
-      <div class="brand-icon">GP</div>
+      <img class="brand-icon" src="data:image/svg+xml;base64,__GLASSPILL_ICON__" alt="">
       <div>
         <div class="brand-title">GlassPill 构建规划书 · 执行控制台</div>
         <div class="brand-sub" id="generatedInfo">对标 StartAllBack · 五层模块化原生架构</div>

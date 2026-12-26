@@ -203,7 +203,9 @@ $payload = [ordered]@{
 $json = ConvertTo-Json -InputObject $payload -Depth 10 -Compress
 $safeJson = $json.Replace('</', '<\/')
 
-$templateHtml = Read-Utf8 $templatePath
+# Embed the logo so the standalone desktop copy works outside the repository.
+$icon = [Convert]::ToBase64String($utf8NoBom.GetBytes((Read-Utf8 (Join-Path $repoRoot 'logo\glasspill.svg'))))
+$templateHtml = (Read-Utf8 $templatePath).Replace('__GLASSPILL_ICON__', $icon)
 $finalHtml = $templateHtml.Replace('__ROADMAP_JSON_PAYLOAD__', $safeJson)
 
 [System.IO.File]::WriteAllText($outputPath, $finalHtml, $utf8NoBom)

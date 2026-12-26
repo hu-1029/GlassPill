@@ -9,6 +9,7 @@ gp_add_executable(
     VERSION_DESCRIPTION "GlassPill Settings"
     SOURCES
         settings.manifest
+        settings.rc
         src/cli.cpp
         src/main.cpp
         src/page_registry.cpp
@@ -40,5 +41,6 @@ gp_add_executable(
         user32
 )
 
-target_include_directories(gp_settings PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/pages")
+target_include_directories(gp_settings PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/pages" "${PROJECT_SOURCE_DIR}/resources/icons")
+set_property(SOURCE settings.rc APPEND PROPERTY OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/resources/icons/tray_light.ico")
 gp_embed_i18n(gp_settings)

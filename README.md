@@ -1,4 +1,4 @@
-# GlassPill
+# <img src="logo/glasspill-horizontal.svg" width="296" alt="GlassPill">
 
 对标 StartAllBack 的 Windows 11 外观增强套件（工作代号）。
 
