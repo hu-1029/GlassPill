@@ -302,11 +302,11 @@ void ChangeValue(const x::FrameworkElement& element, PropertyId id, const x::Dep
         }
         else if (id == PropertyId::Margin)
         {
-            layout.operator()<x::Thickness>();
+            layout.template operator()<x::Thickness>();
         }
         else if (id == PropertyId::CornerRadius)
         {
-            layout.operator()<x::CornerRadius>();
+            layout.template operator()<x::CornerRadius>();
         }
         else
         {
