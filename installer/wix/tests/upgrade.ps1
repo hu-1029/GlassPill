@@ -75,12 +75,14 @@ function Invoke-Package([string]$Package, [string]$Step, [string]$Mode='i', [int
     $log = "$work\$Step.log"
     $ui = switch ($Step) {
         'upgrade'  { '/qf' }
+        'remove-basic' { '/qb' }
         'rollback' { '/qn ADDLOCAL=Main REMOVE=DesktopShortcut' }
         default    { '/qn' }
     }
     $result = Start-Process msiexec.exe -ArgumentList "/$Mode `"$Package`" $ui /norestart /L*v! `"$log`"" -PassThru
     $limit = [DateTime]::UtcNow.AddSeconds(60)
     while (!$result.WaitForExit(200)) {
+        if ($Step -eq 'remove-basic') { [System.Windows.Forms.Application]::DoEvents() }
         if ([DateTime]::UtcNow -gt $limit) {
             Select-String -LiteralPath $log -Pattern 'EmbeddedUI|Doing action:|FilesInUse|RESTART MANAGER|Error [0-9]{4}|Skipping action: Prepare|EEUI|1607|Return value 3' |
                 Select-Object -Last 52 | ForEach-Object { $_.Line }
@@ -97,6 +99,12 @@ function Invoke-Package([string]$Package, [string]$Step, [string]$Mode='i', [int
             if (!(Select-String -LiteralPath $log -SimpleMatch $entry -Quiet)) { throw "Missing $entry" }
         }
         Write-Output 'Verified full UI with REMOVE=DesktopShortcut, without dismissing any file-in-use dialog'
+    }
+    if ($Step -eq 'remove-basic') {
+        foreach ($entry in 'UILevel = 3','Doing action: PrepareUninstall','Doing action: StageLoader',
+                           'Doing action: RemoveDuplicateFiles','Doing action: FinishUninstall') {
+            if (!(Select-String -LiteralPath $log -SimpleMatch $entry -Quiet)) { throw "Missing $entry" }
+        }
     }
     Write-Output "$Step exit code $($result.ExitCode)"
 }
@@ -192,26 +200,43 @@ try {
     if ($module -ne [IntPtr]::Zero) { [Runtime.InteropServices.NativeLibrary]::Free($module) }
 }
 # 用无入口点的测试映像占住真实安装路径，独立卸载期间保持映射。
-Copy-Item -LiteralPath "$work\GlassLoader.dll" -Destination "$installed\$active" -Force
-$module = [Runtime.InteropServices.NativeLibrary]::Load("$installed\$active")
-try {
-    Invoke-Package $Msi 'remove-upgrade' 'x'
-    if ((Get-ProductState $newCode) -ne -1 -or (Test-Path $cache)) {
-        throw 'Product or cache survived standalone uninstall'
-    }
-    foreach ($file in 'GlassPill.exe','GlassPillSettings.exe',$active) {
-        if (Test-Path "$installed\$file") { throw "Uninstall left $file" }
-    }
-    if (Test-Path $installed) {
-        $pending = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager').PendingFileRenameOperations
-        foreach ($entry in Get-ChildItem -LiteralPath $installed -Force) {
-            if ($entry.Name -notmatch '^GlassLoader\.old\.\d+\.dll$' -or
-                !($pending | Where-Object { $_.EndsWith($entry.FullName) })) {
-                throw "Unexpected uninstall residue: $entry"
+function Test-MappedRemoval([string]$step, [string]$package) {
+    Copy-Item -LiteralPath "$work\GlassLoader.dll" -Destination "$installed\$active" -Force
+    $module = [Runtime.InteropServices.NativeLibrary]::Load("$installed\$active")
+    try {
+        Invoke-Package $package $step 'x'
+        if ((Get-ProductState $newCode) -ne -1 -or (Test-Path $cache)) {
+            throw 'Product or cache survived standalone uninstall'
+        }
+        foreach ($file in 'GlassPill.exe','GlassPillSettings.exe',$active) {
+            if (Test-Path "$installed\$file") { throw "Uninstall left $file" }
+        }
+        if (Test-Path $installed) {
+            $pending = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager').PendingFileRenameOperations
+            foreach ($entry in Get-ChildItem -LiteralPath $installed -Force) {
+                if ($entry.Name -notmatch '^GlassLoader\.old\.\d+\.dll$' -or
+                    !($pending | Where-Object { $_.EndsWith($entry.FullName) })) {
+                    throw "Unexpected uninstall residue: $entry"
+                }
             }
         }
+        Write-Output 'Verified standalone uninstall with a mapped DLL and no restart request'
+    } finally {
+        [Runtime.InteropServices.NativeLibrary]::Free($module)
     }
-    Write-Output 'Verified standalone uninstall with a mapped DLL and no restart request'
+}
+Test-MappedRemoval 'remove-upgrade' $Msi
+
+# 模拟系统从已安装产品发起的基础 UI 卸载。占用进程必须有可见窗口，否则
+# InstallValidate 可能根本不提示。禁止自动点击忽略，出现模态窗口就超时失败。
+Invoke-Package $Msi 'install-basic'
+Add-Type -AssemblyName System.Windows.Forms
+$window = [System.Windows.Forms.Form]::new()
+try {
+    $window.Text = 'GlassPill loader mapping test'
+    $window.Show()
+    [System.Windows.Forms.Application]::DoEvents()
+    Test-MappedRemoval 'remove-basic' $newCode
 } finally {
-    [Runtime.InteropServices.NativeLibrary]::Free($module)
+    $window.Dispose()
 }

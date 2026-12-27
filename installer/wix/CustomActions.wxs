@@ -43,7 +43,11 @@
       <Custom Action="PrepareUpgrade" Before="InstallValidate" Condition="$(var.Upgrading)" />
       <Custom Action="PlanLoaderUpgrade" Before="PrepareUninstall" Condition="($(var.Upgrading)) OR (Installed AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE)" />
       <Custom Action="RestoreLoader" Before="StageLoader" Condition="($(var.Upgrading)) OR (Installed AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE)" />
+      <?ifdef LegacyLoader ?>
       <Custom Action="StageLoader" Before="RemoveFiles" Condition="($(var.Upgrading)) OR (Installed AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE)" />
+      <?else?>
+      <Custom Action="StageLoader" Before="RemoveDuplicateFiles" Condition="($(var.Upgrading)) OR (Installed AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE)" />
+      <?endif?>
       <Custom Action="RetireLoader" After="InstallFiles" Condition="($(var.Upgrading)) OR (Installed AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE)" />
       <Custom Action="StartGlassPill" After="InstallFinalize"
               Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED AND &amp;Main = 3" />

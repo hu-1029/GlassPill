@@ -10,12 +10,20 @@
         <?ifdef LegacyLoader ?>
         <File Id="LoaderDll" Name="GlassLoader.dll" Source="$(var.BinDir)\GlassLoader.dll" KeyPath="yes" />
         <?else?>
-        <File Id="LoaderDll" Name="GlassLoader.$(var.Version).dll" Source="$(var.BinDir)\GlassLoader.dll" KeyPath="yes" />
+        <!-- 系统卸载入口可能禁用嵌入 UI。File 表只管理不会被 Explorer 映射的源文件，
+             由 DuplicateFiles 创建运行副本，卸载时在 RemoveDuplicateFiles 之前先暂存。 -->
+        <File Id="LoaderDll" Name="GlassLoader.$(var.Version).bin" Source="$(var.BinDir)\GlassLoader.dll" KeyPath="yes">
+          <CopyFile Id="ActiveLoader" DestinationDirectory="INSTALLFOLDER" DestinationName="GlassLoader.$(var.Version).dll" />
+        </File>
         <?endif?>
         <RegistryKey Root="HKLM" Key="SOFTWARE\Classes\CLSID\$(var.LoaderClsid)">
           <RegistryValue Type="string" Value="GlassPill Loader" />
           <RegistryKey Key="InprocServer32">
+            <?ifdef LegacyLoader ?>
             <RegistryValue Type="string" Value="[#LoaderDll]" />
+            <?else?>
+            <RegistryValue Type="string" Value="[INSTALLFOLDER]GlassLoader.$(var.Version).dll" />
+            <?endif?>
             <RegistryValue Name="ThreadingModel" Type="string" Value="Apartment" />
           </RegistryKey>
         </RegistryKey>
