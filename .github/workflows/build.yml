@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      release_dry_run:
+        description: "仅演练发布时填写版本号，如 0.1.0（不签名、不创建草稿）"
+        type: string
+        required: false
       run_integration:
         description: "运行需联网的可选集成测试 (label: integration)"
         required: false
@@ -12,11 +16,21 @@ on:
         type: boolean
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.release_dry_run != '' }}
   cancel-in-progress: true
 
 jobs:
+  release-preview:
+    if: github.event_name == 'workflow_dispatch' && inputs.release_dry_run != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release.yml
+    with:
+      version: ${{ inputs.release_dry_run }}
+      dry_run: true
+
   lint:
+    if: github.event_name != 'workflow_dispatch' || inputs.release_dry_run == ''
     name: Lint (依赖铁律与格式检查)
     runs-on: windows-latest
     env:
@@ -64,6 +78,7 @@ jobs:
           & ./scripts/tests/test_boot_timeline.ps1
           & ./scripts/tests/test_restart_explorer.ps1
           & ./scripts/tests/test_measure_perf.ps1
+          & ./scripts/tests/test_release.ps1
 
       - name: 安装固定版本 clang-format (18.x)
         run: python -m pip install --quiet "clang-format==18.*"
@@ -96,6 +111,7 @@ jobs:
           Write-Output "所有 C++ 文件格式检查通过。"
 
   build:
+    if: github.event_name != 'workflow_dispatch' || inputs.release_dry_run == ''
     name: Build (${{ matrix.preset }})
     runs-on: windows-latest
     env:

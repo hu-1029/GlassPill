@@ -1,0 +1,195 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号，与 resources/version/version.json 一致（例如 0.1.0）'
+        required: true
+        type: string
+      dry_run:
+        description: '无签名演练，仅上传 Actions 产物'
+        type: boolean
+        default: true
+  # 允许 Build 在尚未合入默认分支时调用同一条发布流水线。
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      dry_run:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      mode: ${{ steps.version.outputs.mode }}
+      status: ${{ steps.version.outputs.status }}
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: version
+        name: 核对版本与签名策略
+        env:
+          REQUESTED: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
+          SIGN_MODE: ${{ inputs.dry_run && 'none' || vars.GP_SIGN_MODE || 'none' }}
+        run: |
+          $info = Get-Content resources/version/version.json -Raw | ConvertFrom-Json
+          $version = "$($info.major).$($info.minor).$($info.patch)"
+          if ($env:REQUESTED -cne "v$version" -and $env:REQUESTED -cne $version) {
+            throw "Expected version $version"
+          }
+          if ($env:SIGN_MODE -cnotin 'none', 'azure-trusted-signing', 'cloud-kms') {
+            throw 'Unsupported CI signing mode'
+          }
+          $status = if ($env:SIGN_MODE -eq 'none') { 'unsigned' } else { 'signed' }
+          "tag=v$version" >> $env:GITHUB_OUTPUT
+          "mode=$env:SIGN_MODE" >> $env:GITHUB_OUTPUT
+          "status=$status" >> $env:GITHUB_OUTPUT
+          "### GlassPill v$version.$env:GITHUB_RUN_NUMBER ($status)" >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python tools/check_deps/check_deps.py
+      - run: python -m unittest discover tools/check_deps/tests -v
+      - run: python -m unittest discover scripts/tests -v
+      - shell: powershell
+        run: |
+          & ./scripts/tests/test_boot_timeline.ps1
+          & ./scripts/tests/test_restart_explorer.ps1
+          & ./scripts/tests/test_measure_perf.ps1
+          & ./scripts/tests/test_release.ps1
+
+  build:
+    needs: check
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - preset: x64-release
+            arch: amd64
+          - preset: arm64-release
+            arch: amd64_arm64
+    env:
+      VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/.vcpkg-cache,readwrite"
+      PRESET: ${{ matrix.preset }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - uses: actions/cache@v4
+        with:
+          path: .vcpkg-cache
+          key: vcpkg-${{ runner.os }}-${{ matrix.preset }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+      - run: |
+          New-Item -ItemType Directory -Force .vcpkg-cache | Out-Null
+          "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" >> $env:GITHUB_ENV
+      - run: cmake --preset $env:PRESET
+      - run: cmake --build --preset $env:PRESET
+      # ARM64 是交叉编译预设，全部 unit 用例在原生 x64 上执行。
+      - if: matrix.preset == 'x64-release'
+        run: ctest --preset x64-release --no-tests=error
+      - if: matrix.preset == 'x64-release'
+        run: python tests/unit/tools/sym_probe/test_cli.py build/x64-release/bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.preset }}
+          path: |
+            build/${{ matrix.preset }}/bin/GlassPill.exe
+            build/${{ matrix.preset }}/bin/GlassPillSettings.exe
+            build/${{ matrix.preset }}/bin/GlassLoader.dll
+            build/${{ matrix.preset }}/bin/GlassPillInstallerActions.dll
+            build/${{ matrix.preset }}/bin/*.pdb
+          if-no-files-found: error
+          retention-days: 3
+
+  package:
+    needs: [check, build]
+    runs-on: windows-latest
+    env:
+      DOTNET_ROLL_FORWARD: Major
+      GP_SIGN_MODE: ${{ needs.check.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: x64-release
+          path: build/x64-release/bin
+      - uses: actions/download-artifact@v4
+        with:
+          name: arm64-release
+          path: build/arm64-release/bin
+      - run: dotnet tool install --global wix --version 5.0.2
+      - if: env.GP_SIGN_MODE == 'azure-trusted-signing'
+        run: |
+          nuget install Microsoft.ArtifactSigning.Client -Version 1.0.151 -ExcludeVersion -OutputDirectory $env:RUNNER_TEMP -NonInteractive
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $dll = Get-Item "$env:RUNNER_TEMP/Microsoft.ArtifactSigning.Client/bin/x64/Azure.CodeSigning.Dlib.dll"
+          "GP_SIGN_DLIB=$($dll.FullName)" >> $env:GITHUB_ENV
+      - if: env.GP_SIGN_MODE == 'cloud-kms'
+        run: dotnet tool install --global AzureSignTool --version 7.0.1
+      - name: 签名内部文件、构建和签名 MSI、归档及计算 SHA-256
+        env:
+          AZURE_TENANT_ID: ${{ env.GP_SIGN_MODE != 'none' && secrets.AZURE_TENANT_ID || '' }}
+          AZURE_CLIENT_ID: ${{ env.GP_SIGN_MODE != 'none' && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ env.GP_SIGN_MODE != 'none' && secrets.AZURE_CLIENT_SECRET || '' }}
+          GP_SIGN_ENDPOINT: ${{ env.GP_SIGN_MODE == 'azure-trusted-signing' && secrets.GP_SIGN_ENDPOINT || '' }}
+          GP_SIGN_ACCOUNT: ${{ env.GP_SIGN_MODE == 'azure-trusted-signing' && secrets.GP_SIGN_ACCOUNT || '' }}
+          GP_SIGN_PROFILE: ${{ env.GP_SIGN_MODE == 'azure-trusted-signing' && secrets.GP_SIGN_PROFILE || '' }}
+          GP_KEY_VAULT_URL: ${{ env.GP_SIGN_MODE == 'cloud-kms' && secrets.GP_KEY_VAULT_URL || '' }}
+          GP_KEY_VAULT_CERTIFICATE: ${{ env.GP_SIGN_MODE == 'cloud-kms' && secrets.GP_KEY_VAULT_CERTIFICATE || '' }}
+        run: |
+          ./scripts/release/package.ps1
+          $assets = Get-ChildItem build/release -Directory
+          "ASSETS=$($assets.FullName)" >> $env:GITHUB_ENV
+          Set-Location $assets.FullName
+          if ((Get-Content SHA256SUMS.txt).Count -ne 6) { throw 'Expected six release assets' }
+          & "$env:ProgramFiles/Git/usr/bin/sha256sum.exe" --strict -c SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GlassPill-${{ needs.check.outputs.tag }}-${{ needs.check.outputs.status }}
+          path: ${{ env.ASSETS }}
+          if-no-files-found: error
+          compression-level: 0
+
+  draft:
+    if: github.event_name == 'push' || !inputs.dry_run
+    needs: [check, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+      STATUS: ${{ needs.check.outputs.status }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: GlassPill-${{ needs.check.outputs.tag }}-${{ needs.check.outputs.status }}
+          path: assets
+      - name: 复核附件并创建草稿
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd assets
+          sha256sum --strict -c SHA256SUMS.txt
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" \
+            --title "GlassPill $TAG ($STATUS)" --notes "Authenticode: $STATUS. Commit: $GITHUB_SHA" \
+            ./*.msi ./*.zip SHA256SUMS.txt

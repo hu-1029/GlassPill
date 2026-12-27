@@ -26,6 +26,11 @@ CMakeUserPresets.json
 *.ipdb
 *.aps
 
+# 本地签名材料
+*.pfx
+*.p12
+*.key
+
 # 日志与临时文件
 *.log
 *.tmp
