@@ -42,7 +42,8 @@ class UpdateService
                                                               std::stop_token stopToken = {}) noexcept;
 
     /// 仅允许启动本实例最近校验通过的包。成功表示已启动 msiexec。
-    [[nodiscard]] HRESULT LaunchInstaller(std::wstring_view msiPath, bool silent = false) const noexcept;
+    [[nodiscard]] HRESULT LaunchInstaller(std::wstring_view msiPath, bool silent = false,
+                                          std::stop_token stopToken = {}) const noexcept;
 
   private:
     std::wstring m_publisher;

@@ -97,6 +97,8 @@ jobs:
           New-Item -ItemType Directory -Force .vcpkg-cache | Out-Null
           "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" >> $env:GITHUB_ENV
       - run: cmake --preset $env:PRESET
+        env:
+          GP_UPDATE_PUBLISHER: ${{ vars.GP_UPDATE_PUBLISHER }}
       - run: cmake --build --preset $env:PRESET
       # ARM64 是交叉编译预设，全部 unit 用例在原生 x64 上执行。
       - if: matrix.preset == 'x64-release'

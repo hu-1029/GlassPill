@@ -14,6 +14,7 @@ gp_add_test(
         "${_settings_root}/src/settings_shell.cpp"
         "${_settings_root}/src/shared_state_reader.cpp"
         "${_settings_root}/pages/about/about_page.cpp"
+        "${_settings_root}/pages/about/update_panel.cpp"
         "${_settings_root}/pages/diagnostics/diagnostics_page.cpp"
         "${_settings_root}/pages/general/general_page.cpp"
         "${_settings_root}/pages/taskbar_transparency/taskbar_transparency_page.cpp"
@@ -32,6 +33,7 @@ gp_add_test(
         gp::contracts_settings
         gp::services_autostart
         gp::services_registration
+        gp::services_updater
         gp::ui_framework
         WIL::WIL
         advapi32

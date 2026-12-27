@@ -30,6 +30,7 @@ gp_add_executable(
         gp::services_injector
         gp::services_registration
         gp::services_symbol_resolver
+        gp::services_updater
         dwmapi
         psapi
         shell32

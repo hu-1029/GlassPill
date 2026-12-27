@@ -17,6 +17,7 @@
 #include <gp/services/registration/lifecycle.h>
 #include <gp/services/registration/registration.h>
 #include <gp/services/symbol_resolver/request_processor.h>
+#include <gp/services/updater/client.h>
 #include <gp/version.h>
 
 #include "cli.h"
@@ -359,7 +360,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         return HandleRegistrationCommand(cli.action == HostCommandAction::Register);
     }
 
-    const gp::base::config::ConfigStore store(
+    gp::base::config::ConfigStore store(
         gp::base::config::CreateRegistryBackend(HKEY_CURRENT_USER, gp::contracts::ids::kRegistryRoot));
     const auto readLanguage = [&store] {
         const auto language = store.Get(gp::contracts::settings::general::kLanguage);
@@ -502,6 +503,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 
     TrayIconCallbacks trayCallbacks;
     trayCallbacks.onBeforeMenu = refreshLanguage;
+    trayCallbacks.hasUpdate = [&store] { return gp::services::updater::HasUpdateHint(store); };
     trayCallbacks.onOpenSettings = [&messageWindow] { LaunchSettingsApp(messageWindow.BroadcastHwnd()); };
     trayCallbacks.onTogglePause = [](bool paused) {
         const auto cmd = paused ? gp::contracts::ipc::HostCommand::StopAllFeatures
@@ -545,6 +547,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     (void)::SetProcessWorkingSetSize(::GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
 
     GP_LOG_INFO("host", "GlassPill host started (version={}, autostart={})", GP_VERSION_STRING, cli.autostart);
+    gp::services::updater::BackgroundChecks updates;
+    const HRESULT updateHr = updates.Start(store);
+    if (FAILED(updateHr))
+        GP_LOG_WARN("host", "failed to schedule update check: 0x{:08X}", static_cast<DWORD>(updateHr));
     const int exitCode = eventLoop.Run();
     symbolResolver.Stop();
     trayIcon.Destroy();

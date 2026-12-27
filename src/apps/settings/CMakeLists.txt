@@ -16,6 +16,7 @@ gp_add_executable(
         src/settings_shell.cpp
         src/shared_state_reader.cpp
         pages/about/about_page.cpp
+        pages/about/update_panel.cpp
         pages/diagnostics/diagnostics_page.cpp
         pages/general/general_page.cpp
         pages/taskbar_transparency/taskbar_transparency_page.cpp
@@ -34,6 +35,7 @@ gp_add_executable(
         gp::contracts_settings
         gp::services_autostart
         gp::services_registration
+        gp::services_updater
         gp::ui_framework
         WIL::WIL
         rstrtmgr

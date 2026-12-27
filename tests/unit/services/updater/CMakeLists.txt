@@ -3,8 +3,11 @@ find_package(nlohmann_json CONFIG REQUIRED)
 gp_add_test(
     NAME services_updater
     SOURCES
+        client_test.cpp
         updater_test.cpp
     DEPS
+        gp::contracts_settings
+        gp::build_version
         gp::services_updater
         nlohmann_json::nlohmann_json
 )

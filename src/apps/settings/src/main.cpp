@@ -12,6 +12,7 @@
 #include <gp/ui/framework/metrics.h>
 #include <gp/version.h>
 
+#include "about/update_panel.h"
 #include "app_context.h"
 #include "cli.h"
 #include "page_registry.h"
@@ -88,7 +89,7 @@ int RunSelfTest() noexcept
             return 1;
         }
         shell.RunSelfTestLayout();
-        return 0;
+        return gp::apps::settings::SelfTestUpdatePanel(context) ? 0 : 1;
     }
     catch (...)
     {

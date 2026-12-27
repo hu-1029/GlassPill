@@ -11,6 +11,14 @@
 
 默认不配置证书。仓库 Settings → Secrets and variables → Actions 的 **Variables** 中 `GP_SIGN_MODE` 未设或为 `none` 时，附件名和草稿标题标明 `unsigned`。其他云端模式缺配置或签名、时间戳、验签失败都会中断。只在 **Secrets** 填写下文的云端参数，禁止把凭据写入 YAML、命令历史、日志或源码。正式对外发布前核对发布者和证书链。
 
+## 启用稳定版自动更新
+
+正式构建前，将 Actions 仓库变量 `GP_UPDATE_PUBLISHER` 设为最终 MSI 签名证书使用者的完整通用名称（CN），例如证书主题中 CN 字段的值。Release 工作流在编译时将它固定到客户端。已有客户端只接受与自身配置匹配的发布者，换证前请核对 CN。未配置时可以检查更新，不能下载和启动安装。请勿给 unsigned 构建发布更新清单。
+
+创建签名版 Release 草稿后，按 [清单示例](../../src/services/updater/README.md) 填写 `manifest.json` 并作为同名附件加入草稿。使用最终签名 MSI 的四段版本、下载地址、字节数和 SHA-256，填写中英文更新说明。发布前核对两个架构的下载链接与 `SHA256SUMS.txt`。客户端默认访问 `https://github.com/hu-1029/GlassPill/releases/latest/download/manifest.json`，因此应将这份稳定版设为最新发布。清单缺失或不可访问会显示检查失败。
+
+本地构建可在 CMake 配置时传入 `-DGP_UPDATE_PUBLISHER=证书通用名称` 和 `-DGP_UPDATE_MANIFEST_URL=https://example.org/manifest.json`。客户端只接受 HTTPS。设置中心的手动检查独立于后台开关与 24 小时冷却。
+
 ## 发布前核对许可证和源码
 
 GlassPill 采用 [GPL-3.0-only](../../LICENSE)。在 Release 草稿中注明构建提交和构建号，并在二进制下载位置提供完整对应源码的下载链接，无需额外付费。核对源码包含该版本所需的构建和安装脚本、依赖信息及必要的依赖源码。检查安装目录和便携 ZIP 中的许可证与第三方声明。符号包仅供调试，不能替代源码。

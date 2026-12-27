@@ -18,6 +18,7 @@ namespace gp::apps::host
 struct TrayIconCallbacks
 {
     std::function<void()> onBeforeMenu;
+    std::function<bool()> hasUpdate;
     std::function<void()> onOpenSettings;
     std::function<void(bool paused)> onTogglePause;
     std::function<void()> onReload;

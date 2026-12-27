@@ -10,6 +10,7 @@
 #include <gp/version.h>
 
 #include "about/about_page.h"
+#include "about/update_panel.h"
 #include "app_context.h"
 #include "cli.h"
 #include "diagnostics/diagnostics_page.h"
@@ -114,6 +115,19 @@ TEST(SettingsAppTest, PageRegistryOrderAndSelfTestLayoutSucceed)
     EXPECT_EQ(shell.ActiveIndex(), 0U);
 
     shell.RunSelfTestLayout();
+}
+
+TEST(SettingsAppTest, UpdateViewsWorkOfflineInBothLanguages)
+{
+    ConfigStore store(CreateMemoryBackend());
+    AppContext context;
+    context.configStore = &store;
+    context.interactive = false;
+    for (const auto language : {LanguagePreference::ZhCN, LanguagePreference::EnUS})
+    {
+        ASSERT_EQ(I18n::Global().LoadFromResources(nullptr, language), S_OK);
+        EXPECT_TRUE(gp::apps::settings::SelfTestUpdatePanel(context));
+    }
 }
 
 void ExpectStatusCard(const gp::ui::framework::Element& root, std::wstring_view title, std::wstring_view expected)

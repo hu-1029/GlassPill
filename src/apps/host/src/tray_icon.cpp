@@ -335,8 +335,10 @@ void TrayIcon::ShowContextMenu(POINT anchor) noexcept
         return;
     }
 
-    (void)::AppendMenuW(menu.get(), MF_STRING, kMenuOpenSettings,
-                        base::i18n::GetString("host.tray.open_settings").c_str());
+    const bool available = m_callbacks.hasUpdate && m_callbacks.hasUpdate();
+    (void)::AppendMenuW(
+        menu.get(), MF_STRING, kMenuOpenSettings,
+        base::i18n::GetString(available ? "host.tray.update_available" : "host.tray.open_settings").c_str());
     (void)::AppendMenuW(menu.get(), MF_SEPARATOR, 0U, nullptr);
     (void)::AppendMenuW(menu.get(), MF_STRING | (IsEffectsPaused() ? MF_CHECKED : MF_UNCHECKED), kMenuTogglePause,
                         base::i18n::GetString("host.tray.pause_effects").c_str());

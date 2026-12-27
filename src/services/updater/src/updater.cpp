@@ -206,13 +206,13 @@ catch (...)
     return Fail(E_FAIL);
 }
 
-HRESULT UpdateService::LaunchInstaller(std::wstring_view msiPath, bool silent) const noexcept
+HRESULT UpdateService::LaunchInstaller(std::wstring_view msiPath, bool silent, std::stop_token stopToken) const noexcept
 try
 {
     if (msiPath.empty() || msiPath != m_verifiedPath || msiPath.find(L'"') != std::wstring_view::npos)
         return E_ACCESSDENIED;
     wil::unique_hfile lock;
-    RETURN_IF_FAILED(VerifyPackage(m_verifiedPath, m_verifiedHash, m_publisher, lock, {}));
+    RETURN_IF_FAILED(VerifyPackage(m_verifiedPath, m_verifiedHash, m_publisher, lock, stopToken));
     return StartMsi(m_verifiedPath, lock.get(), silent);
 }
 CATCH_RETURN()
