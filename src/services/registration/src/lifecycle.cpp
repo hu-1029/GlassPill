@@ -1,6 +1,7 @@
 #include <gp/base/core/error.h>
 #include <gp/contracts/ids/ids.h>
 #include <gp/services/registration/lifecycle.h>
+#include <gp/version.h>
 
 #include <wil/resource.h>
 #include <wil/result.h>
@@ -95,6 +96,64 @@ HRESULT RemoveTree(const fs::path& path)
     return result;
 }
 } // namespace
+
+bool IsLoaderFileName(std::wstring_view name) noexcept
+{
+    if (name == ids::kLoaderDllName)
+    {
+        return true;
+    }
+    constexpr std::wstring_view prefix = L"GlassLoader.";
+    if (!name.starts_with(prefix))
+    {
+        return false;
+    }
+    name.remove_prefix(prefix.size());
+    for (int i = 0; i < 4; ++i)
+    {
+        const auto end = name.find(L'.');
+        if (!end || end > 5 || (end > 1 && name.front() == L'0'))
+        {
+            return false;
+        }
+        unsigned part = 0;
+        for (const auto ch : name.substr(0, end))
+        {
+            if (ch < L'0' || ch > L'9')
+            {
+                return false;
+            }
+            part = part * 10 + static_cast<unsigned>(ch - L'0');
+        }
+        if (part > 65535)
+        {
+            return false;
+        }
+        name.remove_prefix(end + 1);
+    }
+    return name == L"dll";
+}
+
+std::wstring ResolveLoaderPath(std::wstring_view directory) noexcept
+try
+{
+    if (directory.empty())
+    {
+        return {};
+    }
+    const fs::path root(directory);
+    const auto versioned = root / (L"GlassLoader." GP_VERSION_WSTRING L".dll");
+    const auto flags = ::GetFileAttributesW(versioned.c_str());
+    if (flags == INVALID_FILE_ATTRIBUTES && Missing(::GetLastError()))
+    {
+        return (root / ids::kLoaderDllName).native();
+    }
+    return (flags & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ? std::wstring{} : versioned.native();
+}
+catch (...)
+{
+    return {};
+}
 
 HRESULT CleanupRetiredLoaders(std::wstring_view directory) noexcept
 try

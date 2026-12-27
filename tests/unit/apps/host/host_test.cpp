@@ -79,14 +79,11 @@ TEST(HostCliTest, ParsesAllSupportedFlagsAndIgnoresUnknownOnes)
         EXPECT_EQ(options.action, HostCommandAction::PrepareUninstall);
         EXPECT_TRUE(options.deferCleanup);
         EXPECT_FALSE(options.purgeUserData);
-        EXPECT_FALSE(options.restartExplorer);
         EXPECT_EQ(MapCliToForwardCommand(options), HostMessageCommand::None);
         const wchar_t* finish[]{L"GlassPill.exe", L"/finish-uninstall", L"/purge-user-data"};
         const auto cleanup = ParseHostCommandLine(3, finish);
         EXPECT_EQ(cleanup.action, HostCommandAction::FinishUninstall);
         EXPECT_TRUE(cleanup.purgeUserData);
-        const wchar_t* restart[]{L"GlassPill.exe", L"/postupgrade", L"/restart-explorer"};
-        EXPECT_TRUE(ParseHostCommandLine(3, restart).restartExplorer);
     }
     {
         const std::array<const wchar_t*, 2U> argv = {L"GlassPill.exe", L"/prepare-upgrade"};

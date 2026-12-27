@@ -7,7 +7,11 @@
                        Name="Build_$(var.Release)" Type="string" Value="$(var.Build)" />
       </Component>
       <Component Id="Loader" Bitness="always64">
-        <File Id="LoaderDll" Source="$(var.BinDir)\GlassLoader.dll" KeyPath="yes" />
+        <?ifdef LegacyLoader ?>
+        <File Id="LoaderDll" Name="GlassLoader.dll" Source="$(var.BinDir)\GlassLoader.dll" KeyPath="yes" />
+        <?else?>
+        <File Id="LoaderDll" Name="GlassLoader.$(var.Version).dll" Source="$(var.BinDir)\GlassLoader.dll" KeyPath="yes" />
+        <?endif?>
         <RegistryKey Root="HKLM" Key="SOFTWARE\Classes\CLSID\$(var.LoaderClsid)">
           <RegistryValue Type="string" Value="GlassPill Loader" />
           <RegistryKey Key="InprocServer32">

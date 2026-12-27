@@ -2,6 +2,8 @@
 #include <gp/base/os/paths.h>
 #include <gp/contracts/ids/ids.h>
 
+#include "installed_loader.h"
+
 #include <atomic>
 #include <iterator>
 #include <msiquery.h>
@@ -57,7 +59,8 @@ bool OnlyLoaderInUse()
     }
     const auto host = os::JoinPath(root.Value(), L"GlassPill", ids::kHostExeName);
     const auto settings = os::JoinPath(root.Value(), L"GlassPill", ids::kSettingsExeName);
-    const auto loader = os::JoinPath(root.Value(), L"GlassPill", ids::kLoaderDllName);
+    const auto directory = os::JoinPath(root.Value(), L"GlassPill");
+    const auto loader = os::JoinPath(directory, gp::installer::InstalledLoaderName(directory));
     PCWSTR apps[]{host.c_str(), settings.c_str()};
     PCWSTR dll[]{loader.c_str()};
     // 只查询，不请求关闭任何进程。任一 EXE 仍被占用或查询失败均保留系统提示。
@@ -87,8 +90,8 @@ try
                 preparing = true;
             }
             // RemoveExistingProducts 在 InstallInitialize 后还会进入旧产品的 InstallValidate。
-            // 直到外层开始计划改名才结束这段保护，不能在第一次校验后恢复提示。
-            else if (action == L"PlanLoaderUpgrade" || action == L"InstallFinalize")
+            // 直到外层开始暂存才结束这段保护，不能在第一次校验后恢复提示。
+            else if (action == L"StageLoader" || action == L"InstallFinalize")
             {
                 preparing = false;
             }

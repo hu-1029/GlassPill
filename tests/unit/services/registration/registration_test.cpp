@@ -4,6 +4,7 @@
 #include <gp/contracts/ids/ids.h>
 #include <gp/services/registration/lifecycle.h>
 #include <gp/services/registration/registration.h>
+#include <gp/version.h>
 
 #include <gtest/gtest.h>
 #include <wil/resource.h>
@@ -95,6 +96,19 @@ class RegistrationTest : public testing::Test
     std::wstring m_clsidStr;
 };
 
+TEST(LoaderLifecycleTest, OnlyCanonicalLoaderNamesCanBeRetired)
+{
+    using gp::services::registration::IsLoaderFileName;
+    EXPECT_TRUE(IsLoaderFileName(L"GlassLoader.dll"));
+    EXPECT_TRUE(IsLoaderFileName(L"GlassLoader.0.1.0.65535.dll"));
+    for (const auto name : {L"GlassLoader.1.2.3.dll", L"GlassLoader.0.1.0.65536.dll", L"GlassLoader.01.1.0.2.dll",
+                            L"GlassLoader.pending.42.dll", L"GlassLoader.old.134100001234567891.dll",
+                            L"..\\GlassLoader.dll", L"GlassLoader.1.2.3.4.dll:stream", L"GlassLoader.1.2.3..dll"})
+    {
+        EXPECT_FALSE(IsLoaderFileName(name));
+    }
+}
+
 TEST(LoaderLifecycleTest, LoadedImageCanBeRenamedReplacedAndRetiredAfterRelease)
 {
     namespace fs = std::filesystem;
@@ -111,11 +125,23 @@ TEST(LoaderLifecycleTest, LoadedImageCanBeRenamedReplacedAndRetiredAfterRelease)
     const auto live = dir / L"GlassLoader.dll";
     const auto old = dir / L"GlassLoader.old.134100001234567891.dll";
     ASSERT_TRUE(fs::copy_file(fs::path(system) / L"version.dll", live));
+    EXPECT_EQ(gp::services::registration::ResolveLoaderPath(dir.native()), live.native());
     wil::unique_hmodule module(::LoadLibraryW(live.c_str()));
     ASSERT_TRUE(module);
     ASSERT_TRUE(::MoveFileW(live.c_str(), old.c_str()));
     ASSERT_TRUE(fs::copy_file(fs::path(system) / L"winmm.dll", live));
     ASSERT_NE(fs::file_size(live), fs::file_size(old));
+    // 同名文件的哈希不同不能证明进程拿到了新模块。旧映像保持加载，用导出函数区分两代。
+    const auto active = dir / (L"GlassLoader." GP_VERSION_WSTRING L".dll");
+    ASSERT_TRUE(fs::copy_file(live, active));
+    const auto path = gp::services::registration::ResolveLoaderPath(dir.native());
+    ASSERT_EQ(path, active.native());
+    wil::unique_hmodule next(::LoadLibraryW(path.c_str()));
+    ASSERT_TRUE(next);
+    EXPECT_NE(next.get(), module.get());
+    EXPECT_NE(nullptr, ::GetProcAddress(module.get(), "GetFileVersionInfoW"));
+    EXPECT_EQ(nullptr, ::GetProcAddress(module.get(), "timeGetTime"));
+    EXPECT_NE(nullptr, ::GetProcAddress(next.get(), "timeGetTime"));
     const auto legacy = dir / (L"GlassLoader.old." + MakeUniqueTestGuid() + L".dll");
     std::ofstream(legacy) << "legacy";
     std::ofstream(dir / "GlassLoader.old.unrelated.dll") << "other";
@@ -126,6 +152,8 @@ TEST(LoaderLifecycleTest, LoadedImageCanBeRenamedReplacedAndRetiredAfterRelease)
     module.reset();
     EXPECT_EQ(S_OK, CleanupRetiredLoaders(dir.native()));
     EXPECT_FALSE(fs::exists(old));
+    EXPECT_TRUE(fs::exists(active));
+    EXPECT_NE(nullptr, ::GetProcAddress(next.get(), "timeGetTime"));
     EXPECT_TRUE(fs::exists(live));
     EXPECT_TRUE(fs::exists(dir / "GlassLoader.old.unrelated.dll"));
     EXPECT_TRUE(fs::exists(dir / "GlassLoader.pending.134100001234567891.dll"));

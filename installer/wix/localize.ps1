@@ -30,7 +30,7 @@ function Set-Translation($Database, $Source, $Target) {
         $view.Execute()
         while ($record = $view.Fetch()) {
             if ($query.EndsWith('FROM `Property`') -and $record.StringData(1) -notin @(
-                'ProductLanguage','GpRemoveText','GpUpgradeText','GpPurgeLabel','GpRestartLabel',
+                'ProductLanguage','GpRemoveText','GpPurgeLabel',
                 'GpCancelLabel','GpContinueLabel')) { continue }
             $value = $record.StringData(2)
             $start = $value.IndexOf('|') + 1

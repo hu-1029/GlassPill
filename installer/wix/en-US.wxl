@@ -2,9 +2,7 @@
 <WixLocalization xmlns="http://wixtoolset.org/schemas/v4/wxl" Culture="en-US" Codepage="936">
   <String Id="Language" Value="1033" />
   <String Id="RemoveText" Value="Uninstall GlassPill and remove cached files? Your settings and logs will be kept unless you select the option below." />
-  <String Id="UpgradeText" Value="Upgrade GlassPill? The new version takes effect at your next sign-in. To use it now, save your work and allow Explorer to restart. The desktop will briefly disappear." />
   <String Id="PurgeLabel" Value="Permanently delete my settings and logs" />
-  <String Id="RestartLabel" Value="Restart Windows Explorer after the upgrade" />
   <String Id="CancelLabel" Value="Cancel" />
   <String Id="ContinueLabel" Value="Continue" />
   <String Id="Settings" Value="GlassPill Settings" />

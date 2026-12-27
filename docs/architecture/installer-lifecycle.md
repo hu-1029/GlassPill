@@ -5,18 +5,18 @@ MSI 以计算机为单位安装在 `ProgramFiles64Folder\GlassPill`。x64 和 AR
 ## 首次安装
 
 1. Windows Installer 检查系统版本、原生架构和已安装产品。手动部署且未受 MSI 管理的旧注册会触发提示，安装器不接管这些文件。
-2. MSI 在事务内复制宿主、设置程序和加载器，写入 HKLM 下的 CLSID 与 ShellServiceObjects，创建快捷方式。标准动作失败时由 MSI 回滚。
+2. MSI 在事务内复制宿主、设置程序和带四段版本的加载器 `GlassLoader.<版本>.dll`，写入 HKLM 下的 CLSID 与 ShellServiceObjects，创建快捷方式。标准动作失败时由 MSI 回滚。
 3. `InstallFinalize` 成功后，`/postinstall` 在普通权限的交互会话中启用登录任务并启动宿主。服务会话和已提权进程跳过常驻启动。首次安装和升级都检查主功能的目标状态 `&Main = 3`。交互安装不选桌面快捷方式会传入 `REMOVE=DesktopShortcut`，此时仍须运行主功能的安装动作。
 
 ## 覆盖升级
 
-1. MSI 查找同架构旧产品，检查版本和第四段构建号。完整交互界面可勾选升级后重启资源管理器。默认不勾选，取消时旧进程不受影响。静默升级不重启桌面。
+1. MSI 查找同架构旧产品，检查版本和第四段构建号。交互和静默升级都不询问或重启资源管理器。安装前读取已注册的旧加载器文件名，兼容 193 及更早的固定名。
 2. 在 `InstallValidate` 前，新包内嵌的宿主执行 `/prepare-upgrade`。它核对进程路径，依次请求设置程序和常驻宿主退出，分别最多等待 5 秒，避免常驻宿主最后一次写入覆盖维护命令。
 3. 即使托盘已经退出，仍通过当前会话的 IPC 依次发送 `StopAllFeatures` 和 `UnloadEngine`，分别等待回执。前者撤销任务栏效果，后者关闭钩子和后台服务。首次请求超时仍尝试卸载，以最终的 `NotLoaded` 回执为准。引擎不存在可继续。进程或引擎无法确认停止时终止升级，不强杀进程。
 4. `InstallInitialize` 后，`RemoveExistingProducts` 自动卸载旧产品。嵌套卸载带有 `UPGRADINGPRODUCTCODE`，跳过独立卸载的清理步骤，保留登录任务、设置、缓存和日志。
-5. 对仍存在且需要替换的 DLL，在 `RemoveFiles` 前先登记 `RestoreLoader`，再由提权的 `StageLoader` 改名为同目录的 `GlassLoader.pending.{GUID}.dll`。每次事务使用独立 GUID。提权动作验证目标目录，仅从系统的 64 位程序目录推导路径，拒绝重解析点。
+5. 对仍存在且需要替换的 DLL，在 `RemoveFiles` 前先登记 `RestoreLoader`，再由提权的 `StageLoader` 改名为同目录的 `GlassLoader.pending.{GUID}.dll`。每次事务使用独立 GUID。提权动作验证目标目录，仅从系统的 64 位程序目录推导路径，拒绝重解析点。旧文件名只接受固定名或四段数字版本名。
 6. `InstallFiles` 放入新版文件。MSI 更新注册和快捷方式，提交时由 `RetireLoader` 处理旧映像。成功后以 `/postupgrade` 启动新宿主，保留原有自启选择。
-7. 仅完整交互升级选中 `RESTART_EXPLORER=1` 时，普通权限宿主用 Restart Manager 请求重启当前桌面的 Explorer。核对系统路径、PID 和创建时间，不强制结束进程。若原进程退出且桌面未恢复，等待 5 秒后尝试启动系统 Explorer。若仍保留旧映像，下次登录时加载新版。
+7. 旧映像已固定在 Explorer 里。磁盘改名不会改变加载器记录的模块路径。新宿主使用自身版本对应的独立 DLL，设置页使用相同路径核对 COM 注册。便携包缺少该版本文件时沿用固定名。宿主调用成功只说明请求已提交，验收须核对同一 Explorer PID 下的引擎版本和透明功能状态。
 
 ## 回滚
 
@@ -26,7 +26,7 @@ MSI 以计算机为单位安装在 `ProgramFiles64Folder\GlassPill`。x64 和 AR
 
 Windows Installer 在 `InstallValidate` 阶段就会检查占用，此时事务中的 `StageLoader` 还不能运行。`MSIRESTARTMANAGERCONTROL=DisableShutdown` 禁止系统自动关闭桌面，但仍会检查文件。嵌入式 UI 保留原生安装界面，在准备升级或独立卸载后，收到 `FilesInUse` 时用 Restart Manager 分别查询两个程序和加载器。只有两个程序均已释放且 DLL 仍被占用时才继续，由事务处理改名和回滚。查询失败或程序仍被占用时保留原生提示。此处不关闭任何进程。
 
-升级期间有两次检查。新包第一次通过后，`RemoveExistingProducts` 还会在旧包内再次运行 `InstallValidate`。因此占用处理跨越外层 `InstallInitialize`，直到外层 `PlanLoaderUpgrade` 才结束。
+升级期间有两次检查。新包第一次通过后，`RemoveExistingProducts` 还会在旧包内再次运行 `InstallValidate`。因此占用处理跨越外层 `InstallInitialize`，直到外层 `StageLoader` 才结束。
 
 ## 独立卸载
 
@@ -43,6 +43,6 @@ Windows Installer 在 `InstallValidate` 阶段就会检查占用，此时事务�
 
 ## 验证范围
 
-注册服务测试在临时目录实际加载 DLL，改名、放入不同的新文件，再验证释放前后的清理行为。隔离的用户数据测试覆盖只读 PDB、设置与日志保留、主动清除和无关文件保护。宿主测试核对两条 IPC 命令各自的回执。
+注册服务测试在临时目录实际加载 DLL，改名并放入不同的新文件，通过导出函数区分同进程中实际加载的两个模块，再验证释放前后的清理行为。隔离的用户数据测试覆盖只读 PDB、设置与日志保留、主动清除和无关文件保护。宿主测试核对两条 IPC 命令各自的回执。
 
 云端 x64 构建机执行双语安装与卸载，用隐藏窗口模拟旧应用，在单独进程中保持测试 DLL 映射。故意让升级在提交前失败以核对旧产品与文件的恢复，随后检查正常升级、独立卸载、文件哈希和延迟删除记录。测试不重启真实桌面。

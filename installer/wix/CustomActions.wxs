@@ -5,11 +5,8 @@
     <?define Upgrading="NOT Installed AND WIX_UPGRADE_DETECTED AND &Main = 3" ?>
     <!-- MajorUpgrade 的嵌套卸载必须保留个人数据和登录任务。 -->
     <Property Id="PURGE_USER_DATA" Secure="yes" />
-    <Property Id="RESTART_EXPLORER" Secure="yes" />
     <Property Id="GpRemoveText" Value="!(loc.RemoveText)" />
-    <Property Id="GpUpgradeText" Value="!(loc.UpgradeText)" />
     <Property Id="GpPurgeLabel" Value="!(loc.PurgeLabel)" />
-    <Property Id="GpRestartLabel" Value="!(loc.RestartLabel)" />
     <Property Id="GpCancelLabel" Value="!(loc.CancelLabel)" />
     <Property Id="GpContinueLabel" Value="!(loc.ContinueLabel)" />
     <Binary Id="UpgradeHost" SourceFile="$(var.BinDir)\GlassPill.exe" />
@@ -17,7 +14,7 @@
     <CustomAction Id="ChooseMaintenance" BinaryRef="UpgradeActions" DllEntry="ChooseMaintenance" Return="check" />
     <InstallUISequence>
       <Custom Action="ChooseMaintenance" Before="ExecuteAction"
-              Condition="UILevel = 5 AND (($(var.Upgrading)) OR (Installed AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE))" />
+              Condition="UILevel = 5 AND Installed AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallUISequence>
     <CustomAction Id="PrepareUninstall" BinaryRef="UpgradeHost" ExeCommand="/prepare-uninstall /defer-cleanup"
                   Execute="immediate" Impersonate="yes" Return="ignore" />
@@ -40,22 +37,18 @@
                   Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
     <CustomAction Id="StartUpgradedHost" FileRef="HostExe" ExeCommand="/postupgrade"
                   Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
-    <CustomAction Id="RestartUpgradedShell" FileRef="HostExe" ExeCommand="/postupgrade /restart-explorer"
-                  Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
+
     <InstallExecuteSequence>
       <Custom Action="PrepareUninstall" Before="PrepareUpgrade" Condition="Installed AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="PrepareUpgrade" Before="InstallValidate" Condition="$(var.Upgrading)" />
-      <Custom Action="PlanLoaderUpgrade" Before="RestoreLoader" Condition="($(var.Upgrading)) OR (Installed AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE)" />
+      <Custom Action="PlanLoaderUpgrade" Before="PrepareUninstall" Condition="($(var.Upgrading)) OR (Installed AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE)" />
       <Custom Action="RestoreLoader" Before="StageLoader" Condition="($(var.Upgrading)) OR (Installed AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE)" />
       <Custom Action="StageLoader" Before="RemoveFiles" Condition="($(var.Upgrading)) OR (Installed AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE)" />
       <Custom Action="RetireLoader" After="InstallFiles" Condition="($(var.Upgrading)) OR (Installed AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE)" />
       <Custom Action="StartGlassPill" After="InstallFinalize"
               Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED AND &amp;Main = 3" />
-      <Custom Action="StartUpgradedHost" After="StartGlassPill"
-              Condition="($(var.Upgrading)) AND NOT (UILevel = 5 AND RESTART_EXPLORER = &quot;1&quot;)" />
-      <Custom Action="RestartUpgradedShell" After="StartUpgradedHost"
-              Condition="($(var.Upgrading)) AND UILevel = 5 AND RESTART_EXPLORER = &quot;1&quot;" />
-      <Custom Action="FinishUninstall" After="RestartUpgradedShell"
+      <Custom Action="StartUpgradedHost" After="StartGlassPill" Condition="$(var.Upgrading)" />
+      <Custom Action="FinishUninstall" After="StartUpgradedHost"
               Condition="(Installed AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE) AND NOT (PURGE_USER_DATA = &quot;1&quot;)" />
       <Custom Action="PurgeUninstall" After="FinishUninstall"
               Condition="(Installed AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE) AND PURGE_USER_DATA = &quot;1&quot;" />

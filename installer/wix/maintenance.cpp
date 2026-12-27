@@ -11,7 +11,6 @@ namespace
 struct Options
 {
     MSIHANDLE install;
-    bool remove;
     bool checked;
 };
 
@@ -30,8 +29,7 @@ INT_PTR CALLBACK Dialog(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
             wchar_t value[512]{};
             return Read(options.install, key, value) && ::SetDlgItemTextW(window, id, value);
         };
-        if (!label(102, options.remove ? L"GpRemoveText" : L"GpUpgradeText") ||
-            !label(103, options.remove ? L"GpPurgeLabel" : L"GpRestartLabel") || !label(IDOK, L"GpContinueLabel") ||
+        if (!label(102, L"GpRemoveText") || !label(103, L"GpPurgeLabel") || !label(IDOK, L"GpContinueLabel") ||
             !label(IDCANCEL, L"GpCancelLabel"))
         {
             ::EndDialog(window, IDCANCEL);
@@ -57,9 +55,8 @@ INT_PTR CALLBACK Dialog(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
 extern "C" __declspec(dllexport) UINT __stdcall ChooseMaintenance(MSIHANDLE install) noexcept
 {
     wchar_t value[512]{};
-    const bool remove = Read(install, L"Installed", value);
-    const auto key = remove ? L"PURGE_USER_DATA" : L"RESTART_EXPLORER";
-    Options options{install, remove, Read(install, key, value) && std::wstring_view(value) == L"1"};
+    constexpr auto key = L"PURGE_USER_DATA";
+    Options options{install, Read(install, key, value) && std::wstring_view(value) == L"1"};
     const auto clicked = ::DialogBoxParamW(reinterpret_cast<HINSTANCE>(&__ImageBase), MAKEINTRESOURCEW(101), nullptr,
                                            Dialog, reinterpret_cast<LPARAM>(&options));
     if (clicked != IDYES && clicked != IDNO)

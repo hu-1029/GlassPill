@@ -7,6 +7,7 @@
 #include <gp/base/os/process.h>
 #include <gp/contracts/ids/ids.h>
 #include <gp/services/injector/injector.h>
+#include <gp/services/registration/lifecycle.h>
 #include <gp/services/registration/registration.h>
 
 #include "conflict_detector.h"
@@ -409,7 +410,7 @@ void Supervisor::OnTimeout()
     services::injector::InjectOptions options;
     if (dir)
     {
-        options.loaderPath = base::os::JoinPath(dir.Value(), contracts::ids::kLoaderDllName);
+        options.loaderPath = services::registration::ResolveLoaderPath(dir.Value());
     }
     const bool registered = m_engine.Phase() == AttachPhase::Grace && dir && RegistrationMatches(options.loaderPath);
     const bool absent = unpublished && TrayVisible(pid) && InstanceAbsent(pid);

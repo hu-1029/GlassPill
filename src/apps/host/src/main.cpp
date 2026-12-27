@@ -225,7 +225,7 @@ int HandleRegistrationCommand(bool isRegister) noexcept
         return 1;
     }
 
-    const std::wstring loaderPath = gp::base::os::JoinPath(dirRes.Value(), gp::contracts::ids::kLoaderDllName);
+    const auto loaderPath = gp::services::registration::ResolveLoaderPath(dirRes.Value());
     const HRESULT hr = gp::services::registration::RegisterLoader(loaderPath);
     return SUCCEEDED(hr) ? 0 : 1;
 }
@@ -247,7 +247,7 @@ HRESULT ExecuteFallbackInject() noexcept
     }
 
     gp::services::injector::InjectOptions options;
-    options.loaderPath = gp::base::os::JoinPath(dirRes.Value(), gp::contracts::ids::kLoaderDllName);
+    options.loaderPath = gp::services::registration::ResolveLoaderPath(dirRes.Value());
     return gp::services::injector::InjectLoader(pidRes.Value(), options);
 }
 
@@ -433,14 +433,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
                 ::GetCurrentProcessId(), entry.QuadPart, frequency.QuadPart, cli.autostart, createdUtc,
                 ticks(entryUtc));
 
-    if (cli.postUpgrade && cli.restartExplorer)
-    {
-        const auto hr = gp::services::registration::RestartDesktopShell();
-        if (hr != S_OK)
-        {
-            GP_LOG_WARN("host", "Shell restart not confirmed: 0x{:08X}", static_cast<DWORD>(hr));
-        }
-    }
     if (const auto dir = gp::base::os::GetModuleDirectory(nullptr); dir)
     {
         (void)gp::services::registration::CleanupRetiredLoaders(dir.Value());

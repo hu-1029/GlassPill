@@ -10,6 +10,7 @@ $wixRoot = "$root\installer\wix"
 $bin = "$root\build\x64-release\bin"
 $work = (New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\upgrade-$([guid]::NewGuid())").FullName
 $old = "$work\previous.msi"
+$active = "GlassLoader.$((Get-Item "$bin\GlassPill.exe").VersionInfo.FileVersion).dll"
 $Msi = (Resolve-Path $Msi).Path
 
 # Generate a related, older MSI with the same component identities and two inert test windows.
@@ -23,44 +24,17 @@ try {
     link.exe /nologo /DLL /NOENTRY /MACHINE:X64 /OUT:GlassLoader.dll old.res
     if ($LASTEXITCODE) { throw 'Failed to link fixture DLL' }
     Copy-Item "$bin\GlassPillInstallerActions.dll" .
-    wix build -arch x64 -culture en-US -loc "$wixRoot\en-US.wxl" -d 'LoaderClsid={3CE5E967-7A49-4DC4-91A2-28B76087B971}' -d "BinDir=$work" -d Release=0.0.0 -d Build=1 -d Version=0.0.0.1 "$wixRoot\Package.wxs" "$wixRoot\Components.wxs" "$wixRoot\CustomActions.wxs" -o $old
+    wix build -arch x64 -culture en-US -loc "$wixRoot\en-US.wxl" -d 'LoaderClsid={3CE5E967-7A49-4DC4-91A2-28B76087B971}' -d "BinDir=$work" -d LegacyLoader=1 -d Release=0.0.0 -d Build=1 -d Version=0.0.0.1 "$wixRoot\Package.wxs" "$wixRoot\Components.wxs" "$wixRoot\CustomActions.wxs" -o $old
     if ($LASTEXITCODE) { throw 'Failed to build previous MSI' }
 } finally {
     Pop-Location
 }
 
-# On the disposable runner, accept only our maintenance dialog. Never click a FilesInUse prompt.
+# Never click through installer dialogs. A blocked full UI is a test failure.
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
-using System.Text;
 public static class TestMaintenance {
-    private delegate bool Visitor(IntPtr window, IntPtr data);
-    [DllImport("user32")] static extern bool EnumWindows(Visitor visitor, IntPtr data);
-    [DllImport("user32")] static extern IntPtr GetDlgItem(IntPtr window, int id);
-    [DllImport("user32", CharSet=CharSet.Unicode)]
-    static extern int GetWindowText(IntPtr window, StringBuilder title, int size);
-    [DllImport("user32", CharSet=CharSet.Unicode)]
-    static extern IntPtr SendMessageTimeout(IntPtr window, uint msg, int size, StringBuilder text,
-                                            uint flags, uint timeout, out IntPtr result);
-    [DllImport("user32")] static extern bool PostMessage(IntPtr window, uint msg, IntPtr wp, IntPtr lp);
-    public static bool ContinueUpgrade() {
-        bool found = false;
-        EnumWindows((window, data) => {
-            var text = new StringBuilder(256);
-            GetWindowText(window, text, 256);
-            if (text.ToString() != "GlassPill") return true;
-            var option = GetDlgItem(window, 103);
-            var ok = GetDlgItem(window, 1);
-            if (option == IntPtr.Zero || ok == IntPtr.Zero) return true;
-            SendMessageTimeout(option, 13, 256, text, 2, 500, out _);
-            if (text.ToString() != "Restart Windows Explorer after the upgrade") return true;
-            found = PostMessage(window, 0x0111, new IntPtr(1), ok);
-            return !found;
-        }, IntPtr.Zero);
-        return found;
-    }
-
     [DllImport("msi")] static extern uint MsiCreateRecord(uint fields);
     [DllImport("msi", CharSet=CharSet.Unicode)] static extern uint MsiRecordSetString(uint record, uint field, string value);
     [DllImport("msi")] static extern uint MsiCloseHandle(uint handle);
@@ -85,7 +59,7 @@ public static class TestMaintenance {
                     MsiRecordSetString(record, 1, "GlassLoader.dll");
                     if (handle(0x05000000, record) != expected) throw new Exception("Nested uninstall lost protection");
                 }
-                MsiRecordSetString(record, 1, "PlanLoaderUpgrade");
+                MsiRecordSetString(record, 1, "StageLoader");
                 handle(0x08000000, record);
                 if (handle(0x05000000, record) != 0) throw new Exception("Unexpected handling after validation");
             }
@@ -105,14 +79,12 @@ function Invoke-Package([string]$Package, [string]$Step, [string]$Mode='i', [int
         default    { '/qn' }
     }
     $result = Start-Process msiexec.exe -ArgumentList "/$Mode `"$Package`" $ui /norestart /L*v! `"$log`"" -PassThru
-    $confirmed = $false
     $limit = [DateTime]::UtcNow.AddSeconds(60)
     while (!$result.WaitForExit(200)) {
-        if ($Step -eq 'upgrade' -and !$confirmed) { $confirmed = [TestMaintenance]::ContinueUpgrade() }
         if ([DateTime]::UtcNow -gt $limit) {
             Select-String -LiteralPath $log -Pattern 'EmbeddedUI|Doing action:|FilesInUse|RESTART MANAGER|Error [0-9]{4}|Skipping action: Prepare|EEUI|1607|Return value 3' |
                 Select-Object -Last 52 | ForEach-Object { $_.Line }
-            throw "$Step blocked by unexpected UI (maintenance confirmed: $confirmed)"
+            throw "$Step blocked by unexpected UI"
         }
     }
     if ($result.ExitCode -ne $Expected) {
@@ -120,7 +92,6 @@ function Invoke-Package([string]$Package, [string]$Step, [string]$Mode='i', [int
         throw "$Step failed with exit code $($result.ExitCode), expected $Expected"
     }
     if ($Step -eq 'upgrade') {
-        if (!$confirmed) { throw 'Full UI did not show the maintenance dialog' }
         foreach ($entry in 'UILevel = 5','REMOVE = DesktopShortcut','Doing action: PrepareUpgrade',
                            'Doing action: StageLoader','Doing action: StartUpgradedHost') {
             if (!(Select-String -LiteralPath $log -SimpleMatch $entry -Quiet)) { throw "Missing $entry" }
@@ -204,10 +175,12 @@ try {
         throw 'Expected only the new product to remain registered'
     }
     foreach ($file in 'GlassPill.exe','GlassPillSettings.exe','GlassLoader.dll') {
-        if ((Get-FileHash "$installed\$file").Hash -ne (Get-FileHash "$bin\$file").Hash) {
+        $target = if ($file -eq 'GlassLoader.dll') { $active } else { $file }
+        if ((Get-FileHash "$installed\$target").Hash -ne (Get-FileHash "$bin\$file").Hash) {
             throw "Upgrade file mismatch: $file"
         }
     }
+    if (Test-Path "$installed\GlassLoader.dll") { throw 'Old loader still present' }
     $backups = @(Get-ChildItem $installed -Filter 'GlassLoader.old.*.dll')
     if ($backups.Count -gt 1) { throw 'Unexpected backup count' }
     if ($backups.Count) {
@@ -219,14 +192,14 @@ try {
     if ($module -ne [IntPtr]::Zero) { [Runtime.InteropServices.NativeLibrary]::Free($module) }
 }
 # 用无入口点的测试映像占住真实安装路径，独立卸载期间保持映射。
-Copy-Item -LiteralPath "$work\GlassLoader.dll" -Destination "$installed\GlassLoader.dll" -Force
-$module = [Runtime.InteropServices.NativeLibrary]::Load("$installed\GlassLoader.dll")
+Copy-Item -LiteralPath "$work\GlassLoader.dll" -Destination "$installed\$active" -Force
+$module = [Runtime.InteropServices.NativeLibrary]::Load("$installed\$active")
 try {
     Invoke-Package $Msi 'remove-upgrade' 'x'
     if ((Get-ProductState $newCode) -ne -1 -or (Test-Path $cache)) {
         throw 'Product or cache survived standalone uninstall'
     }
-    foreach ($file in 'GlassPill.exe','GlassPillSettings.exe','GlassLoader.dll') {
+    foreach ($file in 'GlassPill.exe','GlassPillSettings.exe',$active) {
         if (Test-Path "$installed\$file") { throw "Uninstall left $file" }
     }
     if (Test-Path $installed) {

@@ -46,7 +46,6 @@ struct CliOptions
     bool postUpgrade = false;
     bool deferCleanup = false;
     bool purgeUserData = false;
-    bool restartExplorer = false;
 };
 
 /// 系统版本检查决策。

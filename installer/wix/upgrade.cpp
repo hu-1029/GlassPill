@@ -6,6 +6,8 @@
 #include <gp/services/registration/lifecycle.h>
 #include <gp/version.h>
 
+#include "installed_loader.h"
+
 #include <wil/resource.h>
 
 #include <aclapi.h>
@@ -109,14 +111,20 @@ void Retire(MSIHANDLE install, const std::wstring& dir, const std::wstring& back
 UINT Rotate(MSIHANDLE install, Phase phase) noexcept
 try
 {
-    // 提权操作只接受本事务的 GUID。固定系统目录和文件名，不使用命令行传入的安装路径。
-    wchar_t data[40]{};
+    // R/U + 38 字符 GUID + 严格校验的旧加载器文件名。
+    wchar_t data[96]{};
     DWORD count = static_cast<DWORD>(std::size(data));
     GUID id{};
     wchar_t token[39]{};
-    if (::MsiGetPropertyW(install, L"CustomActionData", data, &count) != ERROR_SUCCESS || count != 39 ||
-        (data[0] != L'U' && data[0] != L'R') || data[1] != L'{' || FAILED(::CLSIDFromString(data + 1, &id)) ||
-        !::StringFromGUID2(id, token, 39))
+    if (::MsiGetPropertyW(install, L"CustomActionData", data, &count) != ERROR_SUCCESS || count <= 39 ||
+        (data[0] != L'U' && data[0] != L'R') || data[1] != L'{' ||
+        !gp::services::registration::IsLoaderFileName(data + 39))
+    {
+        return ERROR_INSTALL_FAILURE;
+    }
+    const std::wstring name(data + 39);
+    data[39] = 0;
+    if (FAILED(::CLSIDFromString(data + 1, &id)) || !::StringFromGUID2(id, token, 39))
     {
         return ERROR_INSTALL_FAILURE;
     }
@@ -135,7 +143,7 @@ try
     {
         return ERROR_INSTALL_FAILURE;
     }
-    const auto loader = os::JoinPath(dir, gp::contracts::ids::kLoaderDllName);
+    const auto loader = os::JoinPath(dir, name);
     const bool uninstall = data[0] == L'R';
     // 提交前的备份不能被同时登录的宿主当成可删除的旧文件。
     const auto backup = os::JoinPath(dir, std::wstring(L"GlassLoader.pending.") + token + L".dll");
@@ -191,6 +199,7 @@ catch (...)
 } // namespace
 
 extern "C" __declspec(dllexport) UINT __stdcall PlanLoaderUpgrade(MSIHANDLE install) noexcept
+try
 {
     // 当前包仅支持固定的机器级安装目录，不能为重定向的目标移走默认目录中的 DLL。
     wchar_t target[MAX_PATH]{};
@@ -210,14 +219,20 @@ extern "C" __declspec(dllexport) UINT __stdcall PlanLoaderUpgrade(MSIHANDLE inst
         return ERROR_INSTALL_FAILURE;
     }
     token[0] = action == INSTALLSTATE_ABSENT ? L'R' : L'U';
+    const auto data =
+        std::wstring(token) + gp::installer::InstalledLoaderName(os::JoinPath(root.Value(), L"GlassPill"));
     for (const auto name : {L"StageLoader", L"RestoreLoader", L"RetireLoader"})
     {
-        if (::MsiSetPropertyW(install, name, token) != ERROR_SUCCESS)
+        if (::MsiSetPropertyW(install, name, data.c_str()) != ERROR_SUCCESS)
         {
             return ERROR_INSTALL_FAILURE;
         }
     }
     return ERROR_SUCCESS;
+}
+catch (...)
+{
+    return ERROR_INSTALL_FAILURE;
 }
 
 extern "C" __declspec(dllexport) UINT __stdcall StageLoader(MSIHANDLE install) noexcept

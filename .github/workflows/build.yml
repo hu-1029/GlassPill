@@ -291,12 +291,14 @@ jobs:
                 New-Item -ItemType Directory -Path $testDir -Force | Out-Null
                 Set-Content -LiteralPath "$testDir\marker" -Value 'test'
               }
+              $active = "GlassLoader.$((Get-Item 'build/x64-release/bin/GlassPill.exe').VersionInfo.FileVersion).dll"
               foreach ($file in 'GlassPill.exe','GlassLoader.dll','GlassPillSettings.exe') {
-                if ((Get-FileHash "$dir\$file").Hash -ne (Get-FileHash "build/x64-release/bin/$file").Hash) {
+                $target = if ($file -eq 'GlassLoader.dll') { $active } else { $file }
+                if ((Get-FileHash "$dir\$target").Hash -ne (Get-FileHash "build/x64-release/bin/$file").Hash) {
                   throw "Installed file mismatch: $file"
                 }
               }
-              if ((Get-Item $com).GetValue('') -ne "$dir\GlassLoader.dll" -or
+              if ((Get-Item $com).GetValue('') -ne "$dir\$active" -or
                   (Get-Item $com).GetValue('ThreadingModel') -ne 'Apartment' -or
                   (Get-Item $sso).GetValueNames() -notcontains 'AutoStart') { throw 'Registration mismatch' }
               if (!(Test-Path $menu) -or (Test-Path $desktop) -ne $zh) { throw "Shortcut mismatch: $language" }

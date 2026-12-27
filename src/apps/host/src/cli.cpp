@@ -58,10 +58,6 @@ CliOptions ParseHostCommandLine(int argc, const wchar_t* const* argv) noexcept
         {
             options.purgeUserData = true;
         }
-        else if (gp::base::core::EqualsIgnoreCase(arg, L"restart-explorer"))
-        {
-            options.restartExplorer = true;
-        }
         else if (gp::base::core::EqualsIgnoreCase(arg, L"inject"))
         {
             options.action = HostCommandAction::Inject;

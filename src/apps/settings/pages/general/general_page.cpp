@@ -8,6 +8,7 @@
 #include <gp/contracts/ids/ids.h>
 #include <gp/contracts/settings/general.h>
 #include <gp/services/autostart/autostart.h>
+#include <gp/services/registration/lifecycle.h>
 #include <gp/services/registration/registration.h>
 #include <gp/ui/framework/controls/settings_card.h>
 #include <gp/ui/framework/controls/text_block.h>
@@ -479,10 +480,11 @@ void GeneralPage::RefreshRegistrationStatus() noexcept
             return;
         }
 
-        const auto regRes =
-            m_queryRegistration
-                ? m_queryRegistration()
-                : services::registration::QueryRegistration(ResolveSiblingPath(contracts::ids::kLoaderDllName));
+        const auto dir = base::os::GetModuleDirectory(nullptr);
+        const auto regRes = m_queryRegistration
+                                ? m_queryRegistration()
+                                : services::registration::QueryRegistration(
+                                      dir ? services::registration::ResolveLoaderPath(dir.Value()) : std::wstring{});
         if (regRes.Failed())
         {
             SetStatus(*m_registrationBar, *m_registrationCard, Severity::Warning,

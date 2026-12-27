@@ -7,5 +7,6 @@ gp_add_test(
         gp::base_os
         gp::contracts_ids
         gp::services_registration
+        gp::build_version
         ole32
 )
