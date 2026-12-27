@@ -86,6 +86,9 @@ HRESULT Listen(const std::shared_ptr<TreeSession>& session, IVisualTreeServiceCa
     return hr;
 }
 
+// MSVC 的原子弱引用要求双指针对齐。Tap 是进程内实现对象，尾部填充不参与 COM 接口布局。
+#pragma warning(push)
+#pragma warning(disable : 4324)
 struct Tap : winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCallback2, IElementSink>
 {
     Tap(const std::shared_ptr<TreeSession>& session, const std::shared_ptr<ExternalConnection>& connection)
@@ -241,6 +244,8 @@ struct Tap : winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCallback2
     bool m_revoked = false;
     std::atomic<bool> m_bound{false};
 };
+#pragma warning(pop)
+static_assert(alignof(Tap) >= alignof(std::atomic<std::weak_ptr<TreeSession>>));
 
 struct TapFactory : winrt::implements<TapFactory, IClassFactory>
 {
