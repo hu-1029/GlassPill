@@ -11,6 +11,10 @@
 
 默认不配置证书。仓库 Settings → Secrets and variables → Actions 的 **Variables** 中 `GP_SIGN_MODE` 未设或为 `none` 时，附件名和草稿标题标明 `unsigned`。其他云端模式缺配置或签名、时间戳、验签失败都会中断。只在 **Secrets** 填写下文的云端参数，禁止把凭据写入 YAML、命令历史、日志或源码。正式对外发布前核对发布者和证书链。
 
+## 发布前核对许可证和源码
+
+GlassPill 采用 [GPL-3.0-only](../../LICENSE)。在 Release 草稿中注明构建提交和构建号，并在二进制下载位置提供完整对应源码的下载链接，无需额外付费。核对源码包含该版本所需的构建和安装脚本、依赖信息及必要的依赖源码。检查安装目录和便携 ZIP 中的许可证与第三方声明。符号包仅供调试，不能替代源码。
+
 ## 选用云签名
 
 在 Microsoft Entra 注册专用应用，创建有到期时间的客户端机密，将租户 ID、应用 ID 和机密**值**分别存入 `AZURE_TENANT_ID`、`AZURE_CLIENT_ID`、`AZURE_CLIENT_SECRET`。按需授权，定期轮换。两种模式共用这三项 Secrets。

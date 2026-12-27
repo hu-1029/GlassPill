@@ -1117,7 +1117,7 @@ function renderMain() {
     html += `<div class="spotlight">
       <div>
         <div class="spotlight-tag" style="color:var(--green)">🎉 全部完成</div>
-        <div class="spotlight-title">全部 17 大板块、94 个构建步骤均已勾选完成！</div>
+        <div class="spotlight-title">全部 ${DATA.boards.length} 大板块、${flatSteps.length} 个构建步骤均已勾选完成！</div>
       </div>
     </div>`;
   }
@@ -1127,7 +1127,7 @@ function renderMain() {
     { key: 'all', label: '全部阶段 (B01–B17)' },
     { key: 'p1', label: '阶段一：v0.1 底座 + 透明任务栏 (B01–B10)' },
     { key: 'p2', label: '阶段二：v0.2 Win11 实机校准 (B11)' },
-    { key: 'p3', label: '阶段三：v1.0 安装签名与商业发布 (B12–B13)' },
+    { key: 'p3', label: '阶段三：v1.0 安装签名与开源发布 (B12–B13)' },
     { key: 'p4', label: '阶段四/五：v1.x–v2.0 全功能扩展 (B14–B17)' }
   ];
   html += '<div class="phase-bar" style="margin-bottom:10px;">';
