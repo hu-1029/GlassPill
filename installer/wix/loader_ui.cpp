@@ -86,7 +86,9 @@ try
             {
                 preparing = true;
             }
-            else if (action == L"InstallInitialize")
+            // RemoveExistingProducts 在 InstallInitialize 后还会进入旧产品的 InstallValidate。
+            // 直到外层开始计划改名才结束这段保护，不能在第一次校验后恢复提示。
+            else if (action == L"PlanLoaderUpgrade" || action == L"InstallFinalize")
             {
                 preparing = false;
             }

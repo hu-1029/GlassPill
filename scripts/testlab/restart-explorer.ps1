@@ -39,10 +39,11 @@ if (-not $old) { throw '未找到当前桌面的任务栏，无法测量重启�
 if (!$old.Handle -or $old.HasExited -or [GlassPillLab.Tray]::FindWindow('Shell_TrayWnd', $null) -ne $tray) {
     throw '当前 Explorer 已更换或无法监测退出状态。'
 }
+# 退出可能在 PostMessage 返回前开始，计时必须覆盖完整的请求到退出区间。
+$timer = [Diagnostics.Stopwatch]::StartNew()
 if (-not [GlassPillLab.Tray]::PostMessage($tray, 0x5B4, [IntPtr]::Zero, [IntPtr]::Zero)) {
     throw '向当前任务栏发送退出请求失败。'
 }
-$timer = [Diagnostics.Stopwatch]::StartNew()
 $vacant = $null
 $launched = $false
 $candidate = $null

@@ -77,7 +77,15 @@ public static class TestMaintenance {
                 MsiRecordSetString(record, 1, "GlassLoader.dll");
                 int actual = handle(0x05000000, record);
                 if (actual != expected) throw new Exception($"{action}: expected {expected}, got {actual}");
-                MsiRecordSetString(record, 1, "InstallInitialize");
+                if (action == "PrepareUpgrade") {
+                    foreach (var step in new[]{"InstallInitialize", "RemoveExistingProducts", "InstallValidate"}) {
+                        MsiRecordSetString(record, 1, step);
+                        handle(0x08000000, record);
+                    }
+                    MsiRecordSetString(record, 1, "GlassLoader.dll");
+                    if (handle(0x05000000, record) != expected) throw new Exception("Nested uninstall lost protection");
+                }
+                MsiRecordSetString(record, 1, "PlanLoaderUpgrade");
                 handle(0x08000000, record);
                 if (handle(0x05000000, record) != 0) throw new Exception("Unexpected handling after validation");
             }
@@ -102,8 +110,8 @@ function Invoke-Package([string]$Package, [string]$Step, [string]$Mode='i', [int
     while (!$result.WaitForExit(200)) {
         if ($Step -eq 'upgrade' -and !$confirmed) { $confirmed = [TestMaintenance]::ContinueUpgrade() }
         if ([DateTime]::UtcNow -gt $limit) {
-            Select-String -LiteralPath $log -Pattern 'EmbeddedUI|Doing action:|FilesInUse|RESTART MANAGER|Error [0-9]{4}|Skipping action: Prepare' |
-                Select-Object -Last 28
+            Select-String -LiteralPath $log -Pattern 'EmbeddedUI|Doing action:|FilesInUse|RESTART MANAGER|Error [0-9]{4}|Skipping action: Prepare|EEUI|1607|Return value 3' |
+                Select-Object -Last 52 | ForEach-Object { $_.Line }
             throw "$Step blocked by unexpected UI (maintenance confirmed: $confirmed)"
         }
     }

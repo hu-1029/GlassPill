@@ -6,7 +6,7 @@ MSI 以计算机为单位安装在 `ProgramFiles64Folder\GlassPill`。x64 和 AR
 
 1. Windows Installer 检查系统版本、原生架构和已安装产品。手动部署且未受 MSI 管理的旧注册会触发提示，安装器不接管这些文件。
 2. MSI 在事务内复制宿主、设置程序和加载器，写入 HKLM 下的 CLSID 与 ShellServiceObjects，创建快捷方式。标准动作失败时由 MSI 回滚。
-3. `InstallFinalize` 成功后，`/postinstall` 在普通权限的交互会话中启用登录任务并启动宿主。服务会话和已提权进程跳过常驻启动。
+3. `InstallFinalize` 成功后，`/postinstall` 在普通权限的交互会话中启用登录任务并启动宿主。服务会话和已提权进程跳过常驻启动。首次安装和升级都检查主功能的目标状态 `&Main = 3`。交互安装不选桌面快捷方式会传入 `REMOVE=DesktopShortcut`，此时仍须运行主功能的安装动作。
 
 ## 覆盖升级
 
@@ -21,6 +21,12 @@ MSI 以计算机为单位安装在 `ProgramFiles64Folder\GlassPill`。x64 和 AR
 ## 回滚
 
 准备阶段仅请求运行中的程序退出。提交前失败时，MSI 先撤回新文件，再由 `RestoreLoader` 把本事务的暂存文件改回原名，随后回滚旧产品的移除和注册表变更。恢复操作不覆盖其他文件。宿主清理跳过所有 `.pending.` 文件。已关闭的应用窗口和引擎不会自动重启。卸载回滚不删除登录任务和用户数据。
+
+## 交互界面的占用检查
+
+Windows Installer 在 `InstallValidate` 阶段就会检查占用，此时事务中的 `StageLoader` 还不能运行。`MSIRESTARTMANAGERCONTROL=DisableShutdown` 禁止系统自动关闭桌面，但仍会检查文件。嵌入式 UI 保留原生安装界面，在准备升级或独立卸载后，收到 `FilesInUse` 时用 Restart Manager 分别查询两个程序和加载器。只有两个程序均已释放且 DLL 仍被占用时才继续，由事务处理改名和回滚。查询失败或程序仍被占用时保留原生提示。此处不关闭任何进程。
+
+升级期间有两次检查。新包第一次通过后，`RemoveExistingProducts` 还会在旧包内再次运行 `InstallValidate`。因此占用处理跨越外层 `InstallInitialize`，直到外层 `PlanLoaderUpgrade` 才结束。
 
 ## 独立卸载
 
