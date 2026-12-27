@@ -19,9 +19,6 @@ on:
       version:
         required: true
         type: string
-      dry_run:
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -43,7 +40,7 @@ jobs:
         name: 核对版本与签名策略
         env:
           REQUESTED: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
-          SIGN_MODE: ${{ inputs.dry_run && 'none' || vars.GP_SIGN_MODE || 'none' }}
+          SIGN_MODE: ${{ (github.workflow != 'Release' || inputs.dry_run) && 'none' || vars.GP_SIGN_MODE || 'none' }}
         run: |
           $info = Get-Content resources/version/version.json -Raw | ConvertFrom-Json
           $version = "$($info.major).$($info.minor).$($info.patch)"
@@ -170,7 +167,7 @@ jobs:
           compression-level: 0
 
   draft:
-    if: github.event_name == 'push' || !inputs.dry_run
+    if: github.workflow == 'Release' && (github.event_name == 'push' || !inputs.dry_run)
     needs: [check, package]
     runs-on: ubuntu-latest
     permissions:

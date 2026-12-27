@@ -22,12 +22,12 @@ concurrency:
 jobs:
   release-preview:
     if: github.event_name == 'workflow_dispatch' && inputs.release_dry_run != ''
+    # GitHub 静态检查包括跳过的草稿任务。实际运行的检查、编译和打包均仅有读权限。
     permissions:
-      contents: read
+      contents: write
     uses: ./.github/workflows/release.yml
     with:
       version: ${{ inputs.release_dry_run }}
-      dry_run: true
 
   lint:
     if: github.event_name != 'workflow_dispatch' || inputs.release_dry_run == ''
