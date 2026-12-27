@@ -85,6 +85,7 @@ struct Runtime::Session : std::enable_shared_from_this<Session>
     std::mutex waitMutex;
     PTP_WAIT commandWait = nullptr;
     bool finishing = false;
+    bool independentUnload = false;
     uint64_t pendingUnload = 0;
     bool paused = false;
     uint32_t exitRequest = 0;
@@ -442,6 +443,7 @@ struct Runtime::Session : std::enable_shared_from_this<Session>
             return;
         }
         finishing = true;
+        independentUnload = ack != 0 && !upgrade;
         Publish(EngineStatus::Stopping);
         watcher.Stop();
         changes.reset();
@@ -642,6 +644,14 @@ void Runtime::Shutdown(ShutdownReason reason) noexcept
     {
         m_session.reset();
     }
+}
+
+bool Runtime::CanRestartAfterUnload() const noexcept
+{
+    // TAP 工厂可同步重入。不能阻塞等待另一次 Initialize 或 Shutdown。
+    const std::unique_lock lock(m_mutex, std::try_to_lock);
+    return lock && m_session && m_session->Done() && m_session->status.load() == EngineStatus::NotLoaded &&
+           m_session->independentUnload;
 }
 
 EngineStatus Runtime::Status() const noexcept

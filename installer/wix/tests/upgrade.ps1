@@ -240,3 +240,30 @@ try {
 } finally {
     $window.Dispose()
 }
+
+# 独立卸载后保持同一进程和真实加载器映射，用完全相同的 MSI 重装。此处不启动桌面引擎。
+Invoke-Package $Msi 'before-reinstall'
+$resident = [Runtime.InteropServices.NativeLibrary]::Load("$installed\$active")
+try {
+    Invoke-Package $newCode 'remove-resident' 'x'
+    if ((Get-ProductState $newCode) -ne -1 -or (Test-Path "$installed\$active")) {
+        throw 'Active loader survived removal before same-version reinstall'
+    }
+    Invoke-Package $Msi 'same-version-reinstall'
+    if ((Get-ProductState $newCode) -ne 5 -or
+        (Get-FileHash "$installed\$active").Hash -ne (Get-FileHash "$bin\GlassLoader.dll").Hash) {
+        throw 'Same-version reinstall did not restore the active loader'
+    }
+    $again = [Runtime.InteropServices.NativeLibrary]::Load("$installed\$active")
+    try {
+        Write-Output "Verified same-version reinstall with a retained mapping, reused module: $($again -eq $resident)"
+    } finally {
+        [Runtime.InteropServices.NativeLibrary]::Free($again)
+    }
+    Invoke-Package $newCode 'remove-reinstalled' 'x'
+    if ((Get-ProductState $newCode) -ne -1 -or (Test-Path "$installed\$active")) {
+        throw 'Same-version reinstall could not be removed'
+    }
+} finally {
+    [Runtime.InteropServices.NativeLibrary]::Free($resident)
+}

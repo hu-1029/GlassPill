@@ -322,6 +322,14 @@ TEST_F(RuntimeTest, StartupTimingBuffersEntryAndHookAndLogsEachOnce)
     FlushStartupTiming();
     EXPECT_EQ(1, count("event=HookAttach"));
     EXPECT_EQ(1, count("event=HookAttach qpc=160 hz="));
+    MarkStartup(StartupEvent::BackgroundWrite, 190);
+    BeginReinstallTiming();
+    MarkStartup(StartupEvent::BackgroundWrite, 210);
+    FlushStartupTiming();
+    EXPECT_EQ(1, count("event=Reinstall qpc="));
+    EXPECT_EQ(1, count("event=DllMain qpc="));
+    EXPECT_EQ(1, count("event=BackgroundWrite qpc=210 hz="));
+    EXPECT_EQ(0, count("run=100 event=BackgroundWrite qpc=210 hz="));
 }
 
 TEST_F(RuntimeTest, PublishesVersionAndFeaturesAndShutsDownInReverseOrder)
@@ -426,6 +434,7 @@ TEST_F(RuntimeTest, UnloadAcknowledgementFollowsLastRestore)
     auto restore = ready.get();
     ASSERT_TRUE(WaitFor([&] { return m_state.features[0].status == FeatureStatus::Disabled; }));
     EXPECT_EQ(EngineStatus::Stopping, m_state.status);
+    EXPECT_FALSE(m_runtime.CanRestartAfterUnload());
     EXPECT_NE(seq, m_state.commandAckSeq);
     restore();
     ASSERT_TRUE(WaitFor([&] { return m_state.commandAckSeq == seq; }));
@@ -443,6 +452,7 @@ TEST_F(RuntimeTest, LostRestoreFailsUnloadEvenWhenFeatureStopReturned)
     ASSERT_TRUE(Send(ipc::HostCommand::UnloadEngine));
     EXPECT_EQ(EngineStatus::Faulted, m_state.status);
     EXPECT_EQ(RO_E_CLOSED, m_state.lastError);
+    EXPECT_FALSE(m_runtime.CanRestartAfterUnload());
 }
 
 TEST_F(RuntimeTest, LateRestoreCannotReplaceTimeoutAcknowledgement)
@@ -585,6 +595,32 @@ TEST_F(RuntimeTest, DegradedStartReceivesUpdatesAndCanRecoverOrBeDisabled)
     ASSERT_TRUE(WaitFor([&] { return m_state.features[0].status == FeatureStatus::Disabled; }));
     EXPECT_EQ(EngineStatus::Running, m_state.status);
     EXPECT_EQ(1, m_probe->stops.load());
+}
+
+TEST_F(RuntimeTest, SameModuleCanReactivateOnlyAfterIndependentUnload)
+{
+    EXPECT_FALSE(m_runtime.CanRestartAfterUnload());
+    m_options.loadPath = LoadPath::Injected;
+    for (int cycle = 1; cycle <= 3; ++cycle)
+    {
+        ASSERT_TRUE(Start());
+        EXPECT_FALSE(m_runtime.CanRestartAfterUnload());
+        EXPECT_EQ(cycle, m_probe->starts.load());
+        ASSERT_TRUE(Send(ipc::HostCommand::UnloadEngine));
+        ASSERT_EQ(EngineStatus::NotLoaded, m_state.status);
+        // 生产宿主通过 IPC 停用旧会话，不会再额外调用进程内的 Shutdown。
+        const auto deadline = ::GetTickCount64() + 3000;
+        while (!m_runtime.CanRestartAfterUnload() && ::GetTickCount64() < deadline)
+        {
+            ::Sleep(1);
+        }
+        ASSERT_TRUE(m_runtime.CanRestartAfterUnload());
+        ExpectInstanceReleased();
+    }
+    ASSERT_TRUE(Start());
+    ASSERT_TRUE(Send(ipc::HostCommand::UnloadForUpgrade));
+    EXPECT_EQ(EngineStatus::NotLoaded, m_state.status);
+    EXPECT_FALSE(m_runtime.CanRestartAfterUnload());
 }
 
 TEST_F(RuntimeTest, DegradedUnloadReleasesInstanceBeforeRestart)

@@ -41,6 +41,12 @@ SSO 早期只借用已加载的 `Windows.UI.Xaml.dll`，不强制加载，不等
 
 同步挂入表示诊断连接已发起。为避免 UI 线程死锁，`SetSite` 仍由后台线程执行可视树订阅，激活线程不等待回放。通知调度、订阅和功能注册都可能晚于首帧，同步属性写入也会增加 UI 回调耗时。B11-S4 需在 Win11 上验证各 Build 的实际调用模块、首次 Add 和首帧的先后顺序及闪烁情况。
 
+## 同版本卸载后重装
+
+Windows 可能为同一路径返回已固定在 Explorer 中的 DLL，即使磁盘上的旧文件已经改名。加载器将模块驻留和引擎运行分开判断。首次启动和重装共用原子启动保护。只有独立卸载成功、引擎线程结束、实例互斥体已释放且原安装路径重新存在时，来自宿主的新 TAP 请求才可以重新启动。启动中、清理中、清理失败、升级交接及 Shell 关闭均不允许重装入口抢占。
+
+重装重新创建诊断连接、运行时和服务，不复用已关闭的会话。若 Windows 复用了映像，启动日志使用新的 `run` 和 `Reinstall` 起点，不重复记录 `DllMain`。检查同一轮的 `AdviseEnd` 与 `BackgroundWrite`，避免用第一次安装的记录误判重装成功。
+
 ## 在同一桌面升级
 
 首次订阅时，`TreeRelay` 接受系统回调并向当前 TAP 转发。它保存元素句柄、层级、名称、类型、所属 UI 队列和 WinRT 弱引用。诊断端重新连接后，原句柄可能已无法解析。回放时只在原 UI 线程解析弱引用，通过 `IElementSink` 将仍存活的对象借给新引擎，新引擎重新采集属性和调度上下文。中转对象不保留 XAML 元素强引用。升级停用旧功能时，`UnloadForUpgrade` 断开旧 TAP，把中转对象暂存在本进程的 `CoreApplication::Properties` 中，旧引擎和监听线程退出。交接期间的增删仍更新树结构。
@@ -53,6 +59,6 @@ SSO 早期只借用已加载的 `Windows.UI.Xaml.dll`，不强制加载，不等
 
 - `SSOCMDID_CLOSE` 调用 `Runtime::Shutdown(Normal)`。正常退出时，确认的 `WM_ENDSESSION` 或本进程 Shell 桌面窗口销毁且没有替代窗口也请求正常关闭。仅重建任务栏不会关闭引擎。引擎线程上的请求排队执行，避免在回调内析构服务。
 - 宿主发送 `UnloadEngine` 时，运行时已在 STA 上，直接进入与 `Shutdown(Unload)` 共用的 `Finish`，随最终状态确认命令序号。停止订阅后逆序停用功能，随后逆序释放规则引擎、XAML 宿主、Shell 事件源、符号解析器和钩子注册表。XAML 宿主通知订阅线程退出，并将该线程完成 `UnadviseVisualTreeChange` 和释放诊断引用的结果纳入 `UnloadScope`。STA 不阻塞等待。清理成功才发布 `NotLoaded`，撤销失败或超过运行时的 1500 毫秒期限则发布 `Faulted`。
-- `NotLoaded` 表示功能和服务已撤销。诊断端仍可能持有 TAP 接口，升级交接期间还会保留可视树中转对象。主动 `FreeLibrary` 会使残留回调或虚表指向失效代码，可能导致 Explorer 崩溃。因此通过闸门的加载器在启动前用 `GET_MODULE_HANDLE_EX_FLAG_PIN` 固定自身，`DllCanUnloadNow` 持续返回 `S_FALSE`。关闭后两条入口均保持空转，直到 Explorer 进程重启。
+- `NotLoaded` 表示功能和服务已撤销。诊断端仍可能持有 TAP 接口，升级交接期间还会保留可视树中转对象。主动 `FreeLibrary` 会使残留回调或虚表指向失效代码，可能导致 Explorer 崩溃。因此通过闸门的加载器在启动前用 `GET_MODULE_HANDLE_EX_FLAG_PIN` 固定自身，`DllCanUnloadNow` 持续返回 `S_FALSE`。Shell 关闭后不再接受启动。独立卸载后，同版本重装可以通过新的外部 TAP 请求启动新会话。
 
 强制终止进程时无法保证收到关闭通知。禁止在 `DLL_PROCESS_DETACH` 中等待或补做 COM 清理。

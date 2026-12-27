@@ -8,6 +8,10 @@ MSI 以计算机为单位安装在 `ProgramFiles64Folder\GlassPill`。x64 和 AR
 2. MSI 在事务内安装宿主、设置程序和加载器源文件 `GlassLoader.<版本>.bin`，由 `DuplicateFiles` 在同目录生成 `GlassLoader.<版本>.dll`。宿主和 HKLM 的 CLSID 始终指向 DLL。MSI 同时写入 ShellServiceObjects，创建快捷方式。标准动作失败时由 MSI 回滚。
 3. `InstallFinalize` 成功后，`/postinstall` 在普通权限的交互会话中启用登录任务并启动宿主。服务会话和已提权进程跳过常驻启动。首次安装和升级都检查主功能的目标状态 `&Main = 3`。交互安装不选桌面快捷方式会传入 `REMOVE=DesktopShortcut`，此时仍须运行主功能的安装动作。
 
+## 同一版本重装
+
+独立卸载后再次使用同一个 MSI，活动 DLL 在磁盘上重建，Explorer 仍可能按原路径返回已停止的映像。新宿主发起连接后，加载器检查[上次会话的退出结果](loader.md#同版本卸载后重装)，满足条件时重新启动引擎。测试时保留原进程和映射，既核对安装状态，也核对新会话的启动和背景写入记录。
+
 ## 覆盖升级
 
 1. MSI 查找同架构旧产品，检查版本和第四段构建号。交互和静默升级都不询问或重启资源管理器。安装前读取已注册的旧加载器文件名，兼容 193 及更早的固定名。

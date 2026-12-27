@@ -36,7 +36,8 @@ constexpr std::array kNames{"DllMain",
                             "TransparencySettingsReady",
                             "BackgroundStart",
                             "WindowScanBegin",
-                            "WindowScanEnd"};
+                            "WindowScanEnd",
+                            "Reinstall"};
 static_assert(kNames.size() == static_cast<size_t>(StartupEvent::Count));
 struct Sample
 {
@@ -49,7 +50,8 @@ void Emit(size_t index) noexcept
 {
     auto& sample = g_samples[index];
     const auto ticks = sample.ticks.load();
-    const auto run = g_samples[static_cast<size_t>(StartupEvent::DllMain)].ticks.load();
+    const auto restart = g_samples[static_cast<size_t>(StartupEvent::Reinstall)].ticks.load();
+    const auto run = restart ? restart : g_samples[static_cast<size_t>(StartupEvent::DllMain)].ticks.load();
     if (!ticks || !run || !base::log::ShouldLog(base::log::LogLevel::Info) || sample.logged.test_and_set())
     {
         return;
@@ -79,6 +81,16 @@ void MarkStartup(StartupEvent event, int64_t ticks) noexcept
     {
         Emit(index);
     }
+}
+
+void BeginReinstallTiming() noexcept
+{
+    for (auto& sample : g_samples)
+    {
+        sample.ticks.store(0);
+        sample.logged.clear();
+    }
+    MarkStartup(StartupEvent::Reinstall);
 }
 
 void FlushStartupTiming() noexcept

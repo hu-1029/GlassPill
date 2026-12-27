@@ -66,7 +66,7 @@ STDAPI DllGetClassObject(REFCLSID clsid, REFIID iid, void** result)
         if (clsid == gp::contracts::ids::CLSID_GlassXamlTap)
         {
             // SSO 已经启动时，进程内发起的连接沿用已发布会话。外部工厂独享一次交接。
-            const auto connection = IsResident() ? nullptr : gp::engine::xaml::MakeExternalConnection();
+            const auto connection = CanStartFromInjection() ? gp::engine::xaml::MakeExternalConnection() : nullptr;
             const HRESULT hr = gp::engine::xaml::CreateTapClassFactory(iid, result, connection);
             if (SUCCEEDED(hr) && connection)
             {
