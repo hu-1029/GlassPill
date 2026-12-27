@@ -1,7 +1,8 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Fragment>
     <!-- 旧版本可能没有 /prepare-upgrade。运行新包的副本，等窗口退出及引擎撤销完成后再卸载旧产品。 -->
-    <?define Upgrading="NOT Installed AND WIX_UPGRADE_DETECTED AND NOT REMOVE" ?>
+    <!-- 界面迁移可选功能时会传 ADDLOCAL=Main REMOVE=DesktopShortcut。按主功能目标判断安装。 -->
+    <?define Upgrading="NOT Installed AND WIX_UPGRADE_DETECTED AND &Main = 3" ?>
     <!-- MajorUpgrade 的嵌套卸载必须保留个人数据和登录任务。 -->
     <Property Id="PURGE_USER_DATA" Secure="yes" />
     <Property Id="RESTART_EXPLORER" Secure="yes" />
@@ -49,7 +50,7 @@
       <Custom Action="StageLoader" Before="RemoveFiles" Condition="($(var.Upgrading)) OR (Installed AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE)" />
       <Custom Action="RetireLoader" After="InstallFiles" Condition="($(var.Upgrading)) OR (Installed AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE)" />
       <Custom Action="StartGlassPill" After="InstallFinalize"
-              Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT REMOVE AND &amp;Main = 3" />
+              Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED AND &amp;Main = 3" />
       <Custom Action="StartUpgradedHost" After="StartGlassPill"
               Condition="($(var.Upgrading)) AND NOT (UILevel = 5 AND RESTART_EXPLORER = &quot;1&quot;)" />
       <Custom Action="RestartUpgradedShell" After="StartUpgradedHost"

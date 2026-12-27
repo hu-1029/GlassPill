@@ -14,6 +14,11 @@
     <MediaTemplate EmbedCab="yes" />
     <!-- Explorer 持有加载器时，禁止 Restart Manager 自动关闭桌面。 -->
     <Property Id="MSIRESTARTMANAGERCONTROL" Value="DisableShutdown" />
+    <UI>
+      <!-- 保留 MSI 原生界面，仅在准备维护后处理已知的加载器占用。 -->
+      <EmbeddedUI Id="LoaderUI" SourceFile="$(var.BinDir)\GlassPillInstallerActions.dll"
+                  SupportBasicUI="yes" IgnoreProgress="yes" IgnoreInfo="yes" IgnoreActionData="yes" />
+    </UI>
     <Property Id="MsiLogging" Value="voicewarmup" />
     <MajorUpgrade DowngradeErrorMessage="!(loc.Downgrade)" AllowSameVersionUpgrades="yes"
                   IgnoreLanguage="yes" Schedule="afterInstallInitialize" />

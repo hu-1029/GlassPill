@@ -29,12 +29,95 @@ try {
     Pop-Location
 }
 
+# On the disposable runner, accept only our maintenance dialog. Never click a FilesInUse prompt.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class TestMaintenance {
+    private delegate bool Visitor(IntPtr window, IntPtr data);
+    [DllImport("user32")] static extern bool EnumWindows(Visitor visitor, IntPtr data);
+    [DllImport("user32")] static extern IntPtr GetDlgItem(IntPtr window, int id);
+    [DllImport("user32", CharSet=CharSet.Unicode)]
+    static extern int GetWindowText(IntPtr window, StringBuilder title, int size);
+    [DllImport("user32", CharSet=CharSet.Unicode)]
+    static extern IntPtr SendMessageTimeout(IntPtr window, uint msg, int size, StringBuilder text,
+                                            uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32")] static extern bool PostMessage(IntPtr window, uint msg, IntPtr wp, IntPtr lp);
+    public static bool ContinueUpgrade() {
+        bool found = false;
+        EnumWindows((window, data) => {
+            var text = new StringBuilder(256);
+            GetWindowText(window, text, 256);
+            if (text.ToString() != "GlassPill") return true;
+            var option = GetDlgItem(window, 103);
+            var ok = GetDlgItem(window, 1);
+            if (option == IntPtr.Zero || ok == IntPtr.Zero) return true;
+            SendMessageTimeout(option, 13, 256, text, 2, 500, out _);
+            if (text.ToString() != "Restart Windows Explorer after the upgrade") return true;
+            found = PostMessage(window, 0x0111, new IntPtr(1), ok);
+            return !found;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    [DllImport("msi")] static extern uint MsiCreateRecord(uint fields);
+    [DllImport("msi", CharSet=CharSet.Unicode)] static extern uint MsiRecordSetString(uint record, uint field, string value);
+    [DllImport("msi")] static extern uint MsiCloseHandle(uint handle);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Handler(uint message, uint record);
+    public static void CheckHandler(string dll, int expected) {
+        var library = NativeLibrary.Load(dll);
+        uint record = MsiCreateRecord(2);
+        try {
+            var handle = Marshal.GetDelegateForFunctionPointer<Handler>(NativeLibrary.GetExport(library, "EmbeddedUIHandler"));
+            if (handle(0x05000000, record) != 0) throw new Exception("Unexpected handling before preparation");
+            foreach (var action in new[]{"PrepareUpgrade", "PrepareUninstall"}) {
+                MsiRecordSetString(record, 1, action);
+                handle(0x08000000, record);
+                MsiRecordSetString(record, 1, "GlassLoader.dll");
+                int actual = handle(0x05000000, record);
+                if (actual != expected) throw new Exception($"{action}: expected {expected}, got {actual}");
+                MsiRecordSetString(record, 1, "InstallInitialize");
+                handle(0x08000000, record);
+                if (handle(0x05000000, record) != 0) throw new Exception("Unexpected handling after validation");
+            }
+        } finally {
+            MsiCloseHandle(record);
+            NativeLibrary.Free(library);
+        }
+    }
+}
+'@
+
 function Invoke-Package([string]$Package, [string]$Step, [string]$Mode='i', [int]$Expected=0) {
     $log = "$work\$Step.log"
-    $result = Start-Process msiexec.exe -ArgumentList "/$Mode `"$Package`" /qn /norestart /L*v `"$log`"" -Wait -PassThru
+    $ui = switch ($Step) {
+        'upgrade'  { '/qf' }
+        'rollback' { '/qn ADDLOCAL=Main REMOVE=DesktopShortcut' }
+        default    { '/qn' }
+    }
+    $result = Start-Process msiexec.exe -ArgumentList "/$Mode `"$Package`" $ui /norestart /L*v! `"$log`"" -PassThru
+    $confirmed = $false
+    $limit = [DateTime]::UtcNow.AddSeconds(60)
+    while (!$result.WaitForExit(200)) {
+        if ($Step -eq 'upgrade' -and !$confirmed) { $confirmed = [TestMaintenance]::ContinueUpgrade() }
+        if ([DateTime]::UtcNow -gt $limit) {
+            Select-String -LiteralPath $log -Pattern 'EmbeddedUI|Doing action:|FilesInUse|RESTART MANAGER|Error [0-9]{4}|Skipping action: Prepare' |
+                Select-Object -Last 28
+            throw "$Step blocked by unexpected UI (maintenance confirmed: $confirmed)"
+        }
+    }
     if ($result.ExitCode -ne $Expected) {
         Select-String -LiteralPath $log -Pattern 'Return value 3|Error [0-9]{4}|GlassLoader.dll|PrepareUpgrade|StageLoader|RetireLoader' -Context 1,0
         throw "$Step failed with exit code $($result.ExitCode), expected $Expected"
+    }
+    if ($Step -eq 'upgrade') {
+        if (!$confirmed) { throw 'Full UI did not show the maintenance dialog' }
+        foreach ($entry in 'UILevel = 5','REMOVE = DesktopShortcut','Doing action: PrepareUpgrade',
+                           'Doing action: StageLoader','Doing action: StartUpgradedHost') {
+            if (!(Select-String -LiteralPath $log -SimpleMatch $entry -Quiet)) { throw "Missing $entry" }
+        }
+        Write-Output 'Verified full UI with REMOVE=DesktopShortcut, without dismissing any file-in-use dialog'
     }
     Write-Output "$Step exit code $($result.ExitCode)"
 }
@@ -81,6 +164,7 @@ $module = [IntPtr]::Zero
 try {
     # Hold an inert image mapping independently of the host throughout rollback and upgrade.
     $module = [Runtime.InteropServices.NativeLibrary]::Load("$installed\GlassLoader.dll")
+    [TestMaintenance]::CheckHandler("$bin\GlassPillInstallerActions.dll", 5) # IDIGNORE for the mapped DLL alone.
     Invoke-Package $broken 'rollback' 'i' 1603
     if (!(Select-String -Quiet -LiteralPath "$work\rollback.log" -Pattern 'Expected test failure') -or
         (Get-ProductState $oldCode) -ne 5 -or (Get-ProductState $newCode) -eq 5 -or
@@ -99,6 +183,7 @@ try {
     foreach ($app in $apps) {
         if (!$app.WaitForInputIdle(10000) -or $app.HasExited) { throw 'Expected live old application' }
     }
+    [TestMaintenance]::CheckHandler("$bin\GlassPillInstallerActions.dll", 0) # Keep the native prompt for busy EXEs.
     $cache = Join-Path $env:LOCALAPPDATA 'GlassPill\cache'
     New-Item -ItemType Directory -Path $cache -Force | Out-Null
     Set-Content -LiteralPath "$cache\upgrade-marker" -Value 'keep'
