@@ -17,6 +17,7 @@ class EngineThread;
 
 namespace gp::engine::xaml
 {
+class ExternalConnection;
 namespace detail
 {
 struct TreeState;
@@ -55,7 +56,7 @@ class XamlHost final : private base::core::NonMovable
     HRESULT AttachWhenReady(const SubscribeTaskbar& subscribe, hook::HookRegistry* earlyHooks = nullptr) noexcept;
     /// 发布被动会话以承接外部通过 InitializeXamlDiagnosticsEx 注入的 TAP（不主动调用诊断初始化）。
     /// 已有连接时返回 S_FALSE。
-    HRESULT AttachExternal() noexcept;
+    HRESULT AttachExternal(const std::shared_ptr<ExternalConnection>& connection = {}) noexcept;
     /// 等待 TAP 完成首次可视树回放（AdviseVisualTreeChange）并排空引擎线程上的初始变更队列。
     HRESULT WaitUntilReady(DWORD timeoutMs) const noexcept;
     /// 立即停用本次连接并清空镜像，后台撤销诊断订阅，不等待 UI 线程。

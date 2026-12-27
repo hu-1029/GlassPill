@@ -65,11 +65,13 @@ STDAPI DllGetClassObject(REFCLSID clsid, REFIID iid, void** result)
         }
         if (clsid == gp::contracts::ids::CLSID_GlassXamlTap)
         {
-            const HRESULT hr = gp::engine::xaml::CreateTapClassFactory(iid, result);
-            if (SUCCEEDED(hr))
+            // SSO 已经启动时，进程内发起的连接沿用已发布会话。外部工厂独享一次交接。
+            const auto connection = IsResident() ? nullptr : gp::engine::xaml::MakeExternalConnection();
+            const HRESULT hr = gp::engine::xaml::CreateTapClassFactory(iid, result, connection);
+            if (SUCCEEDED(hr) && connection)
             {
                 // 启动失败不影响已交付的工厂。没有会话时 TAP 自动空转。
-                (void)gp::engine::safety::GuardedCall("loader.injected", StartFromInjection);
+                (void)gp::engine::safety::GuardedCall("loader.injected", [&] { StartFromInjection(connection); });
             }
             return hr;
         }

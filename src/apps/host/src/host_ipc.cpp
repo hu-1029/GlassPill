@@ -131,6 +131,10 @@ HRESULT SendAndWait(ipc::HostCommand action, std::wstring_view sharedStateName, 
             {
                 return FAILED(error) ? error : E_FAIL;
             }
+            if (action == ipc::HostCommand::UnloadForUpgrade && error == E_INVALIDARG)
+            {
+                return error;
+            }
             if (action == ipc::HostCommand::StopAllFeatures || status == ipc::EngineStatus::NotLoaded)
             {
                 return FAILED(error) ? error : S_OK;
@@ -151,12 +155,26 @@ HRESULT UnloadCurrentEngine(std::wstring_view sharedStateName, std::wstring_view
     return SendAndWait(ipc::HostCommand::UnloadEngine, sharedStateName, commandEventName, timeoutMs);
 }
 
-HRESULT StopAndUnloadEngine(std::wstring_view sharedStateName, std::wstring_view commandEventName,
-                            DWORD timeoutMs) noexcept
+HRESULT StopAndUnloadEngine(std::wstring_view sharedStateName, std::wstring_view commandEventName, DWORD timeoutMs,
+                            bool upgrade) noexcept
 {
     const auto stopped = SendAndWait(ipc::HostCommand::StopAllFeatures, sharedStateName, commandEventName, timeoutMs);
     // 最终卸载会再次停用全部功能。即使第一步超时也要尝试释放服务，以最终回执为准。
-    return stopped == S_FALSE ? S_FALSE : UnloadCurrentEngine(sharedStateName, commandEventName, timeoutMs);
+    if (stopped == S_FALSE)
+    {
+        return S_FALSE;
+    }
+    if (upgrade)
+    {
+        const HRESULT hr =
+            SendAndWait(ipc::HostCommand::UnloadForUpgrade, sharedStateName, commandEventName, timeoutMs);
+        // 不支持交接的旧引擎对未知命令返回 E_INVALIDARG，沿用原卸载协议。
+        if (hr != E_INVALIDARG)
+        {
+            return hr;
+        }
+    }
+    return UnloadCurrentEngine(sharedStateName, commandEventName, timeoutMs);
 }
 
 HostIpc::~HostIpc() noexcept

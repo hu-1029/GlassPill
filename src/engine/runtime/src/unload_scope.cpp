@@ -32,8 +32,9 @@ struct UnloadScope::State
     std::function<void(HRESULT)> completed;
 };
 
-UnloadScope::UnloadScope(std::function<void(HRESULT)> completed)
-    : m_state(std::make_shared<State>(std::move(completed))), m_previous(std::exchange(g_current, this))
+UnloadScope::UnloadScope(std::function<void(HRESULT)> completed, bool upgrade)
+    : m_state(std::make_shared<State>(std::move(completed))), m_previous(std::exchange(g_current, this)),
+      m_upgrade(upgrade)
 {
 }
 
@@ -45,6 +46,11 @@ UnloadScope::~UnloadScope() noexcept
 bool UnloadScope::Active() noexcept
 {
     return g_current != nullptr;
+}
+
+bool UnloadScope::ForUpgrade() noexcept
+{
+    return g_current && g_current->m_upgrade;
 }
 
 void UnloadScope::Fail(HRESULT error) noexcept

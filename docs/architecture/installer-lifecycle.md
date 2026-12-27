@@ -12,15 +12,15 @@ MSI 以计算机为单位安装在 `ProgramFiles64Folder\GlassPill`。x64 和 AR
 
 1. MSI 查找同架构旧产品，检查版本和第四段构建号。交互和静默升级都不询问或重启资源管理器。安装前读取已注册的旧加载器文件名，兼容 193 及更早的固定名。
 2. 在 `InstallValidate` 前，新包内嵌的宿主执行 `/prepare-upgrade`。它核对进程路径，依次请求设置程序和常驻宿主退出，分别最多等待 5 秒，避免常驻宿主最后一次写入覆盖维护命令。
-3. 即使托盘已经退出，仍通过当前会话的 IPC 依次发送 `StopAllFeatures` 和 `UnloadEngine`，分别等待回执。前者撤销任务栏效果，后者关闭钩子和后台服务。首次请求超时仍尝试卸载，以最终的 `NotLoaded` 回执为准。引擎不存在可继续。进程或引擎无法确认停止时终止升级，不强杀进程。
+3. 即使托盘已经退出，仍通过当前会话的 IPC 依次发送 `StopAllFeatures` 和 `UnloadForUpgrade`（命令值 7），分别等待回执。前者撤销任务栏效果，后者关闭钩子、停用旧引擎并交出可视树订阅。旧引擎对未知命令返回 `E_INVALIDARG` 时，改发 `UnloadEngine`。首次请求超时仍尝试卸载，以最终的 `NotLoaded` 回执为准。引擎不存在可继续。进程或引擎无法确认停止时终止升级，不强杀进程。
 4. `InstallInitialize` 后，`RemoveExistingProducts` 自动卸载旧产品。嵌套卸载带有 `UPGRADINGPRODUCTCODE`，跳过独立卸载的清理步骤，保留登录任务、设置、缓存和日志。
 5. 对仍存在且需要替换的 DLL，在 `RemoveDuplicateFiles` 前先登记 `RestoreLoader`，再由提权的 `StageLoader` 改名为同目录的 `GlassLoader.pending.{GUID}.dll`。每次事务使用独立 GUID。提权动作验证目标目录，仅从系统的 64 位程序目录推导路径，拒绝重解析点。旧文件名只接受固定名或四段数字版本名。
 6. `InstallFiles` 放入新版文件。MSI 更新注册和快捷方式，提交时由 `RetireLoader` 处理旧映像。成功后以 `/postupgrade` 启动新宿主，保留原有自启选择。
-7. 旧映像已固定在 Explorer 里。磁盘改名不会改变加载器记录的模块路径。新宿主使用自身版本对应的独立 DLL，设置页使用相同路径核对 COM 注册。便携包缺少该版本文件时沿用固定名。宿主调用成功只说明请求已提交，验收须核对同一 Explorer PID 下的引擎版本和透明功能状态。
+7. 旧映像已固定在 Explorer 里。磁盘改名不会改变加载器记录的模块路径。新宿主使用自身版本对应的独立 DLL，设置页使用相同路径核对 COM 注册。便携包缺少该版本文件时沿用固定名。交接有效时，新引擎接管原订阅并从各 UI 队列获取当前树，避免让系统再次遍历桌面所有 XAML 根节点。首次接入、旧版不支持交接或已超时的情况仍需向系统订阅。验收须核对 Explorer 的 PID 和启动时间、引擎版本、透明功能状态及实际背景写入日志。
 
 ## 回滚
 
-准备阶段仅请求运行中的程序退出。提交前失败时，MSI 先撤回新文件，再由 `RestoreLoader` 把本事务的暂存文件改回原名，随后回滚旧产品的移除和注册表变更。恢复操作不覆盖其他文件。宿主清理跳过所有 `.pending.` 文件。已关闭的应用窗口和引擎不会自动重启。卸载回滚不删除登录任务和用户数据。
+准备阶段仅请求运行中的程序退出。提交前失败时，MSI 先撤回新文件，再由 `RestoreLoader` 把本事务的暂存文件改回原名，随后回滚旧产品的移除和注册表变更。恢复操作不覆盖其他文件。宿主清理跳过所有 `.pending.` 文件。已关闭的应用窗口和引擎不会自动重启。30 秒内没有新引擎接管时，进程内计时器移除交接项并撤销订阅。卸载回滚不删除登录任务和用户数据。
 
 ## 交互界面的占用检查
 
@@ -33,7 +33,7 @@ Windows Installer 在 `InstallValidate` 阶段就会检查占用，此时事务�
 ## 独立卸载
 
 1. 完整交互界面提供「彻底删除个人设置与日志」，默认关闭。静默卸载可执行 `msiexec /x GlassPill-<版本>-x64.msi /qn PURGE_USER_DATA=1`。省略该属性即保留设置和日志。
-2. MSI 用嵌入副本执行 `/prepare-uninstall /defer-cleanup`，沿用升级的停止流程。卸载时引擎无响应不会阻止清理。单独执行 `GlassPill.exe /prepare-uninstall` 还会立即关闭自启，MSI 将此步骤延至提交成功。
+2. MSI 用嵌入副本执行 `/prepare-uninstall /defer-cleanup`，停止功能后发送 `UnloadEngine`，直接撤销系统订阅，不保留交接对象。卸载时引擎无响应不会阻止清理。单独执行 `GlassPill.exe /prepare-uninstall` 还会立即关闭自启，MSI 将此步骤延至提交成功。
 3. MSI 移除 HKLM 注册和快捷方式，暂存当前 DLL（包括同版本），移除应用文件。若额外的文件句柄禁止重命名，记录错误并交给标准 `RemoveFiles` 处理。
 4. 提交时清理暂存 DLL 和空安装目录。提交后嵌入副本执行 `/finish-uninstall`，关闭当前用户登录任务，删除 `%LOCALAPPDATA%\GlassPill` 下的 `cache` 和 `symbols`。只有选择清除时才附加 `/purge-user-data`，同时删除 `HKCU\Software\GlassPill` 与 `logs`。不跟随目录链接，不删除未列入清理范围的其他文件。提交后的清理失败不触发产品回滚。
 

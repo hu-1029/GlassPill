@@ -38,11 +38,18 @@ namespace system = winrt::Windows::System;
 using Object = foundation::IInspectable;
 using Property = x::DependencyProperty;
 
-void CaptureElementContext(ElementNode& node) noexcept
+void CaptureElementContext(ElementNode& node, IInspectable* target) noexcept
 {
     (void)safety::GuardedCall("xaml.capture", [&]() -> HRESULT {
         Object instance{nullptr};
-        RETURN_IF_FAILED(ResolveElement(node.handle, reinterpret_cast<::IInspectable**>(winrt::put_abi(instance))));
+        if (target)
+        {
+            winrt::copy_from_abi(instance, target);
+        }
+        else
+        {
+            RETURN_IF_FAILED(ResolveElement(node.handle, reinterpret_cast<::IInspectable**>(winrt::put_abi(instance))));
+        }
         const auto element = instance.try_as<x::FrameworkElement>();
         if (!element)
         {

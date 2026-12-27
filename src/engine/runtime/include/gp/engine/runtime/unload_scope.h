@@ -12,10 +12,11 @@ namespace gp::engine::runtime
 class UnloadScope final : private base::core::NonMovable
 {
   public:
-    explicit UnloadScope(std::function<void(HRESULT)> completed);
+    explicit UnloadScope(std::function<void(HRESULT)> completed, bool upgrade = false);
     ~UnloadScope() noexcept;
 
     [[nodiscard]] static bool Active() noexcept;
+    [[nodiscard]] static bool ForUpgrade() noexcept;
     static void Track(std::function<void()>& task) noexcept;
     static void Fail(HRESULT error) noexcept;
 
@@ -23,5 +24,6 @@ class UnloadScope final : private base::core::NonMovable
     struct State;
     std::shared_ptr<State> m_state;
     UnloadScope* m_previous;
+    bool m_upgrade;
 };
 } // namespace gp::engine::runtime

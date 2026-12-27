@@ -78,6 +78,7 @@ enum class HostCommand : uint32_t
     UnloadEngine = 4U,
     EnterSafeMode = 5U,
     DumpDiagnostics = 6U,
+    UnloadForUpgrade = 7U,
 };
 
 /// 引擎进入安全模式的原因分类（底层数值冻结，禁止在中间插入或重排）。

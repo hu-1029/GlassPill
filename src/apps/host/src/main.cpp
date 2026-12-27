@@ -176,7 +176,7 @@ HRESULT StopResidentHost(std::wstring_view expectedPath = {}) noexcept
 }
 
 // 由新包内嵌的宿主执行，旧版本无需认识新参数。升级只停用旧引擎，保留用户设置和登录任务。
-HRESULT PrepareMaintenance() noexcept
+HRESULT PrepareMaintenance(bool upgrade) noexcept
 {
     namespace os = gp::base::os;
     namespace ids = gp::contracts::ids;
@@ -197,7 +197,7 @@ HRESULT PrepareMaintenance() noexcept
         hr = StopResidentHost(host);
     }
     // 常驻宿主退出后才写命令，避免其最后一次发布覆盖卸载请求。用户已退出时也要通知引擎。
-    return FAILED(hr) ? hr : gp::apps::host::StopAndUnloadEngine();
+    return FAILED(hr) ? hr : gp::apps::host::StopAndUnloadEngine({}, {}, 5000, upgrade);
 }
 
 int HandleRegistrationCommand(bool isRegister) noexcept
@@ -317,7 +317,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     const CliOptions cli = ParseHostCommandLine(argc, argv);
     if (cli.action == HostCommandAction::PrepareUpgrade || cli.action == HostCommandAction::PrepareUninstall)
     {
-        const HRESULT hr = PrepareMaintenance();
+        const HRESULT hr = PrepareMaintenance(cli.action == HostCommandAction::PrepareUpgrade);
         // MSI 把不可逆的用户清理留到提交后，避免取消或回滚误删登录任务。
         if (cli.action == HostCommandAction::PrepareUninstall && !cli.deferCleanup)
         {

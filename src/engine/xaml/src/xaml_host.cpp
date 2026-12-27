@@ -294,7 +294,7 @@ HRESULT XamlHost::Attach(const AttachRequest& request) noexcept
     });
 }
 
-HRESULT XamlHost::AttachExternal() noexcept
+HRESULT XamlHost::AttachExternal(const std::shared_ptr<ExternalConnection>& connection) noexcept
 try
 {
     if (m_impl->session && !m_impl->session->Closed())
@@ -302,10 +302,15 @@ try
         return S_FALSE;
     }
 
-    auto session = std::make_shared<detail::TreeSession>(m_impl->engine, m_impl->tree);
+    auto session = std::make_shared<detail::TreeSession>(m_impl->engine, m_impl->tree, false, connection != nullptr);
     RETURN_IF_FAILED(detail::PublishSession(session));
     m_impl->session = std::move(session);
     m_impl->pending.reset();
+    if (connection)
+    {
+        runtime::MarkStartup(runtime::StartupEvent::Attach);
+        return connection->Publish(m_impl->session);
+    }
     return S_OK;
 }
 CATCH_RETURN()
@@ -336,6 +341,7 @@ void XamlHost::Detach() noexcept
     if (auto session = std::exchange(m_impl->session, {}))
     {
         session->Close();
+        session->TrackListener();
     }
     else
     {

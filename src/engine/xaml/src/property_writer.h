@@ -3,6 +3,7 @@
 #include <gp/engine/xaml/rule_engine.h>
 
 #include <atomic>
+#include <inspectable.h>
 #include <optional>
 
 namespace gp::engine::xaml::detail
@@ -52,5 +53,5 @@ struct IPropertyWriter
 };
 
 std::unique_ptr<IPropertyWriter> MakePropertyWriter();
-void CaptureElementContext(ElementNode& node) noexcept;
+void CaptureElementContext(ElementNode& node, IInspectable* target = nullptr) noexcept;
 } // namespace gp::engine::xaml::detail

@@ -33,7 +33,8 @@ engine::xaml::XamlHost::SubscribeTaskbar MakeTaskbarSubscription(
     };
 }
 
-void RegisterEngineServices(engine::runtime::ServiceRegistry& services, engine::runtime::EngineThread& thread)
+void RegisterEngineServices(engine::runtime::ServiceRegistry& services, engine::runtime::EngineThread& thread,
+                            const std::shared_ptr<engine::xaml::ExternalConnection>& connection)
 {
     using namespace engine;
     services.Register(std::make_shared<hook::HookRegistry>());
@@ -68,8 +69,9 @@ void RegisterEngineServices(engine::runtime::ServiceRegistry& services, engine::
     runtime::MarkStartup(!startup || startup->loadPath != runtime::LoadPath::ShellServiceObject ? StartupEvent::Injected
                          : early ? StartupEvent::XamlHostHook
                                  : StartupEvent::ShellServiceObject);
-    const HRESULT hr = host->AttachWhenReady(MakeTaskbarSubscription(started, source),
-                                             early ? services.Get<hook::HookRegistry>() : nullptr);
+    const HRESULT hr = connection ? host->AttachExternal(connection)
+                                  : host->AttachWhenReady(MakeTaskbarSubscription(started, source),
+                                                          early ? services.Get<hook::HookRegistry>() : nullptr);
     if (FAILED(hr) && hr != E_NOT_VALID_STATE)
     {
         GP_LOG_WARN("loader", "XAML attach deferred: 0x{:08X}", static_cast<DWORD>(hr));

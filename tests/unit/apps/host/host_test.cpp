@@ -253,6 +253,42 @@ TEST(HostIpcTest, MaintenanceWaitsForStopBeforeRequestingFinalUnload)
     EXPECT_EQ(S_OK, StopAndUnloadEngine(name, command));
 }
 
+TEST(HostIpcTest, UpgradeFallsBackToUnloadOnlyForUnknownCommand)
+{
+    using gp::contracts::ipc::EngineStatus;
+    for (const bool legacy : {false, true})
+    {
+        const std::wstring name = L"Local\\GlassPill.HostTest." + MakeUniqueToken();
+        const auto command = name + L".Command";
+        auto mapping =
+            gp::base::ipc::SharedSection<SharedStateV1>::CreateOrOpen(name, kSharedStateMagic, kSharedStateVersion);
+        auto event = gp::base::ipc::NamedEvent::Create(command);
+        ASSERT_TRUE(mapping.Ok());
+        ASSERT_TRUE(event.Ok());
+        auto& state = *mapping.Value().Get();
+        std::jthread engine([&] {
+            for (auto expected :
+                 {HostCommand::StopAllFeatures, HostCommand::UnloadForUpgrade, HostCommand::UnloadEngine})
+            {
+                ASSERT_EQ(gp::base::ipc::WaitResult::Signaled, event.Value().Wait(3000));
+                EXPECT_EQ(expected, state.host.command);
+                const bool unknown = legacy && expected == HostCommand::UnloadForUpgrade;
+                const bool done = !unknown && expected != HostCommand::StopAllFeatures;
+                std::atomic_ref(state.engine.statusSeq).fetch_add(1);
+                std::atomic_ref(state.engine.commandAckSeq).store(state.host.commandSeq);
+                std::atomic_ref(state.engine.lastError).store(unknown ? E_INVALIDARG : S_OK);
+                std::atomic_ref(state.engine.status).store(done ? EngineStatus::NotLoaded : EngineStatus::Running);
+                std::atomic_ref(state.engine.statusSeq).fetch_add(1);
+                if (done)
+                {
+                    break;
+                }
+            }
+        });
+        EXPECT_EQ(S_OK, gp::apps::host::StopAndUnloadEngine(name, command, 3000, true));
+    }
+}
+
 TEST(HostIpcTest, PublishesLifetimeAndReadsOnlyStableEngineSnapshots)
 {
     const auto token = MakeUniqueToken();

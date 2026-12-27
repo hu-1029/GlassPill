@@ -15,7 +15,7 @@ constinit std::atomic_flag g_started{};
 constinit std::atomic<bool> g_resident{false};
 constinit std::atomic<bool> g_closing{false};
 
-void Start(LoadPath path)
+void Start(LoadPath path, const std::shared_ptr<engine::xaml::ExternalConnection>& connection = {})
 {
     if (g_started.test() || g_closing.load())
     {
@@ -33,7 +33,9 @@ void Start(LoadPath path)
     options.module = g_module;
     options.loadPath = path;
     options.features = GetFeatureRegistrations();
-    options.registerServices = RegisterEngineServices;
+    options.registerServices = [connection](auto& services, auto& thread) {
+        RegisterEngineServices(services, thread, connection);
+    };
     if (g_started.test_and_set() || g_closing.load())
     {
         return;
@@ -68,9 +70,9 @@ void StartFromShellService()
     Start(LoadPath::ShellServiceObject);
 }
 
-void StartFromInjection()
+void StartFromInjection(const std::shared_ptr<engine::xaml::ExternalConnection>& connection)
 {
-    Start(LoadPath::Injected);
+    Start(LoadPath::Injected, connection);
 }
 
 bool IsResident() noexcept

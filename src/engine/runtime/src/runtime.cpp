@@ -243,9 +243,9 @@ struct Runtime::Session : std::enable_shared_from_this<Session>
         {
             return;
         }
-        if (command == HostCommand::UnloadEngine)
+        if (command == HostCommand::UnloadEngine || command == HostCommand::UnloadForUpgrade)
         {
-            Finish(ShutdownReason::Unload, S_OK, seq);
+            Finish(ShutdownReason::Unload, S_OK, seq, command == HostCommand::UnloadForUpgrade);
             return;
         }
         const HRESULT hr = safety::GuardedCall("runtime.command", [&] { return Execute(command); });
@@ -435,7 +435,7 @@ struct Runtime::Session : std::enable_shared_from_this<Session>
         return S_OK;
     }
 
-    void Finish(ShutdownReason reason, HRESULT error = S_OK, uint64_t ack = 0) noexcept
+    void Finish(ShutdownReason reason, HRESULT error = S_OK, uint64_t ack = 0, bool upgrade = false) noexcept
     {
         if (finishing)
         {
@@ -461,18 +461,20 @@ struct Runtime::Session : std::enable_shared_from_this<Session>
         if (ack)
         {
             error = safety::GuardedCall("runtime.unload.begin", [&] {
-                scope.emplace([weak = weak_from_this()](HRESULT result) {
-                    if (auto self = weak.lock())
-                    {
-                        // 不在 UI 线程触碰 IPC。投递失败由 STA 的一次性期限兜底。
-                        (void)self->thread.Post([weak, result] {
-                            if (auto active = weak.lock())
-                            {
-                                active->CompleteUnload(result);
-                            }
-                        });
-                    }
-                });
+                scope.emplace(
+                    [weak = weak_from_this()](HRESULT result) {
+                        if (auto self = weak.lock())
+                        {
+                            // 不在 UI 线程触碰 IPC。投递失败由 STA 的一次性期限兜底。
+                            (void)self->thread.Post([weak, result] {
+                                if (auto active = weak.lock())
+                                {
+                                    active->CompleteUnload(result);
+                                }
+                            });
+                        }
+                    },
+                    upgrade);
             });
         }
         if (manager)

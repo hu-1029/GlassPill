@@ -5,7 +5,11 @@
 #define GP_VERSION_MAJOR @GP_VERSION_MAJOR@
 #define GP_VERSION_MINOR @GP_VERSION_MINOR@
 #define GP_VERSION_PATCH @GP_VERSION_PATCH@
+#ifndef GP_VERSION_BUILD
 #define GP_VERSION_BUILD @GP_VERSION_BUILD@
+#elif GP_VERSION_BUILD != @GP_VERSION_BUILD@
+#error "GlassPill build number differs from the generated version header"
+#endif
 
 #define GP_VERSION_STRING "@GP_VERSION_STRING@"
 #define GP_VERSION_WSTRING L"@GP_VERSION_STRING@"
