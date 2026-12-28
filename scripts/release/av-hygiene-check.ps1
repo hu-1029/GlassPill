@@ -114,7 +114,10 @@ function Assert-Paths($File) {
     $bytes = [IO.File]::ReadAllBytes($File.FullName)
     # 静态调试 CRT、SDK 和预编译 GoogleTest 自带构建路径，不属于开发者目录。
     $tools = 'Program Files(?: \(x86\))?\\(?:Windows Kits|Microsoft Visual Studio)|1\\s\\src\\vctools|vcpkg\\buildtrees\\gtest'
-    $pattern = "(?i)[a-z]:\\(?!(?:$tools)\\)(?:users\\[^\\<\x00]|documents and settings\\|[^\x00:<>""|?*\r\n]{1,240}\.(?:pdb|cpp|cxx|hpp|h)\b)"
+    # 单独的 Users 根目录（如断言文本中的结束引号）不包含用户名。
+    $profilePath = '(?:users|documents and settings)\\[^\\\x00-\x1f:<>"|?*]'
+    $sourcePath = '[^\x00:<>"|?*\r\n]{1,240}\.(?:pdb|cpp|cxx|hpp|h)\b'
+    $pattern = "(?i)[a-z]:\\(?!(?:$tools)\\)(?:$profilePath|$sourcePath)"
     foreach ($decoded in [Text.Encoding]::UTF8.GetString($bytes),
                          [Text.Encoding]::Unicode.GetString($bytes),
                          [Text.Encoding]::Unicode.GetString($bytes, 1, $bytes.Length - 1)) {

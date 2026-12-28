@@ -32,8 +32,12 @@ try {
     [IO.File]::AppendAllText($sample.FullName, '!')
     Assert-Rejected { Assert-Image $sample } 'PE 校验和错误'
     foreach ($encoding in [Text.Encoding]::UTF8, [Text.Encoding]::Unicode) {
-        [IO.File]::WriteAllBytes($sample.FullName, $encoding.GetBytes('X:\Users\Example\project\file.cpp'))
-        Assert-Rejected { Assert-Paths $sample } '开发者目录'
+        [IO.File]::WriteAllBytes($sample.FullName, $encoding.GetBytes('JoinPath(L"C:\\Users\\", L"folder")'))
+        Assert-Paths $sample
+        foreach ($path in 'X:\Users\Example\file.txt', 'Y:/project/source.cpp') {
+            [IO.File]::WriteAllBytes($sample.FullName, $encoding.GetBytes($path))
+            Assert-Rejected { Assert-Paths $sample } '开发者目录'
+        }
     }
 } finally {
     Remove-Item -LiteralPath $tempDir.FullName -Force -Recurse
