@@ -10,8 +10,7 @@ $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $info = Get-Content "$root\resources\version\version.json" -Raw -Encoding UTF8 | ConvertFrom-Json
 $build = if ($env:GITHUB_RUN_NUMBER -match '^[0-9]+$') { $env:GITHUB_RUN_NUMBER } else { '0' }
 $version = "$($info.major).$($info.minor).$($info.patch).$build"
-$suffix = if (!$env:GP_SIGN_MODE -or $env:GP_SIGN_MODE -eq 'none') { '-unsigned' } else { '' }
-$output = "$root\build\release\$version$suffix"
+$output = "$root\build\release\$version"
 # 新建目录，拒绝将前一次发布的附件混进本次校验和。
 New-Item -ItemType Directory -Path $output | Out-Null
 
@@ -45,7 +44,7 @@ foreach ($arch in $Architecture) {
     [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($db)
     & "$PSScriptRoot\sign.ps1" -Path $msi
 
-    Copy-Item -LiteralPath $msi -Destination "$output\$prefix$suffix.msi"
+    Copy-Item -LiteralPath $msi -Destination $output
 }
 
 if ($SourceArchive) {

@@ -238,7 +238,7 @@ jobs:
           & "$env:ProgramFiles/Git/usr/bin/sha256sum.exe" --strict -c SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: GlassPill-${{ needs.check.outputs.tag }}-${{ needs.check.outputs.status }}
+          name: GlassPill-${{ needs.check.outputs.tag }}.${{ github.run_number }}
           path: ${{ env.ASSETS }}
           if-no-files-found: error
           compression-level: 0
@@ -258,7 +258,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: GlassPill-${{ needs.check.outputs.tag }}-${{ needs.check.outputs.status }}
+          name: GlassPill-${{ needs.check.outputs.tag }}.${{ github.run_number }}
           path: assets
       - name: 复核附件并创建草稿
         env:

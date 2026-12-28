@@ -20,8 +20,8 @@ class ReleaseTests(unittest.TestCase):
         self.assets.mkdir()
         self.summary = self.root / "preview.md"
 
-    def prepare(self, suffix):
-        names = [f"GlassPill-1.0.0.72-{arch}{suffix}.msi" for arch in ("x64", "arm64")]
+    def prepare(self):
+        names = [f"GlassPill-1.0.0.72-{arch}.msi" for arch in ("x64", "arm64")]
         names.append("GlassPill-1.0.0.72-source.zip")
         lines = []
         for name in names:
@@ -41,14 +41,17 @@ class ReleaseTests(unittest.TestCase):
         return self.summary.read_text(encoding="utf-8"), gh
 
     def test_unsigned_draft_only_uploads_public_files(self):
-        names = self.prepare("-unsigned")
+        names = self.prepare()
         page, gh = self.generate("unsigned", draft=True)
         gh.assert_called_once()
         cmd = gh.call_args.args[0]
         self.assertIn("--draft", cmd)
+        self.assertEqual(cmd[cmd.index("--title") + 1], "GlassPill v1.0.0")
         self.assertEqual(cmd[-4:], [self.assets / name for name in names])
         self.assertEqual(gh.call_args.kwargs["input"].decode(), page)
-        self.assertIn("未签名", page)
+        for text in ("未签名", "已签名", "unsigned", "未知发布者"):
+            self.assertNotIn(text, page)
+        self.assertIn("SHA-256 校验清单", page)
         prefix = "https://github.com/example/GlassPill/releases/download/v1.0.0/"
         for name in names:
             self.assertIn(prefix + name, page)
@@ -60,7 +63,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotIn("symbols", page)
 
     def test_signed_preview_does_not_create_release(self):
-        names = self.prepare("")
+        names = self.prepare()
         page, gh = self.generate("signed")
         gh.assert_not_called()
         self.assertIn("已签名", page)
@@ -69,7 +72,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn(names[1], page)
 
     def test_reject_symbols_even_if_in_checklist(self):
-        self.prepare("-unsigned")
+        self.prepare()
         (self.assets / "private.zip.gpg").write_bytes(b"x")
         with (self.assets / "SHA256SUMS.txt").open("a", encoding="utf-8") as f:
             f.write(f"{hashlib.sha256(b'x').hexdigest()}  private.zip.gpg\n")
@@ -77,9 +80,15 @@ class ReleaseTests(unittest.TestCase):
             self.generate("unsigned", draft=True)
 
     def test_reject_stale_checksum(self):
-        names = self.prepare("-unsigned")
+        names = self.prepare()
         (self.assets / names[0]).write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "SHA256SUMS"):
+            self.generate("unsigned", draft=True)
+
+    def test_reject_old_msi_names(self):
+        names = self.prepare()
+        (self.assets / names[0]).rename(self.assets / names[0].replace(".msi", "-unsigned.msi"))
+        with self.assertRaisesRegex(ValueError, "exactly"):
             self.generate("unsigned", draft=True)
 
     def test_missing_public_key_or_pdb_never_archives_plaintext(self):

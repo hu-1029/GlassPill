@@ -8,9 +8,8 @@ import re
 import subprocess
 
 
-def public_files(directory, version, status):
-    suffix = "-unsigned" if status == "unsigned" else ""
-    names = [f"GlassPill-{version}-{arch}{suffix}.msi" for arch in ("x64", "arm64")]
+def public_files(directory, version):
+    names = [f"GlassPill-{version}-{arch}.msi" for arch in ("x64", "arm64")]
     names.append(f"GlassPill-{version}-source.zip")
     manifest = directory / "SHA256SUMS.txt"
     if {p.name for p in directory.iterdir()} != {*names, manifest.name}:
@@ -33,9 +32,7 @@ def render(notes, tag, version, status, files, repo, commit, run_id):
     download = f"{repo}/releases/download/{tag}"
     tree = f"{repo}/tree/{commit}"
     blob = f"{repo}/blob/{commit}"
-    unsigned = status == "unsigned"
-    signature = "未签名" if unsigned else "已签名"
-    notice = "本版未签名，安装时 Windows 可能提示“未知发布者”。" if unsigned else "本版已签名，请检查数字签名和发布者。"
+    notice = "本版已签名，请检查数字签名和发布者。" if status == "signed" else ""
 
     # 各版本只维护功能和说明文字，下载地址、签名提示及构建信息由流水线填入。
     body = re.sub(r"^# [^\n]+\n", "", notes.strip()).strip()
@@ -74,7 +71,7 @@ def render(notes, tag, version, status, files, repo, commit, run_id):
 <details>
 <summary>构建信息、依赖与隐私说明</summary>
 
-- 版本 {version}（{signature}），[构建记录]({repo}/actions/runs/{run_id})
+- 版本 {version}，[构建记录]({repo}/actions/runs/{run_id})
 - [构建提交 {commit}]({repo}/commit/{commit})
 - 构建号与依赖版本见源码包内的 BUILD.json。
 - [依赖清单]({blob}/vcpkg.json) · [版本基线]({blob}/vcpkg-configuration.json) · [依赖审计]({blob}/docs/releases/license-audit.md)
@@ -95,16 +92,15 @@ def main():
     version = f"{tag[1:]}.{os.environ['GITHUB_RUN_NUMBER']}"
     repo = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
     commit = os.environ["GITHUB_SHA"]
-    files = public_files(args.directory, version, status)
+    files = public_files(args.directory, version)
     notes = Path(f"docs/releases/{tag}.md").read_text(encoding="utf-8")
     page = render(notes, tag, version, status, files, repo, commit, os.environ["GITHUB_RUN_ID"])
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
         summary.write(page)
     if args.draft:
-        signature = "未签名" if status == "unsigned" else "已签名"
         subprocess.run([
             "gh", "release", "create", tag, "--draft", "--target", commit,
-            "--title", f"GlassPill {tag}（{signature}）", "--notes-file", "-",
+            "--title", f"GlassPill {tag}", "--notes-file", "-",
             *(args.directory / name for name in files),
         ], input=page.encode("utf-8"), check=True)
 
