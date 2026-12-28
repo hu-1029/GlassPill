@@ -16,6 +16,13 @@ struct IPropertyWriter;
 struct EarlyTreeTest;
 } // namespace detail
 
+struct RuleHitCount
+{
+    std::string owner;
+    std::wstring id;
+    size_t hits;
+};
+
 struct RuleStats
 {
     std::wstring id;
@@ -54,6 +61,7 @@ class RuleEngine final : private base::core::NonMovable
     /// 同时适用于回到下层规则以及恢复原始本地值。
     HRESULT RemoveRuleSet(std::string_view owner, TransitionSpec transition) noexcept;
     [[nodiscard]] std::vector<RuleStats> Stats(std::string_view owner) const;
+    [[nodiscard]] std::vector<RuleHitCount> AllHitCounts() const;
 
   private:
     friend struct detail::EarlyTreeTest;

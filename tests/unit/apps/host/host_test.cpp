@@ -54,6 +54,42 @@ std::wstring MakeUniqueToken()
     return formatted;
 }
 
+TEST(DiagnosticsRequest, SkipsOfflineAndRequiresExactAcknowledgement)
+{
+    using gp::apps::host::DiagnosticRequest;
+    const wchar_t* args[]{L"GlassPill.exe", L"/export-diagnostics"};
+    EXPECT_EQ(HostMessageCommand::ExportDiagnostics, MapCliToForwardCommand(ParseHostCommandLine(2, args)));
+    const auto name = L"Local\\GlassPill.Test." + MakeUniqueToken();
+    const auto eventName = name + L".cmd";
+    auto section =
+        gp::base::ipc::SharedSection<SharedStateV1>::CreateOrOpen(name, kSharedStateMagic, kSharedStateVersion);
+    auto event = gp::base::ipc::NamedEvent::Create(eventName);
+    ASSERT_TRUE(section.Ok());
+    ASSERT_TRUE(event.Ok());
+    auto& state = *section.Value().Get();
+    DiagnosticRequest offline;
+    offline.Begin(name, eventName);
+    EXPECT_EQ(S_FALSE, offline.Wait(0));
+    EXPECT_EQ(0ULL, state.host.commandSeq);
+    state.engine.status = gp::contracts::ipc::EngineStatus::Running;
+    state.engine.enginePid = 123;
+    state.host.hostPid = 456;
+    state.host.conflictFlags = 3;
+    state.engine.lastError = E_ACCESSDENIED;
+    DiagnosticRequest request;
+    request.Begin(name, eventName);
+    ASSERT_EQ(HostCommand::DumpDiagnostics, state.host.command);
+    EXPECT_EQ(456U, state.host.hostPid);
+    EXPECT_EQ(3U, state.host.conflictFlags);
+    EXPECT_EQ(HRESULT_FROM_WIN32(ERROR_TIMEOUT), request.Wait(0));
+    state.engine.commandAckSeq = request.sequence;
+    state.engine.lastError = S_OK;
+    EXPECT_EQ(S_OK, request.Wait(0));
+    EXPECT_EQ(E_ACCESSDENIED, request.engine.lastError);
+    state.engine.commandAckSeq += 2;
+    EXPECT_EQ(E_ABORT, request.Wait(0));
+}
+
 TEST(HostSystemCheckTest, EvaluatesBuildAndAutostartFlagIndependentlyOfHostOs)
 {
     // 低于 Windows 11 22H2 (Build 22621)：普通模式弹窗退出，/autostart 模式静默退出

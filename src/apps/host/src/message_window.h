@@ -20,6 +20,7 @@ struct MessageWindowCallbacks
     std::function<void()> onThemeChanged;
     std::function<void(WPARAM, LPARAM)> onTrayCallback;
     std::function<void()> onSessionEnd;
+    std::function<void()> onDiagnosticsReady;
 };
 
 /// 宿主隐藏窗口组：
@@ -28,6 +29,7 @@ struct MessageWindowCallbacks
 class MessageWindow : private gp::base::core::NonCopyable
 {
   public:
+    static constexpr UINT kDiagnosticsReady = WM_APP + 2U;
     /// 托盘图标回调消息号。
     static constexpr UINT kTrayCallbackMessage = WM_APP + 1U;
 

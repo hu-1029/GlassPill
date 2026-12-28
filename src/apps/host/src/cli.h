@@ -21,6 +21,7 @@ enum class HostCommandAction : uint32_t
     PrepareUpgrade,
     PrepareUninstall,
     FinishUninstall,
+    ExportDiagnostics,
 };
 
 /// 跨实例通过 kHostCommandMessage (wParam) 传递的控制命令。
@@ -32,6 +33,7 @@ enum class HostMessageCommand : WPARAM
     EnterSafeMode = 3U,
     OpenSettings = 4U,
     ReloadSettings = 5U,
+    ExportDiagnostics = 6U,
 };
 
 /// 命令行解析结果。

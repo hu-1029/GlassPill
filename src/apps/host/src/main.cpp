@@ -21,6 +21,7 @@
 #include <gp/version.h>
 
 #include "cli.h"
+#include "diagnostics.h"
 #include "event_loop.h"
 #include "host_ipc.h"
 #include "host_text.h"
@@ -382,7 +383,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         return 0;
     }
 
-    InitializeHostLogging();
+    gp::apps::host::DiagnosticsExport diagnostics;
+    if (cli.action != HostCommandAction::ExportDiagnostics)
+        InitializeHostLogging();
     GP_SCOPE_EXIT
     {
         gp::base::log::ShutdownLogging();
@@ -415,6 +418,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     }
 
     // 尚无宿主常驻实例时，一次性命令行动作执行完毕即退出。
+    if (cli.action == HostCommandAction::ExportDiagnostics)
+        return diagnostics.RunOnce();
     if (cli.action == HostCommandAction::Inject)
     {
         return SUCCEEDED(ExecuteFallbackInject()) ? 0 : 1;
@@ -459,7 +464,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         (void)SendHostCommand(gp::contracts::ipc::HostCommand::ReloadSettings);
     };
 
+    const auto exportReport = [&] {
+        refreshLanguage();
+        diagnostics.Start(messageWindow.BroadcastHwnd());
+    };
     MessageWindowCallbacks windowCallbacks;
+    windowCallbacks.onDiagnosticsReady = [&] { diagnostics.Complete(messageWindow.BroadcastHwnd()); };
     windowCallbacks.onTaskbarCreated = [&] {
         trayIcon.OnTaskbarCreated();
         supervisor.OnTaskbarCreated(true);
@@ -480,6 +490,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
             break;
         case HostMessageCommand::EnterSafeMode:
             (void)SendHostCommand(gp::contracts::ipc::HostCommand::EnterSafeMode);
+            break;
+        case HostMessageCommand::ExportDiagnostics:
+            exportReport();
             break;
         case HostMessageCommand::OpenSettings:
             LaunchSettingsApp(messageWindow.BroadcastHwnd());
@@ -511,10 +524,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         (void)SendHostCommand(cmd);
     };
     trayCallbacks.onReload = reloadSettings;
-    trayCallbacks.onExportDiagnostics = [&messageWindow] {
-        ::MessageBoxW(messageWindow.BroadcastHwnd(), GetString("host.dialog.export_coming_soon").c_str(),
-                      GetString("host.dialog.title").c_str(), MB_OK | MB_ICONINFORMATION);
-    };
+    trayCallbacks.onExportDiagnostics = exportReport;
     trayCallbacks.onAbout = [&messageWindow] { ShowAboutDialog(messageWindow.BroadcastHwnd()); };
     trayCallbacks.onQuit = [&eventLoop] { eventLoop.RequestQuit(0); };
 

@@ -34,6 +34,10 @@ CliOptions ParseHostCommandLine(int argc, const wchar_t* const* argv) noexcept
         {
             options.action = HostCommandAction::Register;
         }
+        else if (gp::base::core::EqualsIgnoreCase(arg, L"export-diagnostics"))
+        {
+            options.action = HostCommandAction::ExportDiagnostics;
+        }
         else if (gp::base::core::EqualsIgnoreCase(arg, L"unregister"))
         {
             options.action = HostCommandAction::Unregister;
@@ -100,6 +104,8 @@ HostMessageCommand MapCliToForwardCommand(const CliOptions& options) noexcept
 {
     switch (options.action)
     {
+    case HostCommandAction::ExportDiagnostics:
+        return HostMessageCommand::ExportDiagnostics;
     case HostCommandAction::Quit:
         return HostMessageCommand::Quit;
     case HostCommandAction::Inject:

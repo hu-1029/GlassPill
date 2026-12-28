@@ -1,3 +1,5 @@
+find_package(nlohmann_json CONFIG REQUIRED)
+
 gp_add_test(
     NAME engine_runtime
     SOURCES
@@ -7,6 +9,7 @@ gp_add_test(
         runtime_test.cpp
         service_registry_test.cpp
     DEPS
+        nlohmann_json::nlohmann_json
         gp::base_ipc
         gp::build_version
         gp::contracts_ids

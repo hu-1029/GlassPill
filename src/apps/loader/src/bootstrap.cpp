@@ -55,6 +55,7 @@ void Start(LoadPath path, const std::shared_ptr<engine::xaml::ExternalConnection
     options.module = g_module;
     options.loadPath = path;
     options.features = GetFeatureRegistrations();
+    options.diagnosticDetails = DiagnosticDetails;
     options.registerServices = [connection](auto& services, auto& thread) {
         RegisterEngineServices(services, thread, connection);
     };

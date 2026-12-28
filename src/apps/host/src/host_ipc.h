@@ -21,6 +21,20 @@ namespace gp::apps::host
                                           std::wstring_view commandEventName = {}, DWORD timeoutMs = 5000,
                                           bool upgrade = false) noexcept;
 
+// 在宿主主线程抓取命令前的共享状态；后台等待只读取回执，绝不抢占状态事件。
+struct DiagnosticRequest
+{
+    base::ipc::SharedSection<contracts::ipc::SharedStateV1> mapping;
+    contracts::ipc::HostSection host{};
+    contracts::ipc::EngineSection engine{};
+    bool available = false;
+    uint64_t sequence = 0;
+    ULONGLONG started = 0;
+
+    void Begin(std::wstring_view sharedStateName = {}, std::wstring_view commandEventName = {}) noexcept;
+    [[nodiscard]] HRESULT Wait(DWORD timeoutMs = 2000) noexcept;
+};
+
 /// 常驻宿主持有映射直到退出。只读引擎段，使用与命令相同的序列号发布在线状态。
 class HostIpc : private gp::base::core::NonMovable
 {

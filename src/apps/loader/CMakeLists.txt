@@ -1,5 +1,7 @@
 find_package(cppwinrt CONFIG REQUIRED)
 
+find_package(nlohmann_json CONFIG REQUIRED)
+
 gp_add_shared_library(
     NAME loader
     OUTPUT_NAME GlassLoader
@@ -7,6 +9,7 @@ gp_add_shared_library(
     VERSION_DESCRIPTION "GlassPill Loader"
     SOURCES
         src/bootstrap.cpp
+        src/diagnostics.cpp
         src/class_factory.cpp
         src/dll_main.cpp
         src/feature_list.cpp
@@ -14,6 +17,7 @@ gp_add_shared_library(
         src/services_setup.cpp
         src/shell_service_object.cpp
     DEPS
+        nlohmann_json::nlohmann_json
         gp::base_core
         gp::base_os
         gp::contracts_ids

@@ -14,6 +14,9 @@
 namespace gp::contracts::ipc
 {
 
+/// 仅在本次 DumpDiagnostics 已确认且进程序号匹配后读取。
+inline constexpr wchar_t kDiagnosticsSnapshot[] = L"engine-diag-snapshot.json";
+
 /// 共享状态头部魔数：小端 FourCC "GPST"（内存字节序为 'G', 'P', 'S', 'T'）。
 inline constexpr uint32_t kSharedStateMagic = 0x54535047U;
 

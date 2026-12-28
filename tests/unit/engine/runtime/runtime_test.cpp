@@ -20,8 +20,10 @@
 #include <chrono>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <future>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <objbase.h>
 #include <stdexcept>
 #include <string>
@@ -411,6 +413,17 @@ TEST_F(RuntimeTest, AcknowledgesCommandsAfterExecutionAndKeepsSafeModeLatched)
     EXPECT_EQ(E_ACCESSDENIED, m_state.lastError);
     ASSERT_TRUE(Send(ipc::HostCommand::DumpDiagnostics));
     EXPECT_EQ(12ULL, m_state.commandAckSeq);
+    ASSERT_EQ(S_OK, m_state.lastError);
+    {
+        std::ifstream file(fs::path(m_options.testEnvironment->dataRoot) / L"logs" / ipc::kDiagnosticsSnapshot);
+        ASSERT_TRUE(file);
+        const auto data = nlohmann::json::parse(file);
+        EXPECT_EQ(m_state.commandAckSeq, data.at("commandSeq").get<uint64_t>());
+        EXPECT_EQ(::GetCurrentProcessId(), data.at("enginePid").get<DWORD>());
+        EXPECT_TRUE(data.at("modules").is_array());
+        ASSERT_FALSE(data.at("modules").empty());
+        EXPECT_TRUE(data.at("modules").front().contains("version"));
+    }
     EXPECT_EQ(EngineStatus::SafeMode, m_state.status);
     EXPECT_EQ(2, m_probe->starts.load());
     ASSERT_TRUE(Send(ipc::HostCommand::UnloadEngine));

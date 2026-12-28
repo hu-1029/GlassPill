@@ -1,3 +1,5 @@
+find_package(nlohmann_json CONFIG REQUIRED)
+
 gp_add_executable(
     NAME host
     WIN32
@@ -7,6 +9,9 @@ gp_add_executable(
         host.manifest
         host.rc
         src/cli.cpp
+        src/diagnostic_archive.cpp
+        src/diagnostic_report.cpp
+        src/diagnostics.cpp
         src/conflict_detector.cpp
         src/engine_supervisor.cpp
         src/event_loop.cpp
@@ -16,6 +21,7 @@ gp_add_executable(
         src/supervisor.cpp
         src/tray_icon.cpp
     DEPS
+        nlohmann_json::nlohmann_json
         gp::base_config
         gp::base_core
         gp::base_i18n
@@ -31,6 +37,8 @@ gp_add_executable(
         gp::services_registration
         gp::services_symbol_resolver
         gp::services_updater
+        advapi32
+        shcore
         dwmapi
         psapi
         shell32

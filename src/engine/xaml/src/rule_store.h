@@ -25,6 +25,7 @@ class RuleStore final : private base::core::NonMovable
                              std::span<const PropertyAction> actions, TransitionSpec transition);
     HRESULT Remove(std::string_view owner, TransitionSpec transition = {}) noexcept;
     std::vector<RuleStats> Stats(std::string_view owner) const;
+    [[nodiscard]] std::vector<RuleHitCount> AllHitCounts() const;
     void OnChange(const TreeChange& change, InlineWrites* writes = nullptr);
 
   private:

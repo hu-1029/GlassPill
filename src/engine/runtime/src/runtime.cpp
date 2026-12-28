@@ -15,6 +15,7 @@
 #include <gp/engine/safety/guarded_call.h>
 #include <gp/engine/safety/safe_mode.h>
 
+#include "diagnostics.h"
 #include "runtime_ipc.h"
 
 #include <wil/resource.h>
@@ -90,6 +91,7 @@ struct Runtime::Session : std::enable_shared_from_this<Session>
     bool paused = false;
     uint32_t exitRequest = 0;
     base::os::OsInfo systemInfo{};
+    std::wstring logDirectory;
     std::wstring crashDirectory;
     HRESULT ipcError = S_OK;
 
@@ -187,7 +189,7 @@ struct Runtime::Session : std::enable_shared_from_this<Session>
         }
     }
 
-    HRESULT Execute(HostCommand command) noexcept
+    HRESULT Execute(HostCommand command, uint64_t seq) noexcept
     {
         switch (command)
         {
@@ -225,7 +227,7 @@ struct Runtime::Session : std::enable_shared_from_this<Session>
             break;
         case HostCommand::DumpDiagnostics:
             DumpDiagnostics();
-            break;
+            return WriteDiagnostics(logDirectory, seq, ipc.state, services, options);
         default:
             return E_INVALIDARG;
         }
@@ -249,7 +251,7 @@ struct Runtime::Session : std::enable_shared_from_this<Session>
             Finish(ShutdownReason::Unload, S_OK, seq, command == HostCommand::UnloadForUpgrade);
             return;
         }
-        const HRESULT hr = safety::GuardedCall("runtime.command", [&] { return Execute(command); });
+        const HRESULT hr = safety::GuardedCall("runtime.command", [&] { return Execute(command, seq); });
         SetError(hr, FAILED(hr) ? "command" : "");
         ipc.state.commandAckSeq = seq;
         Publish(ipc.state.status);
@@ -312,7 +314,8 @@ struct Runtime::Session : std::enable_shared_from_this<Session>
         {
             return E_OUTOFMEMORY;
         }
-        base::log::InitializeLogging({base::os::JoinPath(dataRoot, contracts::ids::kLogsFolder), L"engine"});
+        logDirectory = base::os::JoinPath(dataRoot, contracts::ids::kLogsFolder);
+        base::log::InitializeLogging({logDirectory, L"engine"});
         FlushStartupTiming();
 
         auto os = test ? gp::Result<base::os::OsInfo>(test->os) : base::os::QueryOsInfo();

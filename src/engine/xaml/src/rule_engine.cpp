@@ -111,6 +111,12 @@ HRESULT RuleEngine::RemoveRuleSet(std::string_view owner, TransitionSpec transit
     return m_impl->store.Remove(owner, transition);
 }
 
+std::vector<RuleHitCount> RuleEngine::AllHitCounts() const
+{
+    const std::lock_guard guard(m_impl->tree.rulesMutex);
+    return m_impl->store.AllHitCounts();
+}
+
 std::vector<RuleStats> RuleEngine::Stats(std::string_view owner) const
 {
     const std::lock_guard guard(m_impl->tree.rulesMutex);

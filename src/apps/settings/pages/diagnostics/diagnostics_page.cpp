@@ -4,6 +4,7 @@
 #include <gp/base/core/scope.h>
 #include <gp/base/core/strings.h>
 #include <gp/base/log/log.h>
+#include <gp/base/os/module.h>
 #include <gp/base/os/os_info.h>
 #include <gp/base/os/paths.h>
 #include <gp/contracts/ids/ids.h>
@@ -154,8 +155,22 @@ void DiagnosticsPage::BuildContent(Element& root)
     auto& actions = AddChildElement<StackPanel>(root, Orientation::Horizontal, kGap);
     auto& openLogsBtn = AddChildElement<Button>(actions, Tr("settings.common.open_logs"));
     openLogsBtn.onClick = [this] { HandleOpenLogs(); };
-    auto& copyBtn = AddChildElement<Button>(actions, Tr("settings.diagnostics.copy_info"), ButtonStyle::Accent);
+    auto& copyBtn = AddChildElement<Button>(actions, Tr("settings.diagnostics.copy_info"));
     copyBtn.onClick = [this] { HandleCopyDiagnostics(); };
+    auto& exportBtn = AddChildElement<Button>(root, Tr("host.tray.export_diagnostics"), ButtonStyle::Accent);
+    exportBtn.onClick = [this] {
+        if (!m_context.interactive)
+            return;
+        const auto dir = base::os::GetModuleDirectory(nullptr);
+        const auto owner = m_context.ownerWindow ? m_context.ownerWindow() : nullptr;
+        const auto host = dir ? base::os::JoinPath(dir.Value(), contracts::ids::kHostExeName) : std::wstring{};
+        if (host.empty() || reinterpret_cast<INT_PTR>(::ShellExecuteW(
+                                owner, L"open", host.c_str(), L"/export-diagnostics", nullptr, SW_SHOWNORMAL)) <= 32)
+        {
+            m_actionFeedback->SetMessage(Severity::Error, Tr("host.dialog.export_failed"));
+            m_actionFeedback->SetVisible(true);
+        }
+    };
 
     m_actionFeedback = &AddChildElement<InfoBar>(root, Severity::Info, L"");
     m_actionFeedback->SetVisible(false);

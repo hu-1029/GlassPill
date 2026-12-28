@@ -368,6 +368,15 @@ HRESULT RuleStore::Remove(std::string_view owner, TransitionSpec transition) noe
     return observers || rules ? S_OK : S_FALSE;
 }
 
+std::vector<RuleHitCount> RuleStore::AllHitCounts() const
+{
+    std::vector<RuleHitCount> result;
+    result.reserve(m_rules.size());
+    for (const auto& rule : m_rules)
+        result.push_back({rule.owner, rule.id, rule.hits.size()});
+    return result;
+}
+
 std::vector<RuleStats> RuleStore::Stats(std::string_view owner) const
 {
     std::vector<RuleStats> result;

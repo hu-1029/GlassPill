@@ -57,6 +57,8 @@ struct RuntimeOptions
     std::span<const FeatureRegistration> features{};
     std::function<void(ServiceRegistry&, EngineThread&)> registerServices;
     std::optional<RuntimeTestEnvironment> testEnvironment;
+    // 引擎线程同步读取各服务，具体服务类型只在加载器中装配。
+    std::function<std::string(const ServiceRegistry&)> diagnosticDetails;
 };
 
 /// 每进程一个运行时。不得在 DllMain 中启动或关闭。

@@ -4,6 +4,8 @@ gp_add_test(
     NAME apps_host
     SOURCES
         conflict_detector_test.cpp
+        diagnostics_test.cpp
+        "${_host_src}/diagnostic_archive.cpp"
         host_test.cpp
         supervisor_test.cpp
         "${_host_src}/cli.cpp"

@@ -349,10 +349,16 @@ TEST(RuleEnginePublicTest, PublicApiOwnsRulesAndSkipsMissingUiContext)
     const ElementRule rules[]{{L"acrylic", L"Border", 0, 0, actions}};
     ASSERT_EQ(S_OK, engine.ApplyRuleSet("test", rules));
     EXPECT_EQ(1U, engine.Stats("test").at(0).hits);
+    const auto counts = engine.AllHitCounts();
+    ASSERT_EQ(1U, counts.size());
+    EXPECT_EQ("test", counts.front().owner);
+    EXPECT_EQ(L"acrylic", counts.front().id);
+    EXPECT_EQ(1U, counts.front().hits);
     EXPECT_EQ(S_OK, engine.UpdateValues("test", L"acrylic", actions));
     EXPECT_EQ(S_OK, engine.UpdateValues("test", L"acrylic", actions, {160}));
     EXPECT_EQ(S_OK, engine.RemoveRuleSet("test", {100}));
     EXPECT_EQ(S_FALSE, engine.RemoveRuleSet("test"));
     EXPECT_TRUE(engine.Stats("test").empty());
+    EXPECT_TRUE(engine.AllHitCounts().empty());
 }
 } // namespace

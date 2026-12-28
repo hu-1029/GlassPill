@@ -180,6 +180,13 @@ LRESULT MessageWindow::HandleMessage(HWND hwnd, UINT message, WPARAM wParam, LPA
             return 0;
         }
 
+        if (message == kDiagnosticsReady)
+        {
+            if (m_callbacks.onDiagnosticsReady)
+                m_callbacks.onDiagnosticsReady();
+            return 0;
+        }
+
         if (message == kTrayCallbackMessage)
         {
             if (m_callbacks.onTrayCallback)

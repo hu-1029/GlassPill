@@ -211,13 +211,10 @@ catch (...)
     return E_OUTOFMEMORY;
 }
 
-bool HostIpc::ReadEngine(ipc::EngineSection& snapshot) noexcept
+namespace
 {
-    if (!m_state.IsValid())
-    {
-        return false;
-    }
-    auto& in = m_state.Get()->engine;
+bool ReadEngineSection(ipc::EngineSection& in, ipc::EngineSection& snapshot) noexcept
+{
     const std::atomic_ref<uint64_t> sequence(in.statusSeq);
     for (uint32_t attempt = 0; attempt < ipc::kSeqLockMaxReadRetries; ++attempt)
     {
@@ -252,6 +249,61 @@ bool HostIpc::ReadEngine(ipc::EngineSection& snapshot) noexcept
         YieldProcessor();
     }
     return false;
+}
+
+} // namespace
+
+bool HostIpc::ReadEngine(ipc::EngineSection& snapshot) noexcept
+{
+    return m_state.IsValid() && ReadEngineSection(m_state.Get()->engine, snapshot);
+}
+
+void DiagnosticRequest::Begin(std::wstring_view sharedStateName, std::wstring_view commandEventName) noexcept
+{
+    auto section =
+        SharedStateSection::OpenExisting(sharedStateName.empty() ? contracts::ids::kSharedStateName : sharedStateName,
+                                         ipc::kSharedStateMagic, ipc::kSharedStateVersion);
+    if (!section)
+        return;
+    mapping = std::move(section).Value();
+    auto& state = *mapping.Get();
+    if (!ReadEngineSection(state.engine, engine))
+        return;
+    // 仅命令发布者（宿主主线程）调用，导出保留上一次错误与冲突信息。
+    host = state.host;
+    available = true;
+    if (!engine.enginePid || engine.status == ipc::EngineStatus::NotLoaded ||
+        engine.status == ipc::EngineStatus::Stopping || engine.status == ipc::EngineStatus::Faulted)
+        return;
+    auto event =
+        base::ipc::NamedEvent::Open(commandEventName.empty() ? contracts::ids::kEngineCommandEvent : commandEventName);
+    if (!event)
+        return;
+    started = ::GetTickCount64();
+    const auto request = Publish(state.host, host.hostPid, ipc::HostCommand::DumpDiagnostics, host.conflictFlags);
+    if (SUCCEEDED(event.Value().Set()))
+        sequence = request;
+}
+
+HRESULT DiagnosticRequest::Wait(DWORD timeoutMs) noexcept
+{
+    if (!sequence)
+        return S_FALSE;
+    for (;;)
+    {
+        ipc::EngineSection current{};
+        if (ReadEngineSection(mapping.Get()->engine, current))
+        {
+            if (current.enginePid != engine.enginePid || current.commandAckSeq > sequence)
+                return E_ABORT;
+            if (current.commandAckSeq == sequence)
+                return current.lastError;
+        }
+        const auto elapsed = ::GetTickCount64() - started;
+        if (elapsed >= timeoutMs)
+            return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+        ::Sleep(std::min(10UL, timeoutMs - static_cast<DWORD>(elapsed)));
+    }
 }
 
 void HostIpc::PublishConflicts(uint32_t conflictFlags) noexcept
