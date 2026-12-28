@@ -119,12 +119,12 @@ TEST(TaskbarTransparencyVmTest, BidirectionalMappingPreviewAndReset)
     EXPECT_TRUE(vm.IsStateColorEnabled(TaskbarState::Desktop));
     EXPECT_EQ(vm.BuildPreviewAppearance().effect, PreviewEffect::Acrylic);
 
-    // 4. 开始菜单状态独立覆盖开关
+    // 2. 开始菜单状态独立覆盖开关
     ASSERT_EQ(vm.SetStateOverride(TaskbarState::StartOpen, true), S_OK);
     EXPECT_TRUE(store.Get(tt::kStartOpenOverride));
     EXPECT_TRUE(vm.IsStateColorEnabled(TaskbarState::StartOpen));
 
-    // 5. 拖动滑块与取色器的 50ms 节流及松开刷盘
+    // 3. 拖动滑块与取色器的 50ms 节流及松开刷盘
     const auto t0 = WriteThrottler::Clock::now();
     EXPECT_TRUE(vm.SetTransitionMs(100U, t0));
     EXPECT_EQ(store.Get(tt::kTransitionMs), 100U);
@@ -146,7 +146,7 @@ TEST(TaskbarTransparencyVmTest, BidirectionalMappingPreviewAndReset)
     EXPECT_EQ(store.Get(tt::kTransitionMs), 450U);
     EXPECT_EQ(store.Revision(), revBeforeFlush + 1U);
 
-    // 6. 其他开关与恢复默认
+    // 4. 其他开关与恢复默认
     ASSERT_EQ(vm.SetHideBorder(false), S_OK);
     ASSERT_EQ(vm.SetApplyToSecondary(false), S_OK);
     ASSERT_EQ(vm.SetEnabled(false), S_OK);

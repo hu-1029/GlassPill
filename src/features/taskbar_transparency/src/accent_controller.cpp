@@ -1,7 +1,6 @@
 #include "accent_controller.h"
 
 #include <gp/base/core/error.h>
-#include <gp/base/core/scope.h>
 #include <gp/engine/dwm/dwm_attributes.h>
 #include <gp/engine/hook/call_guard.h>
 #include <gp/engine/hook/hook_registry.h>
@@ -13,11 +12,10 @@
 #include "rules/dwm_rules.h"
 #include "transition_coordinator.h"
 
-#include <algorithm>
 #include <array>
 #include <atomic>
+#include <iterator>
 #include <string_view>
-#include <utility>
 
 namespace gp::features::taskbar_transparency
 {

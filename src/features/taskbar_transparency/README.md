@@ -24,7 +24,7 @@
 | `src/settings_model.h` / `src/settings_model.cpp` | `TransparencySettings` 纯数据结构与 `LoadSettings()`（含非法值回退与 `Override` 继承解析） |
 | `src/accent_controller.h` / `src/accent_controller.cpp` | DWM 层：枚举并监听本进程任务栏窗口创建/销毁，无锁原子快照防回滚；钩子失败时自动降级并继续直写 DWM 效果 |
 | `rules/dwm_rules.h` | DWM 合成属性的 IAT 模块与导入名定义（两个导入均命中时用局部 IAT，否则回退函数入口挂钩） |
-| XAML 背景控制器（src/xaml_background.cpp） | 根据宿主窗口识别显示器，隐藏原生背景和可选分割线，启动 5 秒后检查规则命中情况 |
+| `src/xaml_background.h` / `src/xaml_background.cpp` | 根据宿主窗口识别显示器，隐藏原生背景和可选分割线，启动 5 秒后检查规则命中情况 |
 | `src/state_machine.h` / `src/state_machine.cpp` | 纯逻辑状态机：`ResolveState` 优先级决议（`StartOpen > SearchOpen > TaskViewOpen > Maximized > Desktop`）、`EffectFor` 继承、`TransparencyStateMachine` 多显示器增量计算（全屏冻结） |
 | `src/transition_coordinator.h` / `src/transition_coordinator.cpp` | 按显示器编排 DWM 与 XAML的交接时序（防止中间帧露底），打断时凭弱引用令牌作废旧完成回调，重建/DPI/主题变化时即时刷新 |
 | `rules/taskbar_rules.h` | 按 Windows Build 分组（22621/22631 与 26100+）的主选择器与备选选择器草案（全部带「待 B11 校准」标记） |

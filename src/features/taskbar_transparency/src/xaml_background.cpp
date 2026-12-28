@@ -324,8 +324,7 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
             auto& entry = it->second;
             // 已有显示器的材质由过渡编排交接，尚无覆盖的元素直接跟随桌面设置。
             if (added || (force && (!only || only == entry.host.monitor)) ||
-                (settingsChanged &&
-                 (entry.part == Part::Stroke || (entry.part == Part::Fill && !overrides.contains(entry.host.monitor)))))
+                (settingsChanged && (entry.part == Part::Stroke || !overrides.contains(entry.host.monitor))))
             {
                 const auto hr = Render(handle, entry, added ? TransitionSpec{} : transition);
                 if (FAILED(hr))

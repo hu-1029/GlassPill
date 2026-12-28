@@ -160,7 +160,7 @@ void TaskbarTransparencyPage::BuildContent(Element& root)
     desktopControls.effectRadios = &AddChildElement<RadioButtons>(root, BuildEffectChoices(), 1U);
     desktopControls.effectRadios->SetAccessibleName(Tr("settings.taskbar.state.desktop"));
     desktopControls.effectRadios->onChanged = [this](size_t index) {
-        if (m_syncing || index > static_cast<size_t>(TaskbarEffect::Acrylic))
+        if (m_syncing || index >= kEffectKeys.size())
         {
             return;
         }
@@ -214,7 +214,7 @@ void TaskbarTransparencyPage::BuildContent(Element& root)
                                                            static_cast<size_t>(tt::EffectSetting(st).defaultValue));
         ctrl.effectRadios->SetAccessibleName(Tr("settings.taskbar.effect.label"));
         ctrl.effectRadios->onChanged = [this, st](size_t index) {
-            if (m_syncing || index > static_cast<size_t>(TaskbarEffect::Acrylic))
+            if (m_syncing || index >= kEffectKeys.size())
             {
                 return;
             }

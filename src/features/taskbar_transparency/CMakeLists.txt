@@ -22,7 +22,6 @@ gp_add_library(
         gp::engine_shell
         gp::engine_xaml
         dwmapi
-        gdi32
         user32
 )
 

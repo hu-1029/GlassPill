@@ -123,7 +123,7 @@ flowchart TD
 | 模块 | 版本 | 说明 |
 |---|---|---|
 | `features/_template` | — | 新功能的模板，复制后改名即可 |
-| `features/taskbar_transparency` | v0.1 | 透明任务栏：透明、纯色、亚克力、模糊，以及按状态切换 |
+| `features/taskbar_transparency` | v0.1 | 透明任务栏按状态切换系统默认、透明、纯色和亚克力 |
 | `features/context_menu` | v0.4 | 经典右键菜单 |
 | `features/start_menu` | v0.5 | 经典开始菜单 |
 | `features/explorer_ui` | v2.x | 资源管理器美化 |
