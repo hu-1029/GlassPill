@@ -1,7 +1,8 @@
 ﻿#Requires -Version 5.1
 [CmdletBinding()]
 param(
-    [ValidateSet('x64', 'arm64')][string[]]$Architecture = @('x64', 'arm64')
+    [ValidateSet('x64', 'arm64')][string[]]$Architecture = @('x64', 'arm64'),
+    [string]$SourceArchive
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,7 +24,7 @@ foreach ($arch in $Architecture) {
     $prefix = "GlassPill-$version-$arch"
     $images = foreach ($name in $payload) {
         $image = Get-Item -LiteralPath "$bin\$name"
-        if ($name -in $application -and $image.VersionInfo.FileVersion -ne $version) {
+        if ($image.VersionInfo.FileVersion -ne $version -or $image.VersionInfo.ProductVersion -ne $version) {
             throw "$name does not match version $version"
         }
         $pdb = Get-Item -LiteralPath "$bin\$($image.BaseName).pdb"
@@ -35,12 +36,23 @@ foreach ($arch in $Architecture) {
     & "$PSScriptRoot\sign.ps1" -Path $images
     & "$root\installer\wix\build.ps1" -Architecture $arch
     $msi = "$dir\msi\$prefix.msi"
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $db = $installer.OpenDatabase($msi, 0)
+    $view = $db.OpenView("SELECT ``Value`` FROM ``Property`` WHERE ``Property`` = 'ProductVersion'")
+    $view.Execute()
+    if ($view.Fetch().StringData(1) -ne $version) { throw "MSI version mismatch: $prefix" }
+    $view.Close()
+    [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($view)
+    [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($db)
     & "$PSScriptRoot\sign.ps1" -Path $msi
 
     Copy-Item -LiteralPath $msi -Destination "$output\$prefix$suffix.msi"
     Compress-Archive -Path "$bin\*.pdb" -DestinationPath "$output\$prefix-symbols$suffix.zip"
 }
 
+if ($SourceArchive) {
+    Copy-Item -LiteralPath $SourceArchive -Destination "$output\GlassPill-$version-source.zip"
+}
 $checksums = foreach ($file in Get-ChildItem -LiteralPath $output -File | Sort-Object Name) {
     $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
     "$hash  $($file.Name)"

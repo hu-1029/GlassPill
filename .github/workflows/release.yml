@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: '版本号，与 resources/version/version.json 一致（例如 0.1.0）'
+        description: '版本号，与 resources/version/version.json 一致（例如 1.0.0）'
         required: true
         type: string
       dry_run:
@@ -30,6 +30,7 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       mode: ${{ steps.version.outputs.mode }}
       status: ${{ steps.version.outputs.status }}
+      baseline: ${{ steps.version.outputs.baseline }}
     env:
       PYTHONUTF8: '1'
     steps:
@@ -47,6 +48,12 @@ jobs:
           if ($env:REQUESTED -cne "v$version" -and $env:REQUESTED -cne $version) {
             throw "Expected version $version"
           }
+          $manifest = Get-Content vcpkg.json -Raw | ConvertFrom-Json
+          if ($manifest.'version-string' -cne $version -or $manifest.license -cne 'GPL-3.0-only') {
+            throw 'Verify vcpkg version and license'
+          }
+          $registry = (Get-Content vcpkg-configuration.json -Raw | ConvertFrom-Json).'default-registry'
+          "baseline=$($registry.baseline)" >> $env:GITHUB_OUTPUT
           if ($env:SIGN_MODE -cnotin 'none', 'azure-trusted-signing', 'cloud-kms') {
             throw 'Unsupported CI signing mode'
           }
@@ -113,6 +120,30 @@ jobs:
         run: ctest --preset x64-release --no-tests=error
       - if: matrix.preset == 'x64-release'
         run: python tests/unit/tools/sym_probe/test_cli.py build/x64-release/bin
+      - uses: actions/checkout@v4
+        if: matrix.preset == 'x64-release'
+        with:
+          repository: microsoft/vcpkg
+          ref: ${{ needs.check.outputs.baseline }}
+          path: build/registry
+          persist-credentials: false
+          sparse-checkout: |
+            ports/wil
+            ports/cppwinrt
+            ports/nlohmann-json
+            ports/gtest
+            ports/vcpkg-cmake
+            ports/vcpkg-cmake-config
+      - name: 归档发布提交、依赖源码及构建输入
+        if: matrix.preset == 'x64-release'
+        run: python scripts/release/source_archive.py
+      - uses: actions/upload-artifact@v4
+        if: matrix.preset == 'x64-release'
+        with:
+          name: source
+          path: build/source.zip
+          if-no-files-found: error
+          retention-days: 3
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.preset }}
@@ -143,6 +174,10 @@ jobs:
         with:
           name: arm64-release
           path: build/arm64-release/bin
+      - uses: actions/download-artifact@v4
+        with:
+          name: source
+          path: build
       - run: dotnet tool install --global wix --version 5.0.2
       - if: env.GP_SIGN_MODE == 'azure-trusted-signing'
         run: |
@@ -163,7 +198,7 @@ jobs:
           GP_KEY_VAULT_URL: ${{ env.GP_SIGN_MODE == 'cloud-kms' && secrets.GP_KEY_VAULT_URL || '' }}
           GP_KEY_VAULT_CERTIFICATE: ${{ env.GP_SIGN_MODE == 'cloud-kms' && secrets.GP_KEY_VAULT_CERTIFICATE || '' }}
         run: |
-          ./scripts/release/package.ps1
+          ./scripts/release/package.ps1 -SourceArchive build/source.zip
           $assets = Get-ChildItem build/release -Directory
           "ASSETS=$($assets.FullName)" >> $env:GITHUB_ENV
           Set-Location $assets.FullName
@@ -174,11 +209,12 @@ jobs:
             "$prefix$suffix.msi"
             "$prefix-symbols$suffix.zip"
           }
+          $expected += "GlassPill-$version-source.zip"
           $files = (Get-ChildItem -Force).Name
           $listed = Get-Content SHA256SUMS.txt | ForEach-Object { $_ -replace '^[0-9a-f]{64}  ', '' }
           if ((Compare-Object ($expected + 'SHA256SUMS.txt') $files -CaseSensitive) -or
               (Compare-Object $expected $listed -CaseSensitive)) {
-            throw 'Expected one MSI and one symbols ZIP per architecture, plus SHA256SUMS.txt'
+            throw 'Expected both MSI and symbols pairs, corresponding source and SHA256SUMS.txt'
           }
           & "$env:ProgramFiles/Git/usr/bin/sha256sum.exe" --strict -c SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
@@ -198,6 +234,9 @@ jobs:
       TAG: ${{ needs.check.outputs.tag }}
       STATUS: ${{ needs.check.outputs.status }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: GlassPill-${{ needs.check.outputs.tag }}-${{ needs.check.outputs.status }}
@@ -207,8 +246,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          notes="$RUNNER_TEMP/notes.md"
+          cp "docs/releases/$TAG.md" "$notes"
+          version="${TAG#v}.$GITHUB_RUN_NUMBER"
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          tree="$repo/tree/$GITHUB_SHA"
+          signature="已签名"
+          if [[ "$STATUS" == unsigned ]]; then signature="未签名"; fi
+          {
+            echo
+            echo "## 本次构建"
+            echo
+            echo "- 版本 $version（$signature），[构建记录]($repo/actions/runs/$GITHUB_RUN_ID)"
+            echo "- [构建提交 $GITHUB_SHA]($repo/commit/$GITHUB_SHA)"
+            echo "- 完整对应源码见附件 GlassPill-$version-source.zip，构建号与依赖版本见包内的 BUILD.json。"
+            echo "- [依赖清单]($tree/vcpkg.json) · [版本基线]($tree/vcpkg-configuration.json) · [依赖审计]($tree/docs/releases/license-audit.md)"
+            echo "- [构建流程]($tree/.github/workflows/release.yml) · [打包脚本]($tree/scripts/release/package.ps1) · [安装脚本]($tree/installer/wix) · [隐私说明]($tree/docs/releases/PRIVACY.md)"
+          } >> "$notes"
           cd assets
           sha256sum --strict -c SHA256SUMS.txt
           gh release create "$TAG" --draft --target "$GITHUB_SHA" \
-            --title "GlassPill $TAG ($STATUS)" --notes "Authenticode: $STATUS. Commit: $GITHUB_SHA" \
-            ./*.msi ./*-symbols*.zip SHA256SUMS.txt
+            --title "GlassPill $TAG（$signature）" --notes-file "$notes" \
+            ./*.msi ./*-symbols*.zip ./*-source.zip SHA256SUMS.txt
