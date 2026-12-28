@@ -90,8 +90,8 @@ if ($CurrentLogon) {
     $general = Get-ItemProperty 'HKCU:\Software\GlassPill\General' -ErrorAction SilentlyContinue
     $feature = Get-ItemProperty 'HKCU:\Software\GlassPill\TaskbarTransparency' -ErrorAction SilentlyContinue
     if ($general.ForceSafeMode -or $general.Enabled -eq 0 -or $feature.Enabled -eq 0 -or
-        $feature.Shape -or ($null -ne $feature.'Desktop.Effect' -and $feature.'Desktop.Effect' -ne 1)) {
-        throw '请先退出安全模式并启用标准全宽、桌面全透明，避免将未修改背景误判为加载迟到。'
+        ($null -ne $feature.'Desktop.Effect' -and $feature.'Desktop.Effect' -ne 1)) {
+        throw '请先退出安全模式并启用桌面全透明，避免将未修改背景误判为加载迟到。'
     }
     $sso = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\ShellServiceObjects\{3CE5E967-7A49-4DC4-91A2-28B76087B971}'
     if (!(Test-Path -LiteralPath $sso)) { throw '未找到 SSO 注册，请先用 deploy-test.ps1 部署。' }

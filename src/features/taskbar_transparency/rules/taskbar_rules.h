@@ -25,9 +25,7 @@ inline constexpr uint32_t kBuild24H2Min = 26100U;
 /// 各规则稳定 ID（供 RuleEngine::UpdateValues 与命中统计统一引用，跨 Build 保持不变）。
 inline constexpr std::wstring_view kRuleIdBackgroundFill = L"taskbar.background_fill";
 inline constexpr std::wstring_view kRuleIdBackgroundStroke = L"taskbar.background_stroke";
-inline constexpr std::wstring_view kRuleIdIconContainer = L"taskbar.icon_container";
 inline constexpr std::wstring_view kRuleIdScreenEdgeStroke = L"taskbar.screen_edge_stroke";
-inline constexpr std::wstring_view kRuleIdSystemTray = L"taskbar.system_tray";
 
 /// 备选选择器表（当主层级选择器在特定 Build 上 0 命中时，供 B09-S3 / B11 校准验证使用）。
 struct FallbackSelectors
@@ -37,12 +35,6 @@ struct FallbackSelectors
 
     /// 顶部分割线备选选择器（待 B11 校准）。
     std::wstring_view backgroundStroke;
-
-    /// 居中图标承载区备选选择器（待 B11 校准）。
-    std::wstring_view iconContainer;
-
-    /// 右侧系统托盘承载区备选选择器（待 B11 校准）。
-    std::wstring_view systemTray;
 
     /// 26300 实测的屏幕边缘线；旧规则组没有该规则。
     std::wstring_view screenEdgeStroke{};
@@ -57,8 +49,8 @@ inline constexpr std::array<engine::xaml::PropertyAction, 1> kHideOpacityActions
 // 规则组一：Windows 11 22H2 (22621) / 23H2 (22631)（待 B11 校准）
 // ---------------------------------------------------------------------------
 
-inline constexpr std::array<engine::xaml::ElementRule, 4> kTaskbarRulesBuild22621{{
-    // 背景填充矩形：透明/亚克力/模糊及胶囊形态下隐藏原生全宽背景。
+inline constexpr std::array<engine::xaml::ElementRule, 2> kTaskbarRulesBuild22621{{
+    // 使用自定义材质时隐藏原生背景。
     // 待 B11 校准；备选选择器：*#BackgroundFill。
     engine::xaml::ElementRule{
         .id = kRuleIdBackgroundFill,
@@ -67,7 +59,7 @@ inline constexpr std::array<engine::xaml::ElementRule, 4> kTaskbarRulesBuild2262
         .maxBuild = kBuild23H2Max,
         .actions = kHideOpacityActions,
     },
-    // 顶部分割线：HideBorder 为 true 或椭圆形态时将 Opacity 置 0 隐藏。
+    // 根据隐藏边框设置处理顶部分割线。
     // 待 B11 校准；备选选择器：*#BackgroundStroke。
     engine::xaml::ElementRule{
         .id = kRuleIdBackgroundStroke,
@@ -75,24 +67,6 @@ inline constexpr std::array<engine::xaml::ElementRule, 4> kTaskbarRulesBuild2262
         .minBuild = kMinSupportedBuild,
         .maxBuild = kBuild23H2Max,
         .actions = kHideOpacityActions,
-    },
-    // 居中图标承载区：供椭圆胶囊测量宽度并应用圆角毛玻璃包裹（动作由 B09-S3 动态下发）。
-    // 待 B11 校准；备选选择器：Taskbar.TaskbarFrame Taskbar.TaskbarCollapsibleView。
-    engine::xaml::ElementRule{
-        .id = kRuleIdIconContainer,
-        .selector = L"Taskbar.TaskbarFrame > Grid#RootGrid > Taskbar.TaskbarCollapsibleView",
-        .minBuild = kMinSupportedBuild,
-        .maxBuild = kBuild23H2Max,
-        .actions = {},
-    },
-    // 右侧系统托盘承载区：供双椭圆分段包裹或单椭圆悬停显隐（动作由 B09-S3 动态下发）。
-    // 待 B11 校准；备选选择器：Taskbar.TaskbarFrame SystemTray.SystemTrayFrame。
-    engine::xaml::ElementRule{
-        .id = kRuleIdSystemTray,
-        .selector = L"Taskbar.TaskbarFrame > Grid#RootGrid > SystemTray.SystemTrayFrame",
-        .minBuild = kMinSupportedBuild,
-        .maxBuild = kBuild23H2Max,
-        .actions = {},
     },
 }};
 
@@ -100,16 +74,14 @@ inline constexpr std::array<engine::xaml::ElementRule, 4> kTaskbarRulesBuild2262
 inline constexpr FallbackSelectors kFallbackSelectorsBuild22621{
     .backgroundFill = L"*#BackgroundFill",
     .backgroundStroke = L"*#BackgroundStroke",
-    .iconContainer = L"Taskbar.TaskbarFrame Taskbar.TaskbarCollapsibleView",
-    .systemTray = L"Taskbar.TaskbarFrame SystemTray.SystemTrayFrame",
 };
 
 // ---------------------------------------------------------------------------
 // 规则组二：Windows 11 24H2 (26100) 及以上（暂时内容相同，结构独立；待 B11 校准）
 // ---------------------------------------------------------------------------
 
-inline constexpr std::array<engine::xaml::ElementRule, 4> kTaskbarRulesBuild26100{{
-    // 背景填充矩形：透明/亚克力/模糊及胶囊形态下隐藏原生全宽背景。
+inline constexpr std::array<engine::xaml::ElementRule, 2> kTaskbarRulesBuild26100{{
+    // 使用自定义材质时隐藏原生背景。
     // 待 B11 校准；备选选择器：*#BackgroundFill。
     engine::xaml::ElementRule{
         .id = kRuleIdBackgroundFill,
@@ -118,7 +90,7 @@ inline constexpr std::array<engine::xaml::ElementRule, 4> kTaskbarRulesBuild2610
         .maxBuild = 0U,
         .actions = kHideOpacityActions,
     },
-    // 顶部分割线：HideBorder 为 true 或椭圆形态时将 Opacity 置 0 隐藏。
+    // 根据隐藏边框设置处理顶部分割线。
     // 待 B11 校准；备选选择器：*#BackgroundStroke。
     engine::xaml::ElementRule{
         .id = kRuleIdBackgroundStroke,
@@ -127,37 +99,15 @@ inline constexpr std::array<engine::xaml::ElementRule, 4> kTaskbarRulesBuild2610
         .maxBuild = 0U,
         .actions = kHideOpacityActions,
     },
-    // 居中图标承载区：供椭圆胶囊测量宽度并应用圆角毛玻璃包裹（动作由 B09-S3 动态下发）。
-    // 待 B11 校准；备选选择器：Taskbar.TaskbarFrame Taskbar.TaskbarCollapsibleView。
-    engine::xaml::ElementRule{
-        .id = kRuleIdIconContainer,
-        .selector = L"Taskbar.TaskbarFrame > Grid#RootGrid > Taskbar.TaskbarCollapsibleView",
-        .minBuild = kBuild24H2Min,
-        .maxBuild = 0U,
-        .actions = {},
-    },
-    // 右侧系统托盘承载区：供双椭圆分段包裹或单椭圆悬停显隐（动作由 B09-S3 动态下发）。
-    // 待 B11 校准；备选选择器：Taskbar.TaskbarFrame SystemTray.SystemTrayFrame。
-    engine::xaml::ElementRule{
-        .id = kRuleIdSystemTray,
-        .selector = L"Taskbar.TaskbarFrame > Grid#RootGrid > SystemTray.SystemTrayFrame",
-        .minBuild = kBuild24H2Min,
-        .maxBuild = 0U,
-        .actions = {},
-    },
 }};
 
 /// 26100 及以上规则组对应的备选选择器（待 B11 校准）。
 inline constexpr FallbackSelectors kFallbackSelectorsBuild26100{
     .backgroundFill = L"*#BackgroundFill",
     .backgroundStroke = L"*#BackgroundStroke",
-    .iconContainer = L"Taskbar.TaskbarFrame Taskbar.TaskbarCollapsibleView",
-    .systemTray = L"Taskbar.TaskbarFrame SystemTray.SystemTrayFrame",
 };
 
-// 26300.9974 实测：托盘是独立根的后代，图标列表已改为 ItemsRepeater。
-// Repeater 实测宽度为全屏宽度，胶囊内容边界仍需后续几何采集，不能把命中当作视觉验收。
-inline constexpr std::array<engine::xaml::ElementRule, 5> kTaskbarRulesBuild26300{{
+inline constexpr std::array<engine::xaml::ElementRule, 3> kTaskbarRulesBuild26300{{
     {kRuleIdBackgroundFill,
      L"Taskbar.TaskbarFrame#TaskbarFrame > Grid#RootGrid > Taskbar.TaskbarBackground#BackgroundControl > Grid > "
      L"Rectangle#BackgroundFill",
@@ -166,31 +116,14 @@ inline constexpr std::array<engine::xaml::ElementRule, 5> kTaskbarRulesBuild2630
      L"Taskbar.TaskbarFrame#TaskbarFrame > Grid#RootGrid > Taskbar.TaskbarBackground#BackgroundControl > Grid > "
      L"Rectangle#BackgroundStroke",
      26300U, 26300U, kHideOpacityActions},
-    {kRuleIdIconContainer,
-     L"Taskbar.TaskbarFrame#TaskbarFrame > Grid#RootGrid > "
-     L"Microsoft.UI.Xaml.Controls.ItemsRepeater#TaskbarFrameRepeater",
-     26300U,
-     26300U,
-     {}},
-    {kRuleIdSystemTray,
-     L"Windows.UI.Xaml.Hosting.DesktopWindowXamlSource > Windows.UI.Xaml.Internal.RootScrollViewer > "
-     L"ScrollContentPresenter > Border > Grid > SystemTray.SystemTrayFrame",
-     26300U,
-     26300U,
-     {}},
     {kRuleIdScreenEdgeStroke, L"Taskbar.TaskbarFrame#TaskbarFrame > Grid#RootGrid > Rectangle#ScreenEdgeStroke", 26300U,
      26300U, kHideOpacityActions},
 }};
 
-// 26300.10251 实测托盘嵌入任务栏列表。保留独立根路径，按窗口选择，避免误改其他浮层。
 inline constexpr FallbackSelectors kFallbackSelectorsBuild26300{
     kTaskbarRulesBuild26300[0].selector,
     kTaskbarRulesBuild26300[1].selector,
     kTaskbarRulesBuild26300[2].selector,
-    L"Windows.UI.Xaml.Hosting.DesktopWindowXamlSource > Windows.UI.Xaml.Internal.RootScrollViewer > "
-    L"ScrollContentPresenter > Border > Taskbar.TaskbarFrame > Grid > Microsoft.UI.Xaml.Controls.ItemsRepeater > "
-    L"Taskbar.TaskbarExtensionElement > ContentPresenter > SystemTray.SystemTrayFrame",
-    kTaskbarRulesBuild26300[4].selector,
 };
 
 /// 按系统 Build 选择对应的任务栏 XAML 规则草案组；低于最低支持 Build 时返回空视图。

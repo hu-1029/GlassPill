@@ -48,11 +48,7 @@ constexpr std::array<std::string_view, 1> kConflictsWith = {"taskbar_classic"};
 /// TransitionMs 变更通过状态机与 XAML 层的即时刷新生效，不强迫静止窗口重播过渡。
 [[nodiscard]] bool HasStructuralSettingsChanged(const TransparencySettings& a, const TransparencySettings& b) noexcept
 {
-    if (a.applyToSecondary != b.applyToSecondary || a.hideBorder != b.hideBorder)
-    {
-        return true;
-    }
-    return a.capsule != b.capsule;
+    return a.applyToSecondary != b.applyToSecondary || a.hideBorder != b.hideBorder;
 }
 
 class DefaultDwmLayer final : public detail::IDwmLayer
@@ -93,24 +89,7 @@ class DefaultDwmLayer final : public detail::IDwmLayer
         {
             if (bar.monitor == monitor)
             {
-                const HRESULT hr = m_controller.Apply(bar.hwnd, target.shape, target.effect, {});
-                if (FAILED(hr) && SUCCEEDED(result))
-                {
-                    result = hr;
-                }
-            }
-        }
-        return result;
-    }
-
-    [[nodiscard]] HRESULT ClearRegion(HMONITOR monitor) noexcept override
-    {
-        HRESULT result = S_OK;
-        for (const auto& bar : engine::shell::EnumerateTaskbars())
-        {
-            if (bar.monitor == monitor)
-            {
-                const HRESULT hr = m_controller.UpdateRegion(bar.hwnd, {}, 0);
+                const HRESULT hr = m_controller.Apply(bar.hwnd, target);
                 if (FAILED(hr) && SUCCEEDED(result))
                 {
                     result = hr;
@@ -155,13 +134,11 @@ class DefaultXamlLayer final : public detail::IXamlLayer
         m_background.Forget(monitor);
     }
 
-    [[nodiscard]] HRESULT SetAppearance(HMONITOR monitor, contracts::settings::TaskbarShape effectiveShape,
-                                        engine::dwm::WindowEffect effect, CapsuleMetrics metrics,
+    [[nodiscard]] HRESULT SetAppearance(HMONITOR monitor, engine::dwm::WindowEffect effect,
                                         engine::xaml::TransitionSpec transition, Phase phase,
                                         TransitionExecutor::Completion completed) noexcept override
     {
-        return m_background.SetAppearance(monitor, effectiveShape, effect, metrics, transition, phase,
-                                          std::move(completed));
+        return m_background.SetAppearance(monitor, effect, transition, phase, std::move(completed));
     }
 
     [[nodiscard]] bool IsStarted() const noexcept override
@@ -382,15 +359,13 @@ class TaskbarTransparencyFeature final : public engine::runtime::IFeature, priva
         if (FAILED(m_degradedHr))
         {
             context.ReportStatus(engine::runtime::FeatureStatus::Degraded, m_degradedHr);
-            context.LogWarn("feature started in degraded mode (hr=0x{:08X}, shape={}, transitionMs={})",
-                            static_cast<DWORD>(m_degradedHr), static_cast<uint32_t>(settings.shape),
-                            settings.transitionMs);
+            context.LogWarn("feature started in degraded mode (hr=0x{:08X}, transitionMs={})",
+                            static_cast<DWORD>(m_degradedHr), settings.transitionMs);
         }
         else
         {
             context.ReportStatus(engine::runtime::FeatureStatus::Running, S_OK);
-            context.LogInfo("feature started (shape={}, transitionMs={})", static_cast<uint32_t>(settings.shape),
-                            settings.transitionMs);
+            context.LogInfo("feature started (transitionMs={})", settings.transitionMs);
         }
         return S_OK;
     }
@@ -501,7 +476,7 @@ class TaskbarTransparencyFeature final : public engine::runtime::IFeature, priva
                 {
                     ::QueryPerformanceCounter(&start);
                 }
-                m_transitions.Change(monitor, {entry.shape, entry.effect}, snap ? 0U : settings.transitionMs);
+                m_transitions.Change(monitor, entry.effect, snap ? 0U : settings.transitionMs);
                 // 切换已发起再检查采集开关，避免日志和内核调用进入计时区间。
                 if (start.QuadPart &&
                     wil::unique_handle{::OpenEventW(SYNCHRONIZE, FALSE, contracts::ids::kPerfTraceEvent)})
@@ -517,11 +492,6 @@ class TaskbarTransparencyFeature final : public engine::runtime::IFeature, priva
         }
     }
 
-    void ClearRegion(HMONITOR monitor) override
-    {
-        (void)m_dwmLayer->ClearRegion(monitor);
-    }
-
     void ApplyDwm(HMONITOR monitor, VisualTarget target) override
     {
         (void)m_dwmLayer->Apply(monitor, target);
@@ -530,8 +500,7 @@ class TaskbarTransparencyFeature final : public engine::runtime::IFeature, priva
     void ApplyXaml(HMONITOR monitor, VisualTarget target, Phase phase, uint32_t durationMs,
                    Completion completed) override
     {
-        const auto hr = m_xamlLayer->SetAppearance(monitor, target.shape, target.effect,
-                                                   m_stateMachine.Settings().capsule, {durationMs}, phase, completed);
+        const auto hr = m_xamlLayer->SetAppearance(monitor, target, {durationMs}, phase, completed);
         if (FAILED(hr) && completed)
         {
             completed();

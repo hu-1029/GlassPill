@@ -26,23 +26,20 @@ namespace
 namespace dwm = engine::dwm;
 namespace hook = engine::hook;
 using contracts::settings::TaskbarEffect;
-using contracts::settings::TaskbarShape;
 using contracts::settings::TaskbarState;
 using Composition = dwm::PfnSetWindowCompositionAttribute;
 using SetAttribute = decltype(&::DwmSetWindowAttribute);
-using Region = wil::unique_any<HRGN, decltype(&::DeleteObject), ::DeleteObject>;
 
 constexpr char kGroup[] = "taskbar_transparency.dwm";
 constexpr size_t kMaxTaskbars = 64;
 
-// ToAccentPolicy 当前只使用低 8 位标志，animationId 恒为零。形态与材质在一次原子写中切换。
+// ToAccentPolicy 只使用低 8 位标志，整个目标以一次原子写入切换。
 struct Target
 {
     uint32_t color;
     uint8_t state;
     uint8_t flags;
-    uint8_t capsule;
-    uint8_t reserved;
+    uint16_t reserved;
 
     dwm::AccentPolicy Policy() const noexcept
     {
@@ -50,12 +47,10 @@ struct Target
     }
 };
 
-Target MakeTarget(TaskbarShape shape, dwm::WindowEffect effect) noexcept
+Target MakeTarget(dwm::WindowEffect effect) noexcept
 {
-    const bool capsule = shape != TaskbarShape::FullWidth;
-    const auto policy = dwm::ToAccentPolicy(capsule ? dwm::WindowEffect{TaskbarEffect::Transparent, {}} : effect);
-    return {policy.gradientColor, static_cast<uint8_t>(policy.state), static_cast<uint8_t>(policy.flags),
-            static_cast<uint8_t>(capsule), 0};
+    const auto policy = dwm::ToAccentPolicy(effect);
+    return {policy.gradientColor, static_cast<uint8_t>(policy.state), static_cast<uint8_t>(policy.flags), 0};
 }
 
 static_assert(std::atomic<Target>::is_always_lock_free && std::atomic<HWND>::is_always_lock_free &&
@@ -139,8 +134,7 @@ HRESULT WINAPI AttributeHook(HWND hwnd, DWORD attribute, LPCVOID value, DWORD si
     if (!guard.IsReentrant() && (attribute == DWMWA_SYSTEMBACKDROP_TYPE || attribute == DWMWA_USE_HOSTBACKDROPBRUSH) &&
         Lookup(hwnd, target))
     {
-        const DWORD replacement = attribute == DWMWA_SYSTEMBACKDROP_TYPE ? static_cast<DWORD>(DWMSBT_NONE)
-                                                                         : static_cast<DWORD>(target.capsule);
+        const DWORD replacement = attribute == DWMWA_SYSTEMBACKDROP_TYPE ? static_cast<DWORD>(DWMSBT_NONE) : 0U;
         g_lastAttribute.store((static_cast<uint64_t>(attribute) << 32U) | replacement, std::memory_order_relaxed);
         g_backdropCalls.fetch_add(1, std::memory_order_relaxed);
         return original(hwnd, attribute, &replacement, sizeof(replacement));
@@ -207,84 +201,16 @@ bool IsTaskbar(HWND hwnd, bool includeSecondary) noexcept
            (includeSecondary && engine::shell::kSecondaryTaskbarClass == name);
 }
 
-HRESULT SetRegion(HWND hwnd, std::span<const RECT> rects, uint32_t radius, bool alreadyFullWidth = false) noexcept
-{
-    // 全宽切换材质时避免重复清空区域引起窗口位置消息和重绘。退出胶囊仍无条件撤销裁剪。
-    RECT existing{};
-    if (alreadyFullWidth && rects.empty() && ::GetWindowRgnBox(hwnd, &existing) == ERROR)
-    {
-        return S_OK;
-    }
-    Region combined;
-    if (!rects.empty())
-    {
-        // 避免引擎 STA 的 DPI 虚拟化使窗口原点与 XAML 的物理屏幕坐标不一致。
-        const auto previous = ::SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        GP_SCOPE_EXIT
-        {
-            if (previous)
-            {
-                ::SetThreadDpiAwarenessContext(previous);
-            }
-        };
-        RECT bounds{};
-        if (!::GetWindowRect(hwnd, &bounds))
-        {
-            return base::core::HResultFromLastError();
-        }
-        const auto dpi = ::GetDpiForWindow(hwnd);
-        const int diameter = 2 * ::MulDiv(static_cast<int>(radius), static_cast<int>(dpi ? dpi : 96U), 96);
-        const bool rtl = (::GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0;
-        for (const auto& rect : rects)
-        {
-            RECT visible{};
-            if (!::IntersectRect(&visible, &bounds, &rect))
-            {
-                continue;
-            }
-            const LONG left = rtl ? bounds.right - visible.right : visible.left - bounds.left;
-            const LONG right = rtl ? bounds.right - visible.left : visible.right - bounds.left;
-            const LONG top = visible.top - bounds.top;
-            const LONG bottom = visible.bottom - bounds.top;
-            const LONG curve = std::min<LONG>({diameter, right - left, bottom - top});
-            Region part(curve ? ::CreateRoundRectRgn(left, top, right + 1, bottom + 1, curve, curve)
-                              : ::CreateRectRgn(left, top, right, bottom));
-            if (!part)
-            {
-                return E_OUTOFMEMORY;
-            }
-            if (!combined)
-            {
-                combined = std::move(part);
-            }
-            else if (::CombineRgn(combined.get(), combined.get(), part.get(), RGN_OR) == ERROR)
-            {
-                return E_FAIL;
-            }
-        }
-    }
-    // 空布局或全部越界时撤销旧裁剪，绝不交给系统一个空区域。
-    if (!::SetWindowRgn(hwnd, combined.get(), TRUE))
-    {
-        return base::core::HResultFromLastError();
-    }
-    (void)combined.release();
-    return S_OK;
-}
-
 HRESULT SetHostBackdrop(HWND hwnd, BOOL enabled) noexcept
 {
     return ::DwmSetWindowAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, &enabled, sizeof(enabled));
 }
 
-// 仅引擎线程使用，按槽位保存接管前的属性与最近一次物理布局。
+// 仅引擎线程使用，按槽位保存接管前的属性。
 struct Window
 {
     DWM_SYSTEMBACKDROP_TYPE backdrop = DWMSBT_AUTO;
     BOOL host = FALSE;
-    TaskbarShape shape = TaskbarShape::FullWidth;
-    std::array<RECT, 2> rects{};
-    size_t count = 0;
 };
 
 std::array<Window, kMaxTaskbars> g_windows{};
@@ -311,16 +237,15 @@ void Restore(size_t index, const engine::runtime::FeatureContext& context) noexc
         return;
     }
     const auto& saved = g_windows[index];
-    const auto region = SetRegion(hwnd, {}, 0, saved.shape == TaskbarShape::FullWidth);
     const auto accent = dwm::SetAccentPolicy(hwnd, {});
     const auto host = SetHostBackdrop(hwnd, saved.host);
     const auto backdrop = dwm::SetSystemBackdrop(hwnd, saved.backdrop);
     const auto refresh = ::PostMessageW(hwnd, WM_DWMCOMPOSITIONCHANGED, 0, 0);
-    if (FAILED(region) || FAILED(accent) || FAILED(host) || FAILED(backdrop) || !refresh)
+    if (FAILED(accent) || FAILED(host) || FAILED(backdrop) || !refresh)
     {
         engine::runtime::UnloadScope::Fail(E_FAIL);
-        context.LogWarn("taskbar restore incomplete: hwnd={} region={} accent={} host={} backdrop={} refresh={}",
-                        static_cast<void*>(hwnd), region, accent, host, backdrop, refresh);
+        context.LogWarn("taskbar restore incomplete: hwnd={} accent={} host={} backdrop={} refresh={}",
+                        static_cast<void*>(hwnd), accent, host, backdrop, refresh);
     }
 }
 } // namespace
@@ -460,12 +385,12 @@ void AccentController::Discover(HWND hwnd) noexcept
 {
     if (IsTaskbar(hwnd, m_settings.applyToSecondary) && Find(hwnd) == g_slots.size())
     {
-        VisualTarget target{m_settings.shape, m_settings.EffectFor(TaskbarState::Desktop)};
+        auto target = m_settings.EffectFor(TaskbarState::Desktop);
         if (m_transitions)
         {
             target = m_transitions->Target(::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), target);
         }
-        (void)Apply(hwnd, target.shape, target.effect, {});
+        (void)Apply(hwnd, target);
     }
 }
 
@@ -510,10 +435,7 @@ void AccentController::OnSettingsChanged(const TransparencySettings& settings) n
         // 已接管窗口的材质由协调器按各屏状态切换，避免先重置到 Desktop。
         if (!m_transitions)
         {
-            const auto saved = g_windows[i];
-            const auto count = saved.shape == settings.shape ? saved.count : 0U;
-            (void)Apply(hwnd, settings.shape, settings.EffectFor(TaskbarState::Desktop),
-                        std::span<const RECT>(saved.rects).first(count));
+            (void)Apply(hwnd, settings.EffectFor(TaskbarState::Desktop));
         }
     }
     engine::runtime::MarkStartup(engine::runtime::StartupEvent::WindowScanBegin);
@@ -526,29 +448,13 @@ void AccentController::OnSettingsChanged(const TransparencySettings& settings) n
     engine::runtime::MarkStartup(engine::runtime::StartupEvent::WindowScanEnd);
 }
 
-HRESULT AccentController::UpdateRegion(HWND hwnd, std::span<const RECT> rects, uint32_t radius) noexcept
-{
-    const auto index = Find(hwnd);
-    if (!m_context || !hwnd || index == g_slots.size() || !g_slots[index].target.load().capsule ||
-        !IsTaskbar(hwnd, m_settings.applyToSecondary))
-    {
-        return S_FALSE;
-    }
-    auto& saved = g_windows[index];
-    saved.count = std::min(rects.size(), saved.rects.size());
-    std::copy_n(rects.begin(), saved.count, saved.rects.begin());
-    return SetRegion(hwnd, rects.first(saved.count), radius);
-}
-
-HRESULT AccentController::Apply(HWND hwnd, TaskbarShape effectiveShape, dwm::WindowEffect effect,
-                                std::span<const RECT> activeCapsuleRects) noexcept
+HRESULT AccentController::Apply(HWND hwnd, dwm::WindowEffect effect) noexcept
 {
     if (!m_context)
     {
         return E_NOT_VALID_STATE;
     }
-    if (!hwnd || !contracts::settings::IsValidTaskbarShape(effectiveShape) ||
-        !contracts::settings::IsValidTaskbarEffect(effect.type))
+    if (!hwnd || !contracts::settings::IsValidTaskbarEffect(effect.type))
     {
         return E_INVALIDARG;
     }
@@ -558,7 +464,7 @@ HRESULT AccentController::Apply(HWND hwnd, TaskbarShape effectiveShape, dwm::Win
     }
     auto index = Find(hwnd);
     const bool first = index == g_slots.size();
-    if (effectiveShape == TaskbarShape::FullWidth && effect.type == TaskbarEffect::SystemDefault)
+    if (effect.type == TaskbarEffect::SystemDefault)
     {
         if (!first)
         {
@@ -579,31 +485,22 @@ HRESULT AccentController::Apply(HWND hwnd, TaskbarShape effectiveShape, dwm::Win
         (void)::DwmGetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &saved.backdrop, sizeof(saved.backdrop));
         (void)::DwmGetWindowAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, &saved.host, sizeof(saved.host));
     }
-    const auto target = MakeTarget(effectiveShape, effect);
-    auto& saved = g_windows[index];
-    const bool alreadyFullWidth = saved.shape == TaskbarShape::FullWidth && effectiveShape == TaskbarShape::FullWidth;
-    saved.shape = effectiveShape;
-    saved.count = target.capsule ? std::min(activeCapsuleRects.size(), saved.rects.size()) : 0U;
-    std::copy_n(activeCapsuleRects.begin(), saved.count, saved.rects.begin());
+    const auto target = MakeTarget(effect);
 
     g_slots[index].target.store(target);
     g_slots[index].hwnd.store(hwnd);
     const auto backdrop = dwm::SetSystemBackdrop(hwnd, DWMSBT_NONE);
-    const auto host = SetHostBackdrop(hwnd, target.capsule ? TRUE : FALSE);
+    const auto host = SetHostBackdrop(hwnd, FALSE);
     const auto accent = dwm::SetAccentPolicy(hwnd, target.Policy());
-    const auto region = SetRegion(hwnd, std::span<const RECT>(saved.rects).first(saved.count),
-                                  m_settings.capsule.cornerRadius, alreadyFullWidth);
     if (first)
     {
-        m_context->LogInfo("first DWM apply: hwnd={} shape={} region={} accent={} host={} backdrop={}",
-                           static_cast<void*>(hwnd), static_cast<uint32_t>(effectiveShape), region, accent, host,
-                           backdrop);
+        m_context->LogInfo("first DWM apply: hwnd={} accent={} host={} backdrop={}", static_cast<void*>(hwnd), accent,
+                           host, backdrop);
     }
-    // 旧版系统可能拒绝 Win11 背景属性，仍允许应用基础 Accent 与命中区域。
-    if (FAILED(region) || FAILED(accent))
+    if (FAILED(accent))
     {
         Restore(index, *m_context);
-        return FAILED(region) ? region : accent;
+        return accent;
     }
     return FAILED(host) || FAILED(backdrop) ? S_FALSE : S_OK;
 }

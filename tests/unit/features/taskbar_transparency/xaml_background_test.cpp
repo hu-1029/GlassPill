@@ -18,9 +18,7 @@ namespace
 namespace tb = gp::features::taskbar_transparency;
 namespace xaml = gp::engine::xaml;
 using gp::contracts::settings::TaskbarEffect;
-using gp::contracts::settings::TaskbarShape;
 using tb::detail::Appearance;
-using tb::detail::BackdropActions;
 using tb::detail::ElementActions;
 using tb::detail::Part;
 using xaml::PropertyId;
@@ -36,98 +34,32 @@ template <class T> T Value(const tb::detail::Actions& actions, PropertyId proper
     return std::get<T>(it->value);
 }
 
-TEST(XamlBackgroundTest, FullWidthRestoresGeometryAndLeavesSystemDefaultUntouched)
+TEST(XamlBackgroundTest, OnlyOverridesBackgroundAndOptionalStroke)
 {
-    Appearance style{TaskbarShape::FullWidth, {}, {}, {160}, true};
-    for (const auto part : {Part::Fill, Part::Stroke, Part::Icons, Part::Tray})
+    Appearance style{{}, true};
+    for (const auto part : {Part::Fill, Part::Stroke})
     {
-        EXPECT_TRUE(ElementActions(part, style, false).empty());
+        EXPECT_TRUE(ElementActions(part, style).empty());
     }
-    for (const auto effect :
-         {TaskbarEffect::Transparent, TaskbarEffect::SolidColor, TaskbarEffect::Acrylic, TaskbarEffect::Blur})
+    for (const auto effect : {TaskbarEffect::Transparent, TaskbarEffect::SolidColor, TaskbarEffect::Acrylic})
     {
         style.effect.type = effect;
-        EXPECT_EQ(Value<double>(ElementActions(Part::Fill, style, false), PropertyId::Opacity), 0);
-        EXPECT_TRUE(ElementActions(Part::Icons, style, false).empty());
-        EXPECT_TRUE(ElementActions(Part::Tray, style, false).empty());
-        EXPECT_EQ(Value<double>(ElementActions(Part::Stroke, style, false), PropertyId::Opacity), 0);
-        EXPECT_TRUE(BackdropActions({0, 0, 200, 48}, style, true, 96).empty());
+        EXPECT_EQ(Value<double>(ElementActions(Part::Fill, style), PropertyId::Opacity), 0);
+        EXPECT_EQ(Value<double>(ElementActions(Part::Stroke, style), PropertyId::Opacity), 0);
     }
     style.hideBorder = false;
-    EXPECT_TRUE(ElementActions(Part::Stroke, style, false).empty());
+    EXPECT_TRUE(ElementActions(Part::Stroke, style).empty());
 }
 
-TEST(XamlBackgroundTest, CapsulesUseMeasuredWidthPaddingPhysicalStrokeAndHostBackdrop)
+TEST(XamlBackgroundTest, HandoffKeepsNativeFillUntilDwmIsReady)
 {
-    using Color = gp::base::config::Color;
-    Appearance style{TaskbarShape::CapsuleDock,
-                     {TaskbarEffect::Transparent, {10, 20, 30, 128}},
-                     {30, 6, 12, {42, 65, 87, 255}},
-                     {160},
-                     false};
-    const RECT measured{70, 3, 230, 43};
-    for (const auto shape : {TaskbarShape::CapsuleDock, TaskbarShape::SegmentedCapsule})
-    {
-        style.shape = shape;
-        for (const auto part : {Part::Fill, Part::Stroke})
-        {
-            EXPECT_EQ(Value<double>(ElementActions(part, style, false), PropertyId::Opacity), 0);
-        }
-        EXPECT_EQ(Value<xaml::Thickness>(ElementActions(Part::Icons, style, false), PropertyId::Margin).bottom, 6);
-        EXPECT_EQ(Value<double>(ElementActions(Part::Tray, style, false), PropertyId::Opacity),
-                  shape == TaskbarShape::CapsuleDock ? 0 : 1);
-        EXPECT_EQ(Value<double>(ElementActions(Part::Tray, style, true), PropertyId::Opacity), 1);
-        const auto embedded = ElementActions(Part::Tray, style, false, true);
-        ASSERT_EQ(1U, embedded.size());
-        EXPECT_EQ(Value<double>(embedded, PropertyId::Opacity), shape == TaskbarShape::CapsuleDock ? 0 : 1);
-        style.effect.type = TaskbarEffect::Transparent;
-        const auto actions = BackdropActions(measured, style, true, 144);
-        EXPECT_EQ(Value<Color>(actions, PropertyId::Background), Color{});
-        EXPECT_EQ(Value<Color>(actions, PropertyId::BorderBrush), style.metrics.borderColor);
-        EXPECT_DOUBLE_EQ(Value<xaml::Thickness>(actions, PropertyId::BorderThickness).top, 2.0 / 3);
-        EXPECT_EQ(Value<double>(actions, PropertyId::Width), 184);
-        EXPECT_EQ(Value<double>(actions, PropertyId::Height), 40);
-        EXPECT_EQ(Value<xaml::Thickness>(actions, PropertyId::Margin).left, 58);
-        EXPECT_EQ(Value<xaml::CornerRadius>(actions, PropertyId::CornerRadius).bottomRight, 20);
-        EXPECT_EQ(Value<double>(BackdropActions({70, 3, 270, 43}, style, true, 96), PropertyId::Width), 224);
-        style.effect.type = TaskbarEffect::SolidColor;
-        EXPECT_EQ(Value<Color>(BackdropActions(measured, style, true, 96), PropertyId::Background), style.effect.color);
-        for (const auto material : {TaskbarEffect::Blur, TaskbarEffect::Acrylic})
-        {
-            style.effect.type = material;
-            const auto glass = Value<xaml::HostBackdropAcrylicSpec>(BackdropActions(measured, style, true, 96),
-                                                                    PropertyId::Background);
-            EXPECT_EQ(glass.tint.r, 10);
-            EXPECT_DOUBLE_EQ(glass.tintOpacity, 128.0 / 255.0);
-            EXPECT_DOUBLE_EQ(glass.luminosityOpacity, material == TaskbarEffect::Blur ? 0.0 : 0.5);
-        }
-    }
-    EXPECT_TRUE(BackdropActions({}, style, true, 96).empty());
-    const auto physical = tb::detail::PhysicalBounds({10, 2, 110, 42}, {-1920, 1020}, 144);
-    EXPECT_EQ(physical.left, -1905);
-    EXPECT_EQ(physical.right, -1755);
-    EXPECT_EQ(physical.top, 1023);
-    EXPECT_EQ(physical.bottom, 1083);
-}
-
-TEST(XamlBackgroundTest, ExpansionReachesBothEdgesAndReleasesMarginsBeforeHandoff)
-{
-    Appearance style{TaskbarShape::FullWidth, {TaskbarEffect::Acrylic}, {22, 5, 12, {}}, {200}, true,
-                     tb::Phase::Expand};
-    const auto full = tb::detail::FullWidthBackdrop({0, 0, 1280, 48}, style, 144);
-    EXPECT_DOUBLE_EQ(Value<double>(full, PropertyId::Width), 1280);
-    EXPECT_DOUBLE_EQ(Value<double>(full, PropertyId::Height), 48);
-    EXPECT_DOUBLE_EQ(Value<xaml::Thickness>(full, PropertyId::Margin).left, 0);
-    EXPECT_DOUBLE_EQ(Value<xaml::CornerRadius>(full, PropertyId::CornerRadius).bottomLeft, 0);
-    for (const auto part : {Part::Icons, Part::Tray})
-    {
-        EXPECT_DOUBLE_EQ(Value<xaml::Thickness>(ElementActions(part, style, false), PropertyId::Margin).bottom, 0);
-    }
-    EXPECT_DOUBLE_EQ(Value<double>(ElementActions(Part::Fill, style, false), PropertyId::Opacity), 0);
+    Appearance style{{TaskbarEffect::Acrylic}, true, tb::Phase::Cover};
+    EXPECT_DOUBLE_EQ(Value<double>(ElementActions(Part::Fill, style), PropertyId::Opacity), 1);
     style.effect = {};
-    EXPECT_DOUBLE_EQ(Value<double>(ElementActions(Part::Fill, style, false), PropertyId::Opacity), 1);
     style.phase = tb::Phase::Restore;
-    EXPECT_DOUBLE_EQ(Value<double>(ElementActions(Part::Fill, style, false), PropertyId::Opacity), 1);
+    EXPECT_DOUBLE_EQ(Value<double>(ElementActions(Part::Fill, style), PropertyId::Opacity), 1);
+    style.phase = tb::Phase::Normal;
+    EXPECT_TRUE(ElementActions(Part::Fill, style).empty());
 }
 
 TEST(XamlBackgroundTest, AncestorIslandTakesPriorityAndAmbiguousThreadsAreRejected)
@@ -206,7 +138,7 @@ TEST(XamlBackgroundTest, EarlyAddHidesInlineAndRestoresOriginalOnSettingsChangeA
         writer.defer = false;
 
         const auto transparent = settings.EffectFor(gp::contracts::settings::TaskbarState::Desktop);
-        ASSERT_EQ(S_OK, background.SetAppearance(monitor, TaskbarShape::FullWidth, transparent, {}, {}));
+        ASSERT_EQ(S_OK, background.SetAppearance(monitor, transparent, {}));
         settings = tb::LoadSettings(config);
         ASSERT_FALSE(settings.hideBorder);
         background.OnSettingsChanged(settings);
@@ -218,10 +150,9 @@ TEST(XamlBackgroundTest, EarlyAddHidesInlineAndRestoresOriginalOnSettingsChangeA
         auto& desktop = settings.states[static_cast<size_t>(gp::contracts::settings::TaskbarState::Desktop)].effect;
         desktop.type = TaskbarEffect::SystemDefault;
         background.OnSettingsChanged(settings);
-        ASSERT_EQ(S_OK,
-                  background.SetAppearance(monitor, TaskbarShape::FullWidth, {}, {}, {160}, tb::Phase::Restore, [] {}));
+        ASSERT_EQ(S_OK, background.SetAppearance(monitor, {}, {160}, tb::Phase::Restore, [] {}));
         EXPECT_DOUBLE_EQ(1.0, writer.Number(3, PropertyId::Opacity));
-        ASSERT_EQ(S_OK, background.SetAppearance(monitor, TaskbarShape::FullWidth, {}, {}, {}));
+        ASSERT_EQ(S_OK, background.SetAppearance(monitor, {}, {}));
         EXPECT_EQ(original, writer.values.at(fill));
         EXPECT_EQ(1U, writer.reads[fill]);
         ASSERT_EQ(S_OK, tree->Add(7, L"Rectangle", 2, L"BackgroundFill"));
@@ -229,11 +160,11 @@ TEST(XamlBackgroundTest, EarlyAddHidesInlineAndRestoresOriginalOnSettingsChangeA
 
         desktop = transparent;
         background.OnSettingsChanged(settings);
-        ASSERT_EQ(S_OK, background.SetAppearance(monitor, TaskbarShape::FullWidth, transparent, {}, {}));
+        ASSERT_EQ(S_OK, background.SetAppearance(monitor, transparent, {}));
         EXPECT_DOUBLE_EQ(0.0, writer.Number(3, PropertyId::Opacity));
-        ASSERT_EQ(S_OK, background.SetAppearance(monitor, TaskbarShape::FullWidth, {}, {}, {}, tb::Phase::Restore));
+        ASSERT_EQ(S_OK, background.SetAppearance(monitor, {}, {}, tb::Phase::Restore));
         EXPECT_EQ(original, writer.values.at(fill));
-        ASSERT_EQ(S_OK, background.SetAppearance(monitor, TaskbarShape::FullWidth, transparent, {}, {}));
+        ASSERT_EQ(S_OK, background.SetAppearance(monitor, transparent, {}));
         ASSERT_EQ(S_OK, tree->Add(10, L"Rectangle", 2, L"BackgroundFill"));
         EXPECT_DOUBLE_EQ(0.0, writer.Number(10, PropertyId::Opacity));
         settings.applyToSecondary = false;
@@ -248,21 +179,13 @@ TEST(XamlBackgroundTest, EarlyAddHidesInlineAndRestoresOriginalOnSettingsChangeA
         EXPECT_DOUBLE_EQ(0.0, writer.Number(3, PropertyId::Opacity));
         ASSERT_EQ(S_OK, tree->Add(9, L"Rectangle", 2, L"BackgroundFill"));
         EXPECT_DOUBLE_EQ(0.0, writer.Number(9, PropertyId::Opacity));
-        // 图标同时匹配主备选择器。仅胶囊配置需要观察，临时展开时仍要保留同一令牌。
+        // 图标容器不再参与背景规则或几何跟踪。
         ASSERT_EQ(S_OK, tree->Add(20, L"Taskbar.TaskbarFrame"));
         ASSERT_EQ(S_OK, tree->Add(21, L"Grid", 20, L"RootGrid"));
         ASSERT_EQ(S_OK, tree->Add(22, L"Taskbar.TaskbarCollapsibleView", 21));
         background.OnSettingsChanged(settings);
         EXPECT_FALSE(writer.watches.contains(22));
-        settings.shape = TaskbarShape::CapsuleDock;
-        background.OnSettingsChanged(settings);
-        const auto watch = writer.watches[22];
-        ASSERT_FALSE(watch.expired());
-        ASSERT_EQ(S_OK, background.SetAppearance(monitor, TaskbarShape::FullWidth, transparent, {}, {}));
-        EXPECT_FALSE(watch.expired());
-        settings.shape = TaskbarShape::FullWidth;
-        background.OnSettingsChanged(settings);
-        EXPECT_TRUE(watch.expired());
+        EXPECT_FALSE(writer.reads.contains({22, PropertyId::Margin}));
         background.Stop();
         EXPECT_EQ(original, writer.values.at(fill));
         EXPECT_FALSE(writer.values.contains({9, PropertyId::Opacity}));
@@ -298,7 +221,7 @@ TEST(XamlBackgroundTest, EmptyExternalTreeReportsDegradedAndStopRemovesRules)
                         [&] {
                             ASSERT_EQ(S_OK, host->AttachExternal());
                             ASSERT_EQ(S_OK, background.Start(context, tb::LoadSettings(config)));
-                            EXPECT_EQ(engine->Stats("taskbar_transparency.xaml").size(), 4U);
+                            EXPECT_EQ(engine->Stats("taskbar_transparency.xaml").size(), 2U);
                         },
                         5000));
     EXPECT_TRUE(degraded.try_acquire_for(8s));
@@ -314,7 +237,7 @@ TEST(XamlBackgroundTest, EmptyExternalTreeReportsDegradedAndStopRemovesRules)
     EXPECT_EQ(S_OK, thread.Stop(5000));
 }
 
-void CheckLateTray(bool failBackdrop)
+TEST(XamlBackgroundTest, LateEdgeStrokeRecoversOnceAndTrayIsUntouched)
 {
     using namespace gp::engine::runtime;
     using namespace std::chrono_literals;
@@ -348,13 +271,12 @@ void CheckLateTray(bool failBackdrop)
         return std::vector<tb::detail::Host>{{nullptr, nullptr, nullptr, ::GetCurrentThreadId(), true}};
     });
     auto settings = tb::LoadSettings(config);
-    settings.shape = TaskbarShape::FullWidth;
     EXPECT_EQ(S_OK, thread.InvokeSync(
                         [&] {
                             ASSERT_EQ(S_OK, tree->host->AttachExternal());
                             ASSERT_EQ(S_OK, background.Start(context, settings));
-                            EXPECT_EQ(tree->engine.Stats("taskbar_transparency.xaml").size(), 5U);
-                            EXPECT_EQ(tree->engine.Stats("taskbar_transparency.xaml.fallback").size(), 1U);
+                            EXPECT_EQ(tree->engine.Stats("taskbar_transparency.xaml").size(), 3U);
+                            EXPECT_TRUE(tree->engine.Stats("taskbar_transparency.xaml.fallback").empty());
                         },
                         5000));
     EXPECT_TRUE(degraded.try_acquire_for(8s));
@@ -367,41 +289,29 @@ void CheckLateTray(bool failBackdrop)
         ASSERT_EQ(S_OK, tree->Add(6, L"Grid", 5, L"RootGrid"));
         ASSERT_EQ(S_OK, tree->Add(7, L"Microsoft.UI.Xaml.Controls.ItemsRepeater", 6, L"TaskbarFrameRepeater"));
         ASSERT_EQ(S_OK, tree->Add(8, L"Taskbar.TaskbarExtensionElement", 7));
+        ASSERT_EQ(S_OK, tree->Add(9, L"ContentPresenter", 8));
         ASSERT_EQ(S_OK, tree->Add(10, L"SystemTray.SystemTrayFrame", 9));
         ASSERT_EQ(S_OK, tree->Add(11, L"Taskbar.TaskbarBackground", 6, L"BackgroundControl"));
         ASSERT_EQ(S_OK, tree->Add(12, L"Grid", 11));
         ASSERT_EQ(S_OK, tree->Add(13, L"Rectangle", 12, L"BackgroundFill"));
         ASSERT_EQ(S_OK, tree->Add(14, L"Rectangle", 12, L"BackgroundStroke"));
-        ASSERT_EQ(S_OK, tree->Add(15, L"Rectangle", 6, L"ScreenEdgeStroke"));
-        if (failBackdrop)
-        {
-            // 测试节点没有真实 UI 上下文，要求创建衬底会使 Bind 返回 E_INVALIDARG。
-            settings.shape = TaskbarShape::CapsuleDock;
-        }
         background.OnSettingsChanged(settings);
         EXPECT_EQ(0U, running);
-        EXPECT_EQ(failBackdrop ? E_INVALIDARG : HRESULT_FROM_WIN32(ERROR_NOT_FOUND), lastError);
-        // 最后一个父节点到达，依赖真实订阅回调刷新并恢复状态。
-        ASSERT_EQ(S_OK, tree->Add(9, L"ContentPresenter", 8));
+        EXPECT_EQ(HRESULT_FROM_WIN32(ERROR_NOT_FOUND), lastError);
+        // 最后一条边线到达后，通过真实订阅回调解除降级。
+        ASSERT_EQ(S_OK, tree->Add(15, L"Rectangle", 6, L"ScreenEdgeStroke"));
     };
     EXPECT_EQ(S_OK, thread.InvokeSync(load, 5000));
     EXPECT_TRUE(resolved.try_acquire_for(2s));
     EXPECT_EQ(S_OK, thread.InvokeSync(
                         [&] {
                             background.OnSettingsChanged(settings);
-                            const auto fallback = tree->engine.Stats("taskbar_transparency.xaml.fallback");
-                            ASSERT_EQ(1U, fallback.size());
-                            EXPECT_EQ(1U, fallback.front().hits);
-                            if (failBackdrop)
-                            {
-                                // 失败后托盘仍可操作，且内嵌分支从未被写入第二份悬浮间距。
-                                EXPECT_TRUE(tree->writer.reads.contains({7, PropertyId::Margin}));
-                                EXPECT_TRUE(tree->writer.reads.contains({10, PropertyId::Opacity}));
-                                EXPECT_FALSE(tree->writer.reads.contains({10, PropertyId::Margin}));
-                                EXPECT_FALSE(tree->writer.values.contains({10, PropertyId::Opacity}));
-                            }
-                            EXPECT_EQ(failBackdrop ? 0U : 1U, running);
-                            EXPECT_EQ(failBackdrop ? E_INVALIDARG : S_OK, lastError);
+                            EXPECT_FALSE(tree->writer.reads.contains({7, PropertyId::Margin}));
+                            EXPECT_FALSE(tree->writer.reads.contains({10, PropertyId::Opacity}));
+                            EXPECT_FALSE(tree->writer.reads.contains({10, PropertyId::Margin}));
+                            EXPECT_TRUE(tree->writer.watches.empty());
+                            EXPECT_EQ(1U, running);
+                            EXPECT_EQ(S_OK, lastError);
                             EXPECT_FALSE(degraded.try_acquire());
                             background.Stop();
                             background.Stop();
@@ -411,15 +321,5 @@ void CheckLateTray(bool failBackdrop)
                         },
                         5000));
     EXPECT_EQ(S_OK, thread.Stop(5000));
-}
-
-TEST(XamlBackgroundTest, LateEmbeddedTrayRecoversOnceAndStopRemovesRules)
-{
-    CheckLateTray(false);
-}
-
-TEST(XamlBackgroundTest, LateEmbeddedTrayDoesNotClearBackdropFailure)
-{
-    CheckLateTray(true);
 }
 } // namespace

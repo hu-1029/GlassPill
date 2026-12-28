@@ -17,10 +17,7 @@
 namespace gp::contracts::settings
 {
 
-/// 任务栏形态模式（用户可随时在设置中自由切换；底层值冻结，禁止重排）。
-/// 0 = 标准全宽任务栏；
-/// 1 = Mac 风格单椭圆悬浮胶囊 Dock（仅包裹居中图标区，托盘悬停浮现）；
-/// 2 = 双椭圆分段胶囊（图标区主椭圆 + 右侧系统托盘小椭圆）。
+/// 旧版任务栏形态。仅保留存储契约，客户端忽略形态和对应的几何设置。
 enum class TaskbarShape : uint32_t
 {
     FullWidth = 0U,
@@ -35,8 +32,13 @@ enum class TaskbarEffect : uint32_t
     Transparent = 1U,
     SolidColor = 2U,
     Acrylic = 3U,
-    Blur = 4U,
+    Blur = 4U, // 旧版存储值，读取后统一使用亚克力。
 };
+
+[[nodiscard]] constexpr TaskbarEffect NormalizeTaskbarEffect(TaskbarEffect effect) noexcept
+{
+    return effect == TaskbarEffect::Blur ? TaskbarEffect::Acrylic : effect;
+}
 
 /// 任务栏运行状态枚举（可直接作为固定长度数组下标使用；底层值冻结，禁止重排）。
 enum class TaskbarState : uint32_t
@@ -134,7 +136,7 @@ inline constexpr uint32_t kTransitionMsMax = 1000U;
 /// 透明任务栏功能开关。
 inline constexpr base::config::Setting<bool> kEnabled{kSection, L"Enabled", true};
 
-/// 任务栏形态选择（默认标准全宽任务栏，支持一键切换为悬浮椭圆胶囊或双椭圆分段胶囊）。
+/// 以下六个键仅保留旧版契约，当前版本不再读写。
 inline constexpr base::config::Setting<TaskbarShape> kShape = {
     kSection,
     L"Shape",

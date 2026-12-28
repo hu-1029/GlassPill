@@ -1,4 +1,4 @@
-# features/taskbar_transparency：透明与椭圆胶囊任务栏功能模块
+# features/taskbar_transparency：透明任务栏功能模块
 
 gp_add_library(
     NAME feature_taskbar_transparency

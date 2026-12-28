@@ -35,7 +35,7 @@ TEST(TaskbarTransparencySettingsTest, ReloadsEveryOverrideCombinationWithoutLeak
     constexpr TaskbarState states[]{TaskbarState::Maximized, TaskbarState::StartOpen, TaskbarState::SearchOpen,
                                     TaskbarState::TaskViewOpen};
     constexpr TaskbarEffect effects[]{TaskbarEffect::Transparent, TaskbarEffect::SolidColor, TaskbarEffect::Acrylic,
-                                      TaskbarEffect::Blur};
+                                      TaskbarEffect::SystemDefault};
     for (const auto duration : {0U, 167U, 500U})
     {
         ASSERT_EQ(S_OK, store.Set(tb::kTransitionMs, duration));
@@ -72,14 +72,6 @@ TEST(TaskbarTransparencySettingsTest, EmptyStoreReturnsContractDefaultsAndInheri
     const TransparencySettings settings = LoadSettings(store);
 
     EXPECT_TRUE(settings.enabled);
-    EXPECT_EQ(settings.shape, TaskbarShape::FullWidth);
-    EXPECT_TRUE(settings.expandToFullOnMaximize);
-
-    EXPECT_EQ(settings.capsule.cornerRadius, 24U);
-    EXPECT_EQ(settings.capsule.floatMargin, 4U);
-    EXPECT_EQ(settings.capsule.horizontalPadding, 12U);
-    EXPECT_EQ(settings.capsule.borderColor, ColorFromArgb(0x33FFFFFFU));
-
     const WindowEffect expectedDesktop{TaskbarEffect::Transparent, ColorFromArgb(0x00000000U)};
     const WindowEffect expectedMaximized{TaskbarEffect::SystemDefault, ColorFromArgb(0xCC202020U)};
 
@@ -104,6 +96,24 @@ TEST(TaskbarTransparencySettingsTest, EmptyStoreReturnsContractDefaultsAndInheri
     EXPECT_EQ(settings.transitionMs, 167U);
 }
 
+TEST(TaskbarTransparencySettingsTest, LegacyBlurMapsToAcrylicForEveryOverrideWithoutChangingDesktop)
+{
+    ConfigStore store(CreateMemoryBackend());
+    constexpr auto tint = ColorFromArgb(0x80402010U);
+    for (const auto state :
+         {TaskbarState::Maximized, TaskbarState::StartOpen, TaskbarState::SearchOpen, TaskbarState::TaskViewOpen})
+    {
+        ASSERT_EQ(S_OK, store.Set(tb::OverrideSetting(state), true));
+        ASSERT_EQ(S_OK, store.Set(tb::EffectSetting(state), TaskbarEffect::Blur));
+        ASSERT_EQ(S_OK, store.Set(tb::ColorSetting(state), tint));
+        const auto settings = LoadSettings(store);
+        EXPECT_EQ(settings.EffectFor(state), (WindowEffect{TaskbarEffect::Acrylic, tint}));
+        EXPECT_EQ(settings.EffectFor(TaskbarState::Desktop).type, TaskbarEffect::Transparent);
+        ASSERT_EQ(S_OK, store.Set(tb::OverrideSetting(state), false));
+        EXPECT_EQ(LoadSettings(store).EffectFor(state).type, TaskbarEffect::Transparent);
+    }
+}
+
 TEST(TaskbarTransparencySettingsTest, ExplicitMaximizedAcrylicKeepsUserTint)
 {
     ConfigStore store(CreateMemoryBackend());
@@ -114,7 +124,7 @@ TEST(TaskbarTransparencySettingsTest, ExplicitMaximizedAcrylicKeepsUserTint)
     EXPECT_EQ(LoadSettings(store).EffectFor(TaskbarState::Maximized), customized);
 }
 
-TEST(TaskbarTransparencySettingsTest, ReadsShapeCapsuleMetricsAndCustomFlags)
+TEST(TaskbarTransparencySettingsTest, LegacyGeometryIsIgnoredAndCustomFlagsAreRetained)
 {
     ConfigStore store(CreateMemoryBackend());
     ASSERT_TRUE(SUCCEEDED(store.Set(tb::kEnabled, false)));
@@ -130,12 +140,9 @@ TEST(TaskbarTransparencySettingsTest, ReadsShapeCapsuleMetricsAndCustomFlags)
 
     const TransparencySettings settings = LoadSettings(store);
     EXPECT_FALSE(settings.enabled);
-    EXPECT_EQ(settings.shape, TaskbarShape::SegmentedCapsule);
-    EXPECT_FALSE(settings.expandToFullOnMaximize);
-    EXPECT_EQ(settings.capsule.cornerRadius, 20U);
-    EXPECT_EQ(settings.capsule.floatMargin, 8U);
-    EXPECT_EQ(settings.capsule.horizontalPadding, 18U);
-    EXPECT_EQ(settings.capsule.borderColor, ColorFromArgb(0x55AABBCCU));
+    EXPECT_EQ(settings.EffectFor(TaskbarState::Desktop).type, TaskbarEffect::Transparent);
+    ASSERT_EQ(S_OK, store.Set(tb::kShape, TaskbarShape::CapsuleDock));
+    EXPECT_EQ(LoadSettings(store), settings);
     EXPECT_FALSE(settings.hideBorder);
     EXPECT_FALSE(settings.applyToSecondary);
     EXPECT_EQ(settings.transitionMs, 250U);
@@ -145,11 +152,11 @@ TEST(TaskbarTransparencySettingsTest, NonOverriddenStatesInheritDesktopAndOverri
 {
     ConfigStore store(CreateMemoryBackend());
 
-    const WindowEffect desktopEffect{TaskbarEffect::Blur, ColorFromArgb(0x80112233U)};
+    const WindowEffect desktopEffect{TaskbarEffect::Acrylic, ColorFromArgb(0x80112233U)};
     const WindowEffect startEffect{TaskbarEffect::SolidColor, ColorFromArgb(0xFF445566U)};
     const WindowEffect taskViewEffect{TaskbarEffect::SystemDefault, ColorFromArgb(0x00000000U)};
 
-    ASSERT_TRUE(SUCCEEDED(store.Set(tb::kDesktopEffect, desktopEffect.type)));
+    ASSERT_EQ(S_OK, store.Set(tb::kDesktopEffect, TaskbarEffect::Blur));
     ASSERT_TRUE(SUCCEEDED(store.Set(tb::kDesktopColor, desktopEffect.color)));
     // 即使写入 Desktop.Override = false，Desktop 仍作为基准状态保留自身效果。
     ASSERT_TRUE(SUCCEEDED(store.Set(tb::kDesktopOverride, false)));
@@ -208,44 +215,31 @@ TEST(TaskbarTransparencySettingsTest, InvalidAndOutOfRangeValuesFallbackOrClampS
     ConfigStore store(std::move(backend));
 
     // 枚举越界值回退默认。
-    ASSERT_TRUE(SUCCEEDED(rawBackend->Write(tb::kSection, tb::kShape.key, ConfigValue{99U})));
     ASSERT_TRUE(SUCCEEDED(rawBackend->Write(tb::kSection, tb::kDesktopEffect.key, ConfigValue{77U})));
     ASSERT_TRUE(SUCCEEDED(rawBackend->Write(tb::kSection, tb::kMaximizedEffect.key, ConfigValue{88U})));
 
     // 数值越界值自动限幅。
-    ASSERT_TRUE(SUCCEEDED(rawBackend->Write(tb::kSection, tb::kCapsuleCornerRadius.key, ConfigValue{500U})));
-    ASSERT_TRUE(SUCCEEDED(rawBackend->Write(tb::kSection, tb::kCapsuleFloatMargin.key, ConfigValue{120U})));
-    ASSERT_TRUE(SUCCEEDED(rawBackend->Write(tb::kSection, tb::kCapsuleHorizontalPadding.key, ConfigValue{1U})));
     ASSERT_TRUE(SUCCEEDED(rawBackend->Write(tb::kSection, tb::kTransitionMs.key, ConfigValue{5000U})));
 
     // 类型不匹配值回退默认。
     const ConfigValue invalidStr{std::wstring(L"bad")};
     ASSERT_TRUE(SUCCEEDED(rawBackend->Write(tb::kSection, tb::kHideBorder.key, invalidStr)));
     ASSERT_TRUE(SUCCEEDED(rawBackend->Write(tb::kSection, tb::kApplyToSecondary.key, invalidStr)));
-    ASSERT_TRUE(SUCCEEDED(rawBackend->Write(tb::kSection, tb::kExpandToFullOnMaximize.key, invalidStr)));
-    ASSERT_TRUE(SUCCEEDED(rawBackend->Write(tb::kSection, tb::kCapsuleBorderColor.key, invalidStr)));
 
     const TransparencySettings settings = LoadSettings(store);
-    EXPECT_EQ(settings.shape, TaskbarShape::FullWidth);
     EXPECT_EQ(settings.State(TaskbarState::Desktop).effect.type, TaskbarEffect::Transparent);
     // StartOpen 默认不覆盖，应继承 Desktop 回退后的 Transparent。
     EXPECT_EQ(settings.State(TaskbarState::StartOpen).effect.type, TaskbarEffect::Transparent);
     // Maximized 默认开启覆盖，非法值应回退为系统材质。
     EXPECT_EQ(settings.State(TaskbarState::Maximized).effect.type, TaskbarEffect::SystemDefault);
 
-    EXPECT_EQ(settings.capsule.cornerRadius, tb::kCapsuleCornerRadiusMax);
-    EXPECT_EQ(settings.capsule.floatMargin, tb::kCapsuleFloatMarginMax);
-    EXPECT_EQ(settings.capsule.horizontalPadding, tb::kCapsuleHorizontalPaddingMin);
-    EXPECT_EQ(settings.capsule.borderColor, tb::kCapsuleBorderColor.defaultValue);
     EXPECT_EQ(settings.transitionMs, tb::kTransitionMsMax);
     EXPECT_TRUE(settings.hideBorder);
     EXPECT_TRUE(settings.applyToSecondary);
-    EXPECT_TRUE(settings.expandToFullOnMaximize);
 
     // 后端为空指针时也应安全返回全部默认值。
     ConfigStore nullStore(nullptr);
     const TransparencySettings fallback = LoadSettings(nullStore);
-    EXPECT_EQ(fallback.shape, TaskbarShape::FullWidth);
     EXPECT_EQ(fallback.transitionMs, 167U);
     EXPECT_EQ(fallback.State(TaskbarState::Desktop).effect.type, TaskbarEffect::Transparent);
 }

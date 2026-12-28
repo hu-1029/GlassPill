@@ -14,17 +14,6 @@
 namespace gp::features::taskbar_transparency
 {
 
-/// 椭圆胶囊任务栏几何与玻璃描边参数（仅在 CapsuleDock / SegmentedCapsule 形态下生效）。
-struct CapsuleMetrics
-{
-    uint32_t cornerRadius = contracts::settings::taskbar_transparency::kCapsuleCornerRadius.defaultValue;
-    uint32_t floatMargin = contracts::settings::taskbar_transparency::kCapsuleFloatMargin.defaultValue;
-    uint32_t horizontalPadding = contracts::settings::taskbar_transparency::kCapsuleHorizontalPadding.defaultValue;
-    base::config::Color borderColor = contracts::settings::taskbar_transparency::kCapsuleBorderColor.defaultValue;
-
-    [[nodiscard]] constexpr bool operator==(const CapsuleMetrics&) const noexcept = default;
-};
-
 /// 单个任务栏运行状态对应的外观配置与独立覆盖标记。
 struct StateSettings
 {
@@ -41,9 +30,6 @@ struct StateSettings
 struct TransparencySettings
 {
     bool enabled = contracts::settings::taskbar_transparency::kEnabled.defaultValue;
-    contracts::settings::TaskbarShape shape = contracts::settings::taskbar_transparency::kShape.defaultValue;
-    bool expandToFullOnMaximize = contracts::settings::taskbar_transparency::kExpandToFullOnMaximize.defaultValue;
-    CapsuleMetrics capsule{};
     std::array<StateSettings, contracts::settings::kTaskbarStateCount> states{};
     bool hideBorder = contracts::settings::taskbar_transparency::kHideBorder.defaultValue;
     bool applyToSecondary = contracts::settings::taskbar_transparency::kApplyToSecondary.defaultValue;

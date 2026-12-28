@@ -24,7 +24,6 @@ namespace
 namespace tt = contracts::settings::taskbar_transparency;
 using contracts::settings::kTaskbarStateCount;
 using contracts::settings::TaskbarEffect;
-using contracts::settings::TaskbarShape;
 using contracts::settings::TaskbarState;
 using ui::framework::Button;
 using ui::framework::Choice;
@@ -52,10 +51,10 @@ constexpr UINT kThrottleTimerMs = 50U;
 constexpr wchar_t kTaskbarNotifyClass[] = L"GlassPill.Settings.TaskbarNotify";
 
 // 单选项与折叠标题按 TaskbarEffect 的枚举顺序共用词条。
-constexpr std::array<std::string_view, 5> kEffectKeys = {
+constexpr std::array<std::string_view, 4> kEffectKeys = {
     "settings.taskbar.effect.system_default", "settings.taskbar.effect.transparent",
-    "settings.taskbar.effect.solid_color", "settings.taskbar.effect.acrylic", "settings.taskbar.effect.blur"};
-static_assert(kEffectKeys.size() == static_cast<size_t>(TaskbarEffect::Blur) + 1U);
+    "settings.taskbar.effect.solid_color", "settings.taskbar.effect.acrylic"};
+static_assert(kEffectKeys.size() == static_cast<size_t>(TaskbarEffect::Acrylic) + 1U);
 
 [[nodiscard]] std::vector<Choice> BuildEffectChoices()
 {
@@ -155,167 +154,13 @@ void TaskbarTransparencyPage::BuildContent(Element& root)
 
     m_preview = &AddChildElement<EffectPreview>(root);
 
-    // 2. 「任务栏形态」卡片 + 胶囊细节折叠区
-    AddChildElement<TextBlock>(root, Tr("settings.taskbar.shape.title"), TextLevel::Subtitle);
-    AddChildElement<TextBlock>(root, Tr("settings.taskbar.shape.desc"), TextLevel::Caption);
-
-    std::vector<Choice> shapeChoices;
-    shapeChoices.reserve(3U);
-    shapeChoices.push_back(Choice{Tr("settings.taskbar.shape.full_width"), {}});
-    shapeChoices.push_back(Choice{Tr("settings.taskbar.shape.capsule_dock"), {}});
-    shapeChoices.push_back(Choice{Tr("settings.taskbar.shape.segmented_capsule"), {}});
-
-    m_shapeRadios = &AddChildElement<RadioButtons>(root, std::move(shapeChoices), 0U);
-    m_shapeRadios->SetAccessibleName(Tr("settings.taskbar.shape.title"));
-    m_shapeRadios->onChanged = [this](size_t index) {
-        if (m_syncing || index > static_cast<size_t>(TaskbarShape::SegmentedCapsule))
-        {
-            return;
-        }
-        (void)m_vm.SetShape(static_cast<TaskbarShape>(index));
-        if (m_capsuleDetailsPanel != nullptr)
-        {
-            m_capsuleDetailsPanel->SetVisible(m_vm.IsCapsuleDetailsVisible());
-        }
-        UpdatePreview();
-    };
-
-    m_capsuleDetailsPanel = &AddChildElement<StackPanel>(root, Orientation::Vertical, kGap);
-    AddChildElement<TextBlock>(*m_capsuleDetailsPanel, Tr("settings.taskbar.capsule.title"), TextLevel::Caption);
-
-    // 2a) 有窗口最大化时自动展开为标准全宽
-    const std::wstring expandTitle = Tr("settings.taskbar.capsule.expand_on_maximize");
-    auto& expandCard = AddChildElement<SettingsCard>(*m_capsuleDetailsPanel, L"\uE740", expandTitle);
-    m_expandOnMaximizeToggle = &AddChildElement<ToggleSwitch>(expandCard, L"", true);
-    m_expandOnMaximizeToggle->SetAccessibleName(expandTitle);
-    m_expandOnMaximizeToggle->onChanged = [this](bool checked) {
-        if (m_syncing)
-        {
-            return;
-        }
-        (void)m_vm.SetExpandToFullOnMaximize(checked);
-    };
-
-    // 2b) 圆角弧度 Slider (0-48 DIP) + 「标准椭圆胶囊」一键预设
-    auto& radiusCard =
-        AddChildElement<SettingsCard>(*m_capsuleDetailsPanel, L"\uF407", Tr("settings.taskbar.capsule.corner_radius"));
-    auto& radiusRight = AddChildElement<StackPanel>(radiusCard, Orientation::Horizontal, kGap);
-    m_cornerRadiusValue = &AddChildElement<TextBlock>(radiusRight, L"24 DIP", TextLevel::Body, false);
-    auto& pillPresetBtn = AddChildElement<Button>(radiusRight, Tr("settings.taskbar.capsule.preset_pill"));
-    pillPresetBtn.onClick = [this] {
-        (void)m_vm.ApplyStandardPillPreset();
-        SyncControlsFromViewModel();
-    };
-
-    const double radiusMin = static_cast<double>(tt::kCapsuleCornerRadiusMin);
-    const double radiusMax = static_cast<double>(tt::kCapsuleCornerRadiusMax);
-    const double radiusDef = static_cast<double>(tt::kCapsuleCornerRadius.defaultValue);
-    m_cornerRadiusSlider = &AddChildElement<Slider>(*m_capsuleDetailsPanel, radiusMin, radiusMax, 1.0, radiusDef);
-    m_cornerRadiusSlider->SetAccessibleName(Tr("settings.taskbar.capsule.corner_radius"));
-    m_cornerRadiusSlider->onChanged = [this](double value) {
-        if (m_syncing)
-        {
-            return;
-        }
-        const auto radius = static_cast<uint32_t>(value);
-        if (m_cornerRadiusValue != nullptr)
-        {
-            m_cornerRadiusValue->SetText(std::format(L"{} DIP", radius));
-        }
-        if (!m_vm.SetCapsuleCornerRadius(radius))
-        {
-            ArmThrottleTimer();
-        }
-        UpdatePreview();
-    };
-    m_cornerRadiusSlider->onDragCompleted = [this](double) {
-        CancelThrottleTimer();
-        (void)m_vm.FlushPendingWrites();
-    };
-
-    // 2c) 底部悬浮间隙 Slider (0-16 DIP) 与左右包裹边距 Slider (4-36 DIP)
-    auto& marginCard =
-        AddChildElement<SettingsCard>(*m_capsuleDetailsPanel, L"\uE74B", Tr("settings.taskbar.capsule.float_margin"));
-    m_floatMarginValue = &AddChildElement<TextBlock>(marginCard, L"4 DIP", TextLevel::Body, false);
-    const double marginMin = static_cast<double>(tt::kCapsuleFloatMarginMin);
-    const double marginMax = static_cast<double>(tt::kCapsuleFloatMarginMax);
-    const double marginDef = static_cast<double>(tt::kCapsuleFloatMargin.defaultValue);
-    m_floatMarginSlider = &AddChildElement<Slider>(*m_capsuleDetailsPanel, marginMin, marginMax, 1.0, marginDef);
-    m_floatMarginSlider->SetAccessibleName(Tr("settings.taskbar.capsule.float_margin"));
-    m_floatMarginSlider->onChanged = [this](double value) {
-        if (m_syncing)
-        {
-            return;
-        }
-        const auto margin = static_cast<uint32_t>(value);
-        if (m_floatMarginValue != nullptr)
-        {
-            m_floatMarginValue->SetText(std::format(L"{} DIP", margin));
-        }
-        if (!m_vm.SetCapsuleFloatMargin(margin))
-        {
-            ArmThrottleTimer();
-        }
-        UpdatePreview();
-    };
-    m_floatMarginSlider->onDragCompleted = [this](double) {
-        CancelThrottleTimer();
-        (void)m_vm.FlushPendingWrites();
-    };
-
-    auto& paddingCard = AddChildElement<SettingsCard>(*m_capsuleDetailsPanel, L"\uE76F",
-                                                      Tr("settings.taskbar.capsule.horizontal_padding"));
-    m_horizontalPaddingValue = &AddChildElement<TextBlock>(paddingCard, L"12 DIP", TextLevel::Body, false);
-    const double padMin = static_cast<double>(tt::kCapsuleHorizontalPaddingMin);
-    const double padMax = static_cast<double>(tt::kCapsuleHorizontalPaddingMax);
-    const double padDef = static_cast<double>(tt::kCapsuleHorizontalPadding.defaultValue);
-    m_horizontalPaddingSlider = &AddChildElement<Slider>(*m_capsuleDetailsPanel, padMin, padMax, 1.0, padDef);
-    m_horizontalPaddingSlider->SetAccessibleName(Tr("settings.taskbar.capsule.horizontal_padding"));
-    m_horizontalPaddingSlider->onChanged = [this](double value) {
-        if (m_syncing)
-        {
-            return;
-        }
-        const auto pad = static_cast<uint32_t>(value);
-        if (m_horizontalPaddingValue != nullptr)
-        {
-            m_horizontalPaddingValue->SetText(std::format(L"{} DIP", pad));
-        }
-        if (!m_vm.SetCapsuleHorizontalPadding(pad))
-        {
-            ArmThrottleTimer();
-        }
-    };
-    m_horizontalPaddingSlider->onDragCompleted = [this](double) {
-        CancelThrottleTimer();
-        (void)m_vm.FlushPendingWrites();
-    };
-
-    // 2d) 胶囊玻璃高光描边颜色
-    auto& borderCard =
-        AddChildElement<SettingsCard>(*m_capsuleDetailsPanel, L"\uE790", Tr("settings.taskbar.capsule.border_color"),
-                                      Tr("settings.taskbar.capsule.border_color_desc"));
-    m_borderColorPicker = &AddChildElement<ColorPicker>(borderCard, tt::kCapsuleBorderColor.defaultValue);
-    m_borderColorPicker->SetAccessibleName(Tr("settings.taskbar.capsule.border_color"));
-    m_borderColorPicker->onChanged = [this](Color color) {
-        if (m_syncing)
-        {
-            return;
-        }
-        if (!m_vm.SetCapsuleBorderColor(color))
-        {
-            ArmThrottleTimer();
-        }
-        UpdatePreview();
-    };
-
-    // 3. 「桌面」材质卡片
+    // 2. 「桌面」材质卡片
     AddChildElement<TextBlock>(root, Tr("settings.taskbar.state.desktop"), TextLevel::Subtitle);
     auto& desktopControls = m_stateControls[static_cast<size_t>(TaskbarState::Desktop)];
     desktopControls.effectRadios = &AddChildElement<RadioButtons>(root, BuildEffectChoices(), 1U);
     desktopControls.effectRadios->SetAccessibleName(Tr("settings.taskbar.state.desktop"));
     desktopControls.effectRadios->onChanged = [this](size_t index) {
-        if (m_syncing || index > static_cast<size_t>(TaskbarEffect::Blur))
+        if (m_syncing || index > static_cast<size_t>(TaskbarEffect::Acrylic))
         {
             return;
         }
@@ -339,7 +184,7 @@ void TaskbarTransparencyPage::BuildContent(Element& root)
         UpdatePreview();
     };
 
-    // 4. 按状态覆盖的 4 个 SettingsExpander（窗口最大化 / 开始菜单 / 搜索 / 任务视图）
+    // 3. 按状态覆盖的 4 个 SettingsExpander（窗口最大化 / 开始菜单 / 搜索 / 任务视图）
     AddChildElement<TextBlock>(root, Tr("settings.taskbar.states.subtitle"), TextLevel::Subtitle);
     for (size_t i = 1U; i < kTaskbarStateCount; ++i)
     {
@@ -369,7 +214,7 @@ void TaskbarTransparencyPage::BuildContent(Element& root)
                                                            static_cast<size_t>(tt::EffectSetting(st).defaultValue));
         ctrl.effectRadios->SetAccessibleName(Tr("settings.taskbar.effect.label"));
         ctrl.effectRadios->onChanged = [this, st](size_t index) {
-            if (m_syncing || index > static_cast<size_t>(TaskbarEffect::Blur))
+            if (m_syncing || index > static_cast<size_t>(TaskbarEffect::Acrylic))
             {
                 return;
             }
@@ -393,7 +238,7 @@ void TaskbarTransparencyPage::BuildContent(Element& root)
         };
     }
 
-    // 5. 其他选项：隐藏顶部分割线、应用到副屏任务栏、过渡时长 Slider (0-1000 ms，步长 10)
+    // 4. 其他选项：隐藏顶部分割线、应用到副屏任务栏、过渡时长 Slider (0-1000 ms，步长 10)
     AddChildElement<TextBlock>(root, Tr("settings.taskbar.other.subtitle"), TextLevel::Subtitle);
 
     auto& hideBorderCard = AddChildElement<SettingsCard>(root, L"\uE8C8", Tr("settings.taskbar.hide_border.title"),
@@ -449,7 +294,7 @@ void TaskbarTransparencyPage::BuildContent(Element& root)
         (void)m_vm.FlushPendingWrites();
     };
 
-    // 6. 底部：「恢复默认」按钮
+    // 5. 底部：「恢复默认」按钮
     auto& footer = AddChildElement<StackPanel>(root, Orientation::Horizontal, kGap);
     auto& resetButton = AddChildElement<Button>(footer, Tr("settings.taskbar.reset_defaults"));
     resetButton.onClick = [this] {
@@ -504,47 +349,6 @@ void TaskbarTransparencyPage::SyncControlsFromViewModel() noexcept
         {
             m_enabledToggle->SetChecked(st.enabled);
         }
-        if (m_shapeRadios != nullptr)
-        {
-            (void)m_shapeRadios->Select(static_cast<size_t>(st.shape));
-        }
-        if (m_capsuleDetailsPanel != nullptr)
-        {
-            m_capsuleDetailsPanel->SetVisible(m_vm.IsCapsuleDetailsVisible());
-        }
-        if (m_expandOnMaximizeToggle != nullptr)
-        {
-            m_expandOnMaximizeToggle->SetChecked(st.expandToFullOnMaximize);
-        }
-        if (m_cornerRadiusSlider != nullptr)
-        {
-            (void)m_cornerRadiusSlider->SetValue(static_cast<double>(st.capsuleCornerRadius));
-        }
-        if (m_cornerRadiusValue != nullptr)
-        {
-            m_cornerRadiusValue->SetText(std::format(L"{} DIP", st.capsuleCornerRadius));
-        }
-        if (m_floatMarginSlider != nullptr)
-        {
-            (void)m_floatMarginSlider->SetValue(static_cast<double>(st.capsuleFloatMargin));
-        }
-        if (m_floatMarginValue != nullptr)
-        {
-            m_floatMarginValue->SetText(std::format(L"{} DIP", st.capsuleFloatMargin));
-        }
-        if (m_horizontalPaddingSlider != nullptr)
-        {
-            (void)m_horizontalPaddingSlider->SetValue(static_cast<double>(st.capsuleHorizontalPadding));
-        }
-        if (m_horizontalPaddingValue != nullptr)
-        {
-            m_horizontalPaddingValue->SetText(std::format(L"{} DIP", st.capsuleHorizontalPadding));
-        }
-        if (m_borderColorPicker != nullptr)
-        {
-            m_borderColorPicker->SetValue(st.capsuleBorderColor);
-        }
-
         for (size_t i = 0U; i < kTaskbarStateCount; ++i)
         {
             const auto state = static_cast<TaskbarState>(i);

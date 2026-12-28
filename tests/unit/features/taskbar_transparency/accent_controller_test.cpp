@@ -16,7 +16,6 @@ namespace dwm = gp::engine::dwm;
 namespace shell = gp::engine::shell;
 namespace transparency = gp::features::taskbar_transparency;
 using gp::contracts::settings::TaskbarEffect;
-using gp::contracts::settings::TaskbarShape;
 using gp::engine::hook::HookRegistry;
 using transparency::AccentController;
 using Window = wil::unique_any<HWND, decltype(&::DestroyWindow), ::DestroyWindow>;
@@ -106,18 +105,17 @@ TEST_F(AccentControllerTest, OnlyManagedWindowsAndSelectedAttributesAreRewritten
 {
     const auto hwnd = m_taskbar.get();
     CheckRewrite(hwnd, dwm::ToAccentPolicy({TaskbarEffect::Transparent, {}}));
-    for (const auto type :
-         {TaskbarEffect::SolidColor, TaskbarEffect::Acrylic, TaskbarEffect::Blur, TaskbarEffect::Transparent})
+    for (const auto type : {TaskbarEffect::SolidColor, TaskbarEffect::Acrylic, TaskbarEffect::Transparent})
     {
         const dwm::WindowEffect effect{type, {1, 2, 3, 0}};
-        ASSERT_TRUE(SUCCEEDED(m_controller.Apply(hwnd, TaskbarShape::FullWidth, effect, {})));
+        ASSERT_TRUE(SUCCEEDED(m_controller.Apply(hwnd, effect)));
         CheckRewrite(hwnd, dwm::ToAccentPolicy(effect));
     }
     CheckAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW, DWMSBT_NONE);
     CheckAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, TRUE, FALSE);
 
     const auto before = AccentController::Stats();
-    EXPECT_EQ(m_controller.Apply(m_other.get(), TaskbarShape::FullWidth, kSolid, {}), S_FALSE);
+    EXPECT_EQ(m_controller.Apply(m_other.get(), kSolid), S_FALSE);
     (void)dwm::SetAccentPolicy(m_other.get(), {});
     (void)dwm::SetSystemBackdrop(m_other.get(), DWMSBT_AUTO);
     (void)dwm::SetDarkMode(hwnd, true);
@@ -134,50 +132,26 @@ TEST_F(AccentControllerTest, OnlyManagedWindowsAndSelectedAttributesAreRewritten
     EXPECT_EQ(AccentController::Stats().backdropCalls, before.backdropCalls);
 }
 
-TEST_F(AccentControllerTest, PhysicalCapsulesLeaveSidesCornersAndGapOutsideTheWindow)
+TEST_F(AccentControllerTest, MaterialChangesAndStopNeverReplaceTheShellWindowRegion)
 {
     const auto hwnd = m_taskbar.get();
-    RECT bounds{};
-    ASSERT_TRUE(::GetWindowRect(hwnd, &bounds));
-    std::array<RECT, 2> rects{RECT{100, 10, 300, 70}, RECT{400, 10, 550, 70}};
-    for (auto& rect : rects)
-    {
-        ::OffsetRect(&rect, bounds.left, bounds.top);
-    }
+    // 使用模拟任务栏，确认已有窗口区域完全由宿主管理。
+    Region original(::CreateRectRgn(10, 0, 400, 40));
+    ASSERT_TRUE(original);
+    ASSERT_NE(::SetWindowRgn(hwnd, original.get(), FALSE), 0);
+    (void)original.release();
     Region region(::CreateRectRgn(0, 0, 0, 0));
     ASSERT_TRUE(region);
-    ASSERT_TRUE(SUCCEEDED(m_controller.Apply(hwnd, TaskbarShape::SegmentedCapsule, kSolid, rects)));
-    CheckRewrite(hwnd, dwm::ToAccentPolicy({TaskbarEffect::Transparent, {}}));
-    CheckAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, FALSE, TRUE);
-    CheckAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW, DWMSBT_NONE);
-    ASSERT_EQ(::GetWindowRgn(hwnd, region.get()), COMPLEXREGION);
-    EXPECT_TRUE(::PtInRegion(region.get(), 150, 40));
-    EXPECT_TRUE(::PtInRegion(region.get(), 450, 40));
-    EXPECT_FALSE(::PtInRegion(region.get(), 50, 40));
-    EXPECT_FALSE(::PtInRegion(region.get(), 100, 10));
-    EXPECT_FALSE(::PtInRegion(region.get(), 350, 40));
-    EXPECT_FALSE(::PtInRegion(region.get(), 580, 40));
-
-    const auto single = std::span<const RECT>(rects).first(1);
-    ASSERT_TRUE(SUCCEEDED(m_controller.Apply(hwnd, TaskbarShape::CapsuleDock, kSolid, single)));
-    ASSERT_NE(::GetWindowRgn(hwnd, region.get()), ERROR);
-    EXPECT_TRUE(::PtInRegion(region.get(), 150, 40));
-    EXPECT_FALSE(::PtInRegion(region.get(), 450, 40));
-    // XAML 动画帧只更新裁剪，不再写入 DWM 策略。
-    const auto beforeFrame = AccentController::Stats();
-    rects[0].right += 80;
-    ASSERT_EQ(m_controller.UpdateRegion(hwnd, single, 20), S_OK);
-    ASSERT_NE(::GetWindowRgn(hwnd, region.get()), ERROR);
-    EXPECT_TRUE(::PtInRegion(region.get(), 350, 40));
-    EXPECT_EQ(AccentController::Stats().accentCalls, beforeFrame.accentCalls);
-    EXPECT_EQ(AccentController::Stats().backdropCalls, beforeFrame.backdropCalls);
-    ASSERT_TRUE(SUCCEEDED(m_controller.Apply(hwnd, TaskbarShape::FullWidth, kSolid, rects)));
-    EXPECT_EQ(m_controller.UpdateRegion(hwnd, single, 20), S_FALSE);
-    EXPECT_EQ(::GetWindowRgn(hwnd, region.get()), ERROR);
-    CheckRewrite(hwnd, dwm::ToAccentPolicy(kSolid));
-    ASSERT_TRUE(SUCCEEDED(m_controller.Apply(hwnd, TaskbarShape::CapsuleDock, kSolid, single)));
+    for (const auto type : {TaskbarEffect::SolidColor, TaskbarEffect::Acrylic, TaskbarEffect::Transparent,
+                            TaskbarEffect::SystemDefault, TaskbarEffect::Transparent})
+    {
+        ASSERT_TRUE(SUCCEEDED(m_controller.Apply(hwnd, {type})));
+        ASSERT_EQ(::GetWindowRgn(hwnd, region.get()), SIMPLEREGION);
+        EXPECT_TRUE(::PtInRegion(region.get(), 15, 20));
+        EXPECT_FALSE(::PtInRegion(region.get(), 5, 20));
+    }
     m_controller.Stop();
-    EXPECT_EQ(::GetWindowRgn(hwnd, region.get()), ERROR);
+    EXPECT_EQ(::GetWindowRgn(hwnd, region.get()), SIMPLEREGION);
 }
 
 TEST_F(AccentControllerTest, TracksLateSecondaryAndForgetsDestroyedHandles)

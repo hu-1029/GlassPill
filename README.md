@@ -1,6 +1,6 @@
 # <img src="logo/glasspill-horizontal.svg" width="296" alt="GlassPill">
 
-GlassPill 是开源的 Windows 11 任务栏外观增强工具。可以切换全宽、悬浮胶囊或分段胶囊，并为桌面、窗口最大化等场景分别设置材质和颜色。
+GlassPill 是开源的 Windows 11 任务栏外观增强工具。支持系统默认、透明、纯色和亚克力，可为桌面、最大化窗口、开始菜单、搜索和任务视图分别设置材质和颜色。
 
 ## 许可证
 

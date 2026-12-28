@@ -54,18 +54,15 @@ TEST(TaskbarRealRulesTest, EveryRequiredRuleMatchesEveryRealCapture)
             ASSERT_NO_FATAL_FAILURE(Load(root, 0, mirror, handles));
         }
         const auto group = rules::GetTaskbarRulesForBuild(build);
-        ASSERT_GE(group.size(), 4U);
+        ASSERT_EQ(group.size(), build == 26300U ? 3U : 2U);
         const auto& fallback = rules::GetFallbackSelectorsForBuild(build);
-        const std::array alternatives{fallback.backgroundFill, fallback.backgroundStroke, fallback.iconContainer,
-                                      fallback.systemTray, fallback.screenEdgeStroke};
+        const std::array alternatives{fallback.backgroundFill, fallback.backgroundStroke, fallback.screenEdgeStroke};
         for (size_t index = 0; index < group.size(); ++index)
         {
             const auto& rule = group[index];
             SCOPED_TRACE(gp::base::core::WideToUtf8(rule.id));
             ASSERT_LE(rule.minBuild, build);
             ASSERT_TRUE(rule.maxBuild == 0 || build <= rule.maxBuild);
-            size_t total = 0;
-            const bool separatePaths = build == 26300U && rule.id == rules::kRuleIdSystemTray;
             for (const auto text : {rule.selector, alternatives.at(index)})
             {
                 const auto selector = xaml::ParseSelector(text);
@@ -75,53 +72,15 @@ TEST(TaskbarRealRulesTest, EveryRequiredRuleMatchesEveryRealCapture)
                 {
                     hits += xaml::Matches(selector.Value(), handle, mirror) ? 1U : 0U;
                 }
-                total += hits;
-                if (!separatePaths)
-                {
-                    EXPECT_GE(hits, 1U) << gp::base::core::WideToUtf8(text);
-                }
+                EXPECT_GE(hits, 1U) << gp::base::core::WideToUtf8(text);
                 // 当前单屏基线的每个目标都唯一；阻止误命中浮层或按钮内部的同名背景。
                 if (build == 26300U && document.at("os").at("ubr") == 9974U)
                 {
-                    EXPECT_EQ(hits, separatePaths && text != rule.selector ? 0U : 1U);
+                    EXPECT_EQ(hits, 1U);
                 }
             }
-            EXPECT_GE(total, 1U);
         }
     }
     EXPECT_GT(captures, 0U);
-}
-
-TEST(TaskbarRealRulesTest, EmbeddedTray26300MatchesOnlyTheObservedBranchInEitherArrivalOrder)
-{
-    // 按 26300.10251 现场类型链构造最小树，额外添加同名的非任务栏节点。
-    constexpr std::array path{L"Windows.UI.Xaml.Hosting.DesktopWindowXamlSource",
-                              L"Windows.UI.Xaml.Internal.RootScrollViewer",
-                              L"Windows.UI.Xaml.Controls.ScrollContentPresenter",
-                              L"Windows.UI.Xaml.Controls.Border",
-                              L"Taskbar.TaskbarFrame",
-                              L"Windows.UI.Xaml.Controls.Grid",
-                              L"Microsoft.UI.Xaml.Controls.ItemsRepeater",
-                              L"Taskbar.TaskbarExtensionElement",
-                              L"Windows.UI.Xaml.Controls.ContentPresenter",
-                              L"SystemTray.SystemTrayFrame"};
-    const auto primary = xaml::ParseSelector(rules::kTaskbarRulesBuild26300[3].selector);
-    const auto embedded = xaml::ParseSelector(rules::GetFallbackSelectorsForBuild(26300).systemTray);
-    ASSERT_TRUE(primary.Ok());
-    ASSERT_TRUE(embedded.Ok());
-    for (const bool reverse : {false, true})
-    {
-        xaml::ElementMirror mirror;
-        for (size_t i = 0; i < path.size(); ++i)
-        {
-            const auto index = reverse ? path.size() - 1 - i : i;
-            ASSERT_EQ(S_OK, mirror.OnAdd(index, {index + 1, path[index]}));
-        }
-        ASSERT_EQ(S_OK, mirror.OnAdd(7, {11, L"Windows.UI.Xaml.Controls.ContentPresenter"}));
-        ASSERT_EQ(S_OK, mirror.OnAdd(11, {12, path.back()}));
-        EXPECT_FALSE(xaml::Matches(primary.Value(), 10, mirror));
-        EXPECT_TRUE(xaml::Matches(embedded.Value(), 10, mirror));
-        EXPECT_FALSE(xaml::Matches(embedded.Value(), 12, mirror));
-    }
 }
 } // namespace

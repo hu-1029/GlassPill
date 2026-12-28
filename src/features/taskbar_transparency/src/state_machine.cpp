@@ -8,8 +8,6 @@ namespace gp::features::taskbar_transparency
 namespace
 {
 
-using contracts::settings::IsValidTaskbarShape;
-using contracts::settings::TaskbarShape;
 using contracts::settings::TaskbarState;
 using engine::dwm::WindowEffect;
 using engine::shell::MonitorShellState;
@@ -41,29 +39,6 @@ TaskbarState ResolveState(const MonitorShellState& state) noexcept
 WindowEffect EffectFor(TaskbarState state, const TransparencySettings& settings) noexcept
 {
     return settings.EffectFor(state);
-}
-
-TaskbarShape EffectiveShapeFor(TaskbarState state, const TransparencySettings& settings,
-                               bool expandOnStartOrSearch) noexcept
-{
-    if (settings.shape == TaskbarShape::FullWidth || !IsValidTaskbarShape(settings.shape))
-    {
-        return TaskbarShape::FullWidth;
-    }
-
-    if (settings.expandToFullOnMaximize)
-    {
-        if (state == TaskbarState::Maximized)
-        {
-            return TaskbarShape::FullWidth;
-        }
-        if (expandOnStartOrSearch && (state == TaskbarState::StartOpen || state == TaskbarState::SearchOpen))
-        {
-            return TaskbarShape::FullWidth;
-        }
-    }
-
-    return settings.shape;
 }
 
 TransparencyStateMachine::TransparencyStateMachine(StateMachineOptions options) noexcept : m_options(options) {}
@@ -130,7 +105,6 @@ std::vector<AppearanceChange> TransparencyStateMachine::OnShellStateChanged(cons
             existing != m_monitors.end())
         {
             entry.resolvedState = existing->resolvedState;
-            entry.appliedShape = existing->appliedShape;
             entry.appliedEffect = existing->appliedEffect;
         }
 
@@ -156,7 +130,6 @@ std::vector<MonitorAppearance> TransparencyStateMachine::CurrentAppearances() co
         snapshot.push_back(MonitorAppearance{
             .monitor = entry.monitor,
             .state = entry.resolvedState,
-            .shape = entry.appliedShape,
             .effect = entry.appliedEffect,
             .fullscreen = entry.shellState.hasFullscreenWindow,
         });
@@ -193,22 +166,17 @@ std::vector<AppearanceChange> TransparencyStateMachine::Evaluate()
             targetState = TaskbarState::StartOpen;
         }
 
-        const TaskbarShape targetShape =
-            EffectiveShapeFor(targetState, m_settings, m_options.expandToFullOnStartOrSearch);
         const WindowEffect targetEffect = EffectFor(targetState, m_settings);
 
         entry.resolvedState = targetState;
 
-        if (targetShape != entry.appliedShape || targetEffect != entry.appliedEffect)
+        if (targetEffect != entry.appliedEffect)
         {
             changes.push_back(AppearanceChange{
                 .monitor = entry.monitor,
-                .fromShape = entry.appliedShape,
-                .toShape = targetShape,
                 .fromEffect = entry.appliedEffect,
                 .toEffect = targetEffect,
             });
-            entry.appliedShape = targetShape;
             entry.appliedEffect = targetEffect;
         }
     }

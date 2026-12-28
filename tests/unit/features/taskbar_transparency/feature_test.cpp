@@ -91,7 +91,7 @@ TEST(TaskbarTransparencyFeatureTest, SkeletonLifecycleStartSettingsChangedAndIde
     EXPECT_TRUE(registry->IsInstalled("taskbar_transparency.dwm"));
     // 重复 Start 与热更新均不应失败。
     EXPECT_EQ(feature->Start(context), S_OK);
-    ASSERT_TRUE(SUCCEEDED(store.Set(tb::kShape, gp::contracts::settings::TaskbarShape::CapsuleDock)));
+    ASSERT_TRUE(SUCCEEDED(store.Set(tb::kHideBorder, false)));
     feature->OnSettingsChanged(store);
 
     // Stop 必须幂等且不抛异常。
@@ -150,9 +150,9 @@ TEST(TaskbarTransparencyRulesTest, DraftRulesSplitByBuildAndAllSelectorsParseCle
     const auto rules22631 = rules::GetTaskbarRulesForBuild(22631U);
     const auto rules26100 = rules::GetTaskbarRulesForBuild(26100U);
 
-    ASSERT_EQ(rules22621.size(), 4U);
-    ASSERT_EQ(rules22631.size(), 4U);
-    ASSERT_EQ(rules26100.size(), 4U);
+    ASSERT_EQ(rules22621.size(), 2U);
+    ASSERT_EQ(rules22631.size(), 2U);
+    ASSERT_EQ(rules26100.size(), 2U);
 
     // 22621/22631 共用第一组，26100 及以上使用独立规则数组。
     EXPECT_EQ(rules22621.data(), rules22631.data());
@@ -170,8 +170,7 @@ TEST(TaskbarTransparencyRulesTest, DraftRulesSplitByBuildAndAllSelectorsParseCle
         }
         EXPECT_TRUE(uniqueIds.contains(std::wstring(rules::kRuleIdBackgroundFill)));
         EXPECT_TRUE(uniqueIds.contains(std::wstring(rules::kRuleIdBackgroundStroke)));
-        EXPECT_TRUE(uniqueIds.contains(std::wstring(rules::kRuleIdIconContainer)));
-        EXPECT_TRUE(uniqueIds.contains(std::wstring(rules::kRuleIdSystemTray)));
+        EXPECT_EQ(uniqueIds.contains(std::wstring(rules::kRuleIdScreenEdgeStroke)), expectedMin == 26300U);
     };
 
     verifyGroup(rules22621, rules::kMinSupportedBuild, rules::kBuild23H2Max);
@@ -183,8 +182,10 @@ TEST(TaskbarTransparencyRulesTest, DraftRulesSplitByBuildAndAllSelectorsParseCle
         const auto& fallback = rules::GetFallbackSelectorsForBuild(build);
         EXPECT_TRUE(ParseSelector(fallback.backgroundFill).Ok());
         EXPECT_TRUE(ParseSelector(fallback.backgroundStroke).Ok());
-        EXPECT_TRUE(ParseSelector(fallback.iconContainer).Ok());
-        EXPECT_TRUE(ParseSelector(fallback.systemTray).Ok());
+        if (build == 26300U)
+        {
+            EXPECT_TRUE(ParseSelector(fallback.screenEdgeStroke).Ok());
+        }
     }
 }
 
