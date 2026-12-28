@@ -135,17 +135,16 @@ function(gp_add_executable)
         set_target_properties("${_target}" PROPERTIES OUTPUT_NAME "${ARG_OUTPUT_NAME}")
     endif()
 
-    if(ARG_VERSION_DESCRIPTION)
-        if(ARG_OUTPUT_NAME)
-            set(_orig_filename "${ARG_OUTPUT_NAME}.exe")
-        else()
-            set(_orig_filename "${_target}.exe")
-        endif()
-        gp_add_version_resource("${_target}"
-            DESCRIPTION "${ARG_VERSION_DESCRIPTION}"
-            ORIGINAL_FILENAME "${_orig_filename}"
-        )
+    if(NOT ARG_OUTPUT_NAME)
+        set(ARG_OUTPUT_NAME "${_target}")
     endif()
+    if(NOT ARG_VERSION_DESCRIPTION)
+        set(ARG_VERSION_DESCRIPTION "GlassPill ${ARG_NAME}")
+    endif()
+    gp_add_version_resource("${_target}"
+        DESCRIPTION "${ARG_VERSION_DESCRIPTION}"
+        ORIGINAL_FILENAME "${ARG_OUTPUT_NAME}.exe"
+    )
 
     gp_apply_compiler_options("${_target}")
 
@@ -196,17 +195,16 @@ function(gp_add_shared_library)
         set_target_properties("${_target}" PROPERTIES OUTPUT_NAME "${ARG_OUTPUT_NAME}")
     endif()
 
-    if(ARG_VERSION_DESCRIPTION)
-        if(ARG_OUTPUT_NAME)
-            set(_orig_filename "${ARG_OUTPUT_NAME}.dll")
-        else()
-            set(_orig_filename "${_target}.dll")
-        endif()
-        gp_add_version_resource("${_target}"
-            DESCRIPTION "${ARG_VERSION_DESCRIPTION}"
-            ORIGINAL_FILENAME "${_orig_filename}"
-        )
+    if(NOT ARG_OUTPUT_NAME)
+        set(ARG_OUTPUT_NAME "${_target}")
     endif()
+    if(NOT ARG_VERSION_DESCRIPTION)
+        set(ARG_VERSION_DESCRIPTION "GlassPill ${ARG_NAME}")
+    endif()
+    gp_add_version_resource("${_target}"
+        DESCRIPTION "${ARG_VERSION_DESCRIPTION}"
+        ORIGINAL_FILENAME "${ARG_OUTPUT_NAME}.dll"
+    )
 
     gp_apply_compiler_options("${_target}")
 
@@ -241,6 +239,10 @@ function(gp_add_test)
     set(_target "gp_test_${ARG_NAME}")
     add_executable("${_target}" ${ARG_SOURCES})
 
+    gp_add_version_resource("${_target}"
+        DESCRIPTION "GlassPill Tests - ${ARG_NAME}"
+        ORIGINAL_FILENAME "${_target}.exe"
+    )
     target_link_libraries("${_target}" PRIVATE
         GTest::gtest_main
         ${ARG_DEPS}

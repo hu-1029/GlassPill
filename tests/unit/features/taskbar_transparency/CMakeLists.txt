@@ -40,5 +40,6 @@ target_include_directories(gp_test_feature_taskbar_transparency PRIVATE
     "${PROJECT_SOURCE_DIR}/src/features/taskbar_transparency/src"
 )
 
+file(RELATIVE_PATH _fixtures "${CMAKE_CURRENT_BINARY_DIR}" "${PROJECT_SOURCE_DIR}/tests/fixtures/xaml")
 target_compile_definitions(gp_test_feature_taskbar_transparency PRIVATE
-    GP_REAL_XAML_FIXTURES="${PROJECT_SOURCE_DIR}/tests/fixtures/xaml")
+    GP_REAL_XAML_FIXTURES="${_fixtures}")

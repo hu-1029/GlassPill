@@ -21,8 +21,7 @@ gp_add_test(
 )
 
 target_include_directories(gp_test_engine_xaml PRIVATE "${PROJECT_SOURCE_DIR}/src/engine/xaml/src")
+file(RELATIVE_PATH _fixtures "${CMAKE_CURRENT_BINARY_DIR}" "${PROJECT_SOURCE_DIR}/tests/fixtures/xaml")
 target_compile_definitions(gp_test_engine_xaml PRIVATE
-    GP_TASKBAR_FIXTURE="${PROJECT_SOURCE_DIR}/tests/fixtures/xaml/taskbar_sample.json")
-
-target_compile_definitions(gp_test_engine_xaml PRIVATE
-    GP_REAL_XAML_FIXTURES="${PROJECT_SOURCE_DIR}/tests/fixtures/xaml")
+    GP_TASKBAR_FIXTURE="${_fixtures}/taskbar_sample.json"
+    GP_REAL_XAML_FIXTURES="${_fixtures}")

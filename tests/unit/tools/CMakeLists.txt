@@ -14,6 +14,7 @@ gp_add_test(
 )
 
 add_dependencies(gp_test_tools_xaml_dump gp_xaml_dump_tap gp_xaml_dump)
+file(RELATIVE_PATH _bin "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
 target_compile_definitions(gp_test_tools_xaml_dump PRIVATE
-    GP_XAML_DUMP_TAP_PATH="$<TARGET_FILE:gp_xaml_dump_tap>"
+    GP_XAML_DUMP_TAP_PATH="${_bin}/$<TARGET_FILE_NAME:gp_xaml_dump_tap>"
 )

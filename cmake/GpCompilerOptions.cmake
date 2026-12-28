@@ -13,6 +13,8 @@ function(gp_apply_compiler_options target)
         return()
     endif()
 
+    # __FILE__ 也会进入断言和第三方头文件的诊断字符串，保留相对位置供排查。
+    cmake_path(NATIVE_PATH PROJECT_SOURCE_DIR _source_root)
     # 统一 MSVC 编译选项：高警告级别并视为错误、严格标准一致性与安全缓解措施
     set(_compile_options
         /W4
@@ -26,6 +28,7 @@ function(gp_apply_compiler_options target)
         /guard:cf
         /Qspectre
         /Zi
+        "/pathmap:${_source_root}=."
     )
 
     # Ninja 本身已按文件级并行调度编译，无需启用 /MP
@@ -52,13 +55,15 @@ function(gp_apply_compiler_options target)
     if(_target_type MATCHES "^(EXECUTABLE|SHARED_LIBRARY|MODULE_LIBRARY)$")
         set(_link_options
             /DEBUG:FULL
+            /RELEASE
+            /PDBALTPATH:%_PDB%
+            /INCREMENTAL:NO
             /guard:cf
             /DYNAMICBASE
             # Release / RelWithDebInfo 开启未引用节裁剪与相同代码折叠；Debug 关闭 /OPT:ICF 便于调试
             $<$<NOT:$<CONFIG:Debug>>:/OPT:REF>
             $<$<NOT:$<CONFIG:Debug>>:/OPT:ICF>
             $<$<CONFIG:Debug>:/OPT:NOICF>
-            $<$<CONFIG:Debug>:/INCREMENTAL:NO>
         )
 
         # 使用编译器真实目标架构识别 x64，避免交叉编译 ARM64 时误读宿主机处理器架构
