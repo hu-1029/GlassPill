@@ -167,6 +167,15 @@ jobs:
       - name: 编译 (${{ matrix.preset }})
         run: cmake --build --preset ${{ matrix.preset }}
 
+      - name: 审查全部 EXE 和 DLL 的导入、版本与 PE 安全属性
+        shell: pwsh
+        run: ./scripts/release/av-hygiene-check.ps1 -BinDir "build/${{ matrix.preset }}/bin"
+
+      - name: 验证二进制审查能拒绝异常样本
+        if: matrix.preset == 'x64-release'
+        shell: pwsh
+        run: ./scripts/tests/test_av_hygiene.ps1 -BinDir build/x64-release/bin
+
       - name: 检查 GlassLoader.dll 的四个 COM 导出
         run: |
           $dll = "build/${{ matrix.preset }}/bin/GlassLoader.dll"

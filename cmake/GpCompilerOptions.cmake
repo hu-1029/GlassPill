@@ -28,7 +28,8 @@ function(gp_apply_compiler_options target)
         /guard:cf
         /Qspectre
         /Zi
-        "/pathmap:${_source_root}=."
+        /FC
+        "/d1trimfile:${_source_root}"
     )
 
     # Ninja 本身已按文件级并行调度编译，无需启用 /MP

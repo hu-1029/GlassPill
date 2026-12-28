@@ -100,6 +100,9 @@ jobs:
         env:
           GP_UPDATE_PUBLISHER: ${{ vars.GP_UPDATE_PUBLISHER }}
       - run: cmake --build --preset $env:PRESET
+      - name: 上传签名前审查所有 EXE 和 DLL
+        shell: pwsh
+        run: ./scripts/release/av-hygiene-check.ps1 -BinDir "build/$env:PRESET/bin"
       # ARM64 是交叉编译预设，全部 unit 用例在原生 x64 上执行。
       - if: matrix.preset == 'x64-release'
         run: ctest --preset x64-release --no-tests=error
