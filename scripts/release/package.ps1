@@ -14,16 +14,16 @@ $output = "$root\build\release\$version$suffix"
 # 新建目录，拒绝将前一次发布的附件混进本次校验和。
 New-Item -ItemType Directory -Path $output | Out-Null
 
-$portable = 'GlassPill.exe', 'GlassLoader.dll', 'GlassPillSettings.exe'
-# 自定义操作和嵌入式 UI 的 DLL 也会在目标机上执行，但不随便携包分发。
-$payload = $portable + 'GlassPillInstallerActions.dll'
+$application = 'GlassPill.exe', 'GlassLoader.dll', 'GlassPillSettings.exe'
+# 自定义操作和嵌入式 UI 的 DLL 也会在目标机上执行，必须在构建 MSI 前签名。
+$payload = $application + 'GlassPillInstallerActions.dll'
 foreach ($arch in $Architecture) {
     $dir = "$root\build\$arch-release"
     $bin = "$dir\bin"
     $prefix = "GlassPill-$version-$arch"
     $images = foreach ($name in $payload) {
         $image = Get-Item -LiteralPath "$bin\$name"
-        if ($name -in $portable -and $image.VersionInfo.FileVersion -ne $version) {
+        if ($name -in $application -and $image.VersionInfo.FileVersion -ne $version) {
             throw "$name does not match version $version"
         }
         $pdb = Get-Item -LiteralPath "$bin\$($image.BaseName).pdb"
@@ -38,8 +38,6 @@ foreach ($arch in $Architecture) {
     & "$PSScriptRoot\sign.ps1" -Path $msi
 
     Copy-Item -LiteralPath $msi -Destination "$output\$prefix$suffix.msi"
-    $apps = foreach ($name in $portable) { "$bin\$name" }
-    Compress-Archive -LiteralPath $apps -DestinationPath "$output\$prefix-portable$suffix.zip"
     Compress-Archive -Path "$bin\*.pdb" -DestinationPath "$output\$prefix-symbols$suffix.zip"
 }
 

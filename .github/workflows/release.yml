@@ -159,7 +159,19 @@ jobs:
           $assets = Get-ChildItem build/release -Directory
           "ASSETS=$($assets.FullName)" >> $env:GITHUB_ENV
           Set-Location $assets.FullName
-          if ((Get-Content SHA256SUMS.txt).Count -ne 6) { throw 'Expected six release assets' }
+          $version = '${{ needs.check.outputs.tag }}'.TrimStart('v') + ".$env:GITHUB_RUN_NUMBER"
+          $suffix = if ($env:GP_SIGN_MODE -eq 'none') { '-unsigned' } else { '' }
+          $expected = foreach ($arch in 'x64', 'arm64') {
+            $prefix = "GlassPill-$version-$arch"
+            "$prefix$suffix.msi"
+            "$prefix-symbols$suffix.zip"
+          }
+          $files = (Get-ChildItem -Force).Name
+          $listed = Get-Content SHA256SUMS.txt | ForEach-Object { $_ -replace '^[0-9a-f]{64}  ', '' }
+          if ((Compare-Object ($expected + 'SHA256SUMS.txt') $files -CaseSensitive) -or
+              (Compare-Object $expected $listed -CaseSensitive)) {
+            throw 'Expected one MSI and one symbols ZIP per architecture, plus SHA256SUMS.txt'
+          }
           & "$env:ProgramFiles/Git/usr/bin/sha256sum.exe" --strict -c SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -191,4 +203,4 @@ jobs:
           sha256sum --strict -c SHA256SUMS.txt
           gh release create "$TAG" --draft --target "$GITHUB_SHA" \
             --title "GlassPill $TAG ($STATUS)" --notes "Authenticode: $STATUS. Commit: $GITHUB_SHA" \
-            ./*.msi ./*.zip SHA256SUMS.txt
+            ./*.msi ./*-symbols*.zip SHA256SUMS.txt
