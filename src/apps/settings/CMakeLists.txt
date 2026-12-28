@@ -43,6 +43,15 @@ gp_add_executable(
         user32
 )
 
-target_include_directories(gp_settings PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/pages" "${PROJECT_SOURCE_DIR}/resources/icons")
-set_property(SOURCE settings.rc APPEND PROPERTY OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/resources/icons/tray_light.ico")
+target_include_directories(gp_settings PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/pages")
+# 自检与设置程序使用完全相同的资源，离开安装目录也能阅读许可全文。
+function(gp_embed_settings_resources target)
+    target_include_directories(${target} PRIVATE
+        "$<$<COMPILE_LANGUAGE:RC>:${PROJECT_SOURCE_DIR}/resources/icons;${PROJECT_SOURCE_DIR}>")
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/apps/settings/settings.rc" APPEND PROPERTY OBJECT_DEPENDS
+        "${PROJECT_SOURCE_DIR}/resources/icons/glasspill.ico"
+        "${PROJECT_SOURCE_DIR}/LICENSE"
+        "${PROJECT_SOURCE_DIR}/THIRD_PARTY_NOTICES.txt")
+endfunction()
+gp_embed_settings_resources(gp_settings)
 gp_embed_i18n(gp_settings)

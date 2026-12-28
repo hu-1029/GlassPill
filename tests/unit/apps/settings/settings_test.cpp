@@ -2,10 +2,12 @@
 #include <gp/base/config/config_store.h>
 #include <gp/base/core/error.h>
 #include <gp/base/core/strings.h>
+#include <gp/base/i18n/i18n.h>
 #include <gp/base/ipc/named_objects.h>
 #include <gp/base/ipc/shared_memory.h>
 #include <gp/contracts/ipc/shared_state.h>
 #include <gp/contracts/settings/general.h>
+#include <gp/ui/framework/controls/settings_expander.h>
 #include <gp/ui/framework/i18n.h>
 #include <gp/version.h>
 
@@ -127,6 +129,39 @@ TEST(SettingsAppTest, UpdateViewsWorkOfflineInBothLanguages)
     {
         ASSERT_EQ(I18n::Global().LoadFromResources(nullptr, language), S_OK);
         EXPECT_TRUE(gp::apps::settings::SelfTestUpdatePanel(context));
+    }
+}
+
+TEST(SettingsAppTest, AboutExpandsBothCompleteLicenseResources)
+{
+    ConfigStore store(CreateMemoryBackend());
+    AppContext context;
+    context.configStore = &store;
+    context.interactive = false;
+    for (const auto language : {LanguagePreference::ZhCN, LanguagePreference::EnUS})
+    {
+        ASSERT_EQ(I18n::Global().LoadFromResources(nullptr, language), S_OK);
+        gp::apps::settings::AboutPage page(context);
+        gp::ui::framework::StackPanel root;
+        page.BuildContent(root);
+        size_t count = 0;
+        for (const auto& child : root.Children())
+        {
+            auto* card = dynamic_cast<gp::ui::framework::SettingsExpander*>(child.get());
+            if (!card)
+                continue;
+            const auto bytes =
+                gp::base::i18n::LoadEmbeddedResource(nullptr, count == 0 ? L"GP_LICENSE" : L"GP_NOTICES");
+            ASSERT_TRUE(bytes.Ok());
+            ASSERT_EQ(card->Children().size(), 1U);
+            card->SetExpanded(true);
+            const auto& body = *card->Children().front();
+            EXPECT_TRUE(body.Visible());
+            EXPECT_EQ(body.AccessibleName(), gp::base::core::Utf8ToWide(bytes.Value()));
+            EXPECT_GT(card->Measure({420, 100000}).height, 1000);
+            ++count;
+        }
+        EXPECT_EQ(count, 2U);
     }
 }
 

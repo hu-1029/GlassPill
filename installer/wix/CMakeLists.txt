@@ -6,3 +6,5 @@ gp_add_shared_library(
     SOURCES upgrade.cpp maintenance.cpp maintenance.rc loader_ui.cpp
     DEPS gp::base_os gp::contracts_ids gp::build_version gp::services_registration msi ole32 advapi32 user32 rstrtmgr
 )
+target_include_directories(gp_installer_actions PRIVATE "${PROJECT_SOURCE_DIR}/resources/icons")
+set_property(SOURCE maintenance.rc APPEND PROPERTY OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/resources/icons/glasspill.ico")

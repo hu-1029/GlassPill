@@ -7,6 +7,7 @@ set(_settings_root "${PROJECT_SOURCE_DIR}/src/apps/settings")
 gp_add_test(
     NAME apps_settings
     SOURCES
+        "${_settings_root}/settings.rc"
         settings_test.cpp
         taskbar_transparency_test.cpp
         "${_settings_root}/src/cli.cpp"
@@ -48,4 +49,5 @@ target_include_directories(gp_test_apps_settings PRIVATE
     "${_settings_root}/pages"
 )
 gp_embed_i18n(gp_test_apps_settings)
+gp_embed_settings_resources(gp_test_apps_settings)
 add_dependencies(gp_test_apps_settings gp_settings)

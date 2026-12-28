@@ -24,7 +24,7 @@ try {
     link.exe /nologo /DLL /NOENTRY /MACHINE:X64 /OUT:GlassLoader.dll old.res
     if ($LASTEXITCODE) { throw 'Failed to link fixture DLL' }
     Copy-Item "$bin\GlassPillInstallerActions.dll" .
-    wix build -arch x64 -culture en-US -loc "$wixRoot\en-US.wxl" -d 'LoaderClsid={3CE5E967-7A49-4DC4-91A2-28B76087B971}' -d "BinDir=$work" -d LegacyLoader=1 -d Release=0.0.0 -d Build=1 -d Version=0.0.0.1 "$wixRoot\Package.wxs" "$wixRoot\Components.wxs" "$wixRoot\CustomActions.wxs" -o $old
+    wix build -arch x64 -culture en-US -loc "$wixRoot\en-US.wxl" -d 'LoaderClsid={3CE5E967-7A49-4DC4-91A2-28B76087B971}' -d "BinDir=$work" -d "ProjectDir=$root" -d LegacyLoader=1 -d Release=0.0.0 -d Build=1 -d Version=0.0.0.1 "$wixRoot\Package.wxs" "$wixRoot\Components.wxs" "$wixRoot\CustomActions.wxs" -o $old
     if ($LASTEXITCODE) { throw 'Failed to build previous MSI' }
 } finally {
     Pop-Location

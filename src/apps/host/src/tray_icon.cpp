@@ -160,7 +160,7 @@ void TrayIcon::RefreshThemeIcon() noexcept
     }
 }
 
-void TrayIcon::SetTooltipKey(std::string_view key) noexcept
+void TrayIcon::SetTooltipKey(std::string_view key, bool safeMode) noexcept
 {
     try
     {
@@ -171,12 +171,22 @@ void TrayIcon::SetTooltipKey(std::string_view key) noexcept
         return;
     }
 
+    if (m_safeMode != safeMode)
+    {
+        m_safeMode = safeMode;
+        if (m_added)
+            RefreshThemeIcon();
+    }
     RefreshTooltip();
 }
 
 void TrayIcon::SetEffectsPaused(bool paused) noexcept
 {
+    if (m_effectsPaused == paused)
+        return;
     m_effectsPaused = paused;
+    if (m_added && !m_safeMode)
+        RefreshThemeIcon();
 }
 
 void TrayIcon::RefreshTooltip() noexcept
@@ -309,7 +319,12 @@ bool TrayIcon::ReloadThemeIconHandle() noexcept
     }
 
     // 浅色任务栏选用深色图标、深色任务栏选用浅色图标，确保清晰可见。
-    const UINT iconResource = IsSystemTaskbarLightTheme() ? IDI_TRAY_DARK : IDI_TRAY_LIGHT;
+    const bool darkInk = IsSystemTaskbarLightTheme();
+    UINT iconResource = darkInk ? IDI_TRAY_DARK : IDI_TRAY_LIGHT;
+    if (m_safeMode)
+        iconResource = darkInk ? IDI_TRAY_DARK_SAFE : IDI_TRAY_LIGHT_SAFE;
+    else if (m_effectsPaused)
+        iconResource = darkInk ? IDI_TRAY_DARK_PAUSED : IDI_TRAY_LIGHT_PAUSED;
     const int iconWidth = ::GetSystemMetrics(SM_CXSMICON);
     const int iconHeight = ::GetSystemMetrics(SM_CYSMICON);
     HICON loaded = static_cast<HICON>(

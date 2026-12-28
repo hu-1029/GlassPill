@@ -49,7 +49,7 @@ class TrayIcon : private gp::base::core::NonCopyable
     void RefreshThemeIcon() noexcept;
 
     /// 保留当前状态的词条键，切换语言时无需重新查询引擎。
-    void SetTooltipKey(std::string_view key) noexcept;
+    void SetTooltipKey(std::string_view key, bool safeMode = false) noexcept;
     void RefreshTooltip() noexcept;
 
     /// 同步菜单勾选状态，不向引擎发送命令。
@@ -77,6 +77,7 @@ class TrayIcon : private gp::base::core::NonCopyable
     bool m_addPending = false;
     bool m_useGuid = true;
     bool m_effectsPaused = false;
+    bool m_safeMode = false;
     std::string m_tooltipKey = "host.dialog.title";
     wil::unique_hicon m_icon;
     TrayIconCallbacks m_callbacks;

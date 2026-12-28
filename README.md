@@ -4,7 +4,7 @@
 
 ## 许可证
 
-GlassPill 采用 [GNU 通用公共许可证第 3 版](LICENSE)，仅适用第 3 版（`GPL-3.0-only`）。第三方组件保留各自的许可证和版权声明。
+GlassPill 采用 [GNU 通用公共许可证第 3 版](LICENSE)，仅适用第 3 版（`GPL-3.0-only`）。第三方组件保留各自的[许可证和版权声明](THIRD_PARTY_NOTICES.txt)。另见[依赖审计](docs/releases/license-audit.md)和[隐私说明 / Privacy notice](docs/releases/PRIVACY.md)。
 
 分发基于 GlassPill 的修改版时，请按 GPL 第 3 版许可该作品，保留相关声明并注明修改及日期。分发二进制文件时，请按许可证第 6 条向接收者提供获取完整对应源码的途径。
 

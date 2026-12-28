@@ -215,7 +215,7 @@
   "settings.update.save_failed": "无法保存自动检查设置",
   "settings.about.commit": "提交哈希",
   "settings.about.licenses": "开源组件许可",
-  "settings.about.licenses_note": "正式完整许可证文本将在发行版中随安装包提供（B13-S5）。",
+  "settings.about.notices": "第三方版权与许可声明",
   "settings.about.links": "相关链接",
   "settings.about.website": "官方网站",
   "settings.about.feedback": "问题反馈",

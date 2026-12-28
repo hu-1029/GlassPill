@@ -12,6 +12,9 @@
            UpgradeCode="$(var.UpgradeCode)" Language="!(loc.Language)"
            Scope="perMachine" InstallerVersion="500" Compressed="yes">
     <MediaTemplate EmbedCab="yes" />
+    <!-- MSI 快捷方式的图标键需与目标扩展名一致，数据流只含独立 ICO。 -->
+    <Icon Id="GlassPill.exe" SourceFile="$(var.ProjectDir)\resources\icons\glasspill.ico" />
+    <Property Id="ARPPRODUCTICON" Value="GlassPill.exe" />
     <!-- Explorer 持有加载器时，禁止 Restart Manager 自动关闭桌面。 -->
     <Property Id="MSIRESTARTMANAGERCONTROL" Value="DisableShutdown" />
     <UI>

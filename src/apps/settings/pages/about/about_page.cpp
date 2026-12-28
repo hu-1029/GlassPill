@@ -1,8 +1,10 @@
 #include "about_page.h"
 
 #include <gp/base/core/strings.h>
+#include <gp/base/i18n/i18n.h>
 #include <gp/ui/framework/controls/button.h>
 #include <gp/ui/framework/controls/settings_card.h>
+#include <gp/ui/framework/controls/settings_expander.h>
 #include <gp/ui/framework/controls/text_block.h>
 #include <gp/ui/framework/i18n.h>
 #include <gp/ui/framework/metrics.h>
@@ -10,7 +12,8 @@
 
 #include "update_panel.h"
 
-#include <array>
+#include <wil/result.h>
+
 #include <string>
 #include <string_view>
 
@@ -32,19 +35,14 @@ using ui::framework::TextLevel;
 using ui::framework::Tr;
 using namespace ui::framework::metrics;
 
-struct LicenseEntry
+void AddLicense(Element& root, std::wstring title, std::wstring file, std::wstring_view resource)
 {
-    std::wstring_view name;
-    std::wstring_view license;
-};
-
-constexpr std::array<LicenseEntry, 5U> kOpenSourceComponents = {{
-    {L"WIL (Windows Implementation Libraries)", L"MIT License"},
-    {L"Microsoft Detours", L"MIT License"},
-    {L"C++/WinRT (cppwinrt)", L"MIT License"},
-    {L"GoogleTest", L"BSD 3-Clause License"},
-    {L"nlohmann/json", L"MIT License"},
-}};
+    // 与 MSI 同源的只读资源；展开后由页面滚动，正文换行且不省略。
+    const auto bytes = base::i18n::LoadEmbeddedResource(nullptr, resource);
+    THROW_IF_FAILED(bytes.Error());
+    auto& card = AddChildElement<ui::framework::SettingsExpander>(root, L"\uE8A5", std::move(title), std::move(file));
+    AddChildElement<TextBlock>(card, base::core::Utf8ToWide(bytes.Value()), TextLevel::Body, true, false);
+}
 
 } // namespace
 
@@ -109,14 +107,9 @@ void AboutPage::BuildContent(Element& root)
         }
     };
 
-    // 开源组件许可清单（正式完整文本将在 B13-S5 补全）
     AddChildElement<TextBlock>(root, Tr("settings.about.licenses"), TextLevel::Subtitle);
-    AddChildElement<TextBlock>(root, Tr("settings.about.licenses_note"), TextLevel::Caption);
-
-    for (const auto& entry : kOpenSourceComponents)
-    {
-        AddChildElement<SettingsCard>(root, L"\uE8A5", std::wstring(entry.name), std::wstring(entry.license));
-    }
+    AddLicense(root, L"GlassPill (GPL-3.0-only)", L"LICENSE", L"GP_LICENSE");
+    AddLicense(root, Tr("settings.about.notices"), L"THIRD_PARTY_NOTICES.txt", L"GP_NOTICES");
 }
 
 } // namespace gp::apps::settings

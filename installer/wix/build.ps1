@@ -25,7 +25,7 @@ $arguments = @(
     'build', '-arch', $Architecture, '-culture', 'en-US', '-loc', "$PSScriptRoot\en-US.wxl",
     # 注册和查找旧版使用相同的 CLSID_GlassLoaderShellService。
     '-d', 'LoaderClsid={3CE5E967-7A49-4DC4-91A2-28B76087B971}',
-    '-d', "BinDir=$bin", '-d', "Release=$release", '-d', "Build=$build", '-d', "Version=$version",
+    '-d', "BinDir=$bin", '-d', "ProjectDir=$root", '-d', "Release=$release", '-d', "Build=$build", '-d', "Version=$version",
     "$PSScriptRoot\Package.wxs", "$PSScriptRoot\Components.wxs", "$PSScriptRoot\CustomActions.wxs",
     '-o', $msi
 )

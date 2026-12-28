@@ -164,8 +164,16 @@ jobs:
       - name: 配置 CMake (${{ matrix.preset }})
         run: cmake --preset ${{ matrix.preset }}
 
+      - name: 比对目标依赖版本和第三方许可原文
+        run: |
+          $arch = '${{ matrix.preset }}'.Split('-')[0]
+          python scripts/release/third_party_notices.py "build/${{ matrix.preset }}/vcpkg_installed/$arch-windows-static" --check
+
       - name: 编译 (${{ matrix.preset }})
         run: cmake --build --preset ${{ matrix.preset }}
+
+      - name: 核对所有图标帧和设置中心内嵌许可
+        run: python scripts/release/check_assets.py "build/${{ matrix.preset }}/bin"
 
       - name: 审查全部 EXE 和 DLL 的导入、版本与 PE 安全属性
         shell: pwsh
@@ -268,9 +276,17 @@ jobs:
           & ./installer/wix/build.ps1 -Architecture $arch
           $packages = @(Get-ChildItem "build/${{ matrix.preset }}/msi" -Recurse -File -Filter *.msi)
           if ($packages.Count -ne 1) { throw "Expected one $arch MSI, got $($packages.Count)" }
+          $installer = New-Object -ComObject WindowsInstaller.Installer
+          $db = $installer.OpenDatabase($packages[0].FullName, 0)
+          $view = $db.OpenView("SELECT ``Data`` FROM ``Icon`` WHERE ``Name``='GlassPill.exe'")
+          $view.Execute()
+          $record = $view.Fetch()
+          if (!$record -or $record.DataSize(1) -ne (Get-Item resources/icons/glasspill.ico).Length) {
+            throw 'Missing MSI icon or incorrect size'
+          }
+          $view.Close()
           # 只打开本机架构的安装会话，验证英文环境的默认选择，不执行安装序列。
           if ($arch -eq 'x64' -and (Get-UICulture).Name -eq 'en-US') {
-            $installer = New-Object -ComObject WindowsInstaller.Installer
             $session = $installer.OpenPackage($packages[0].FullName, 0)
             if ($session.Property('ProductLanguage') -ne '1033') { throw 'Expected English MSI session' }
             Write-Output 'Verified automatic English selection'
@@ -317,6 +333,11 @@ jobs:
                 Set-Content -LiteralPath "$testDir\marker" -Value 'test'
               }
               $active = "GlassLoader.$((Get-Item 'build/x64-release/bin/GlassPill.exe').VersionInfo.FileVersion).dll"
+              foreach ($file in 'LICENSE','THIRD_PARTY_NOTICES.txt') {
+                if ((Get-FileHash "$dir\$file").Hash -ne (Get-FileHash $file).Hash) {
+                  throw "Installed license mismatch: $file"
+                }
+              }
               foreach ($file in 'GlassPill.exe','GlassLoader.dll','GlassPillSettings.exe') {
                 $target = if ($file -eq 'GlassLoader.dll') { $active } else { $file }
                 if ((Get-FileHash "$dir\$target").Hash -ne (Get-FileHash "build/x64-release/bin/$file").Hash) {
@@ -478,6 +499,9 @@ jobs:
           path: test-results.xml
           if-no-files-found: warn
 
+      - name: 随测试二进制附上许可证和声明
+        run: Copy-Item LICENSE,THIRD_PARTY_NOTICES.txt -Destination "build/${{ matrix.preset }}/bin"
+
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
@@ -496,6 +520,7 @@ jobs:
             Copy-Item -LiteralPath "$bin/$file" -Destination testkit/bin
           }
           Copy-Item scripts/testlab/*.ps1 -Destination testkit
+          Copy-Item LICENSE,THIRD_PARTY_NOTICES.txt -Destination testkit
           Copy-Item docs/testing/lab-setup.md -Destination testkit
 
       # upload-artifact 直接将目录打成同名 ZIP，下载后只需解压一次。

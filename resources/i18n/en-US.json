@@ -215,7 +215,7 @@
   "settings.update.save_failed": "Could not save the update preference",
   "settings.about.commit": "Commit Hash",
   "settings.about.licenses": "Open-Source Licenses",
-  "settings.about.licenses_note": "Full third-party license texts will be bundled in the release installer (B13-S5).",
+  "settings.about.notices": "Third-party copyright and licenses",
   "settings.about.links": "Links",
   "settings.about.website": "Website",
   "settings.about.feedback": "Feedback",
