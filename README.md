@@ -12,7 +12,7 @@ GlassPill 采用 [GNU 通用公共许可证第 3 版](LICENSE)，仅适用第 3 
 
 **v1.0 就绪** · [v1.0.0 发布说明](docs/releases/v1.0.0.md) · [发布检查单](docs/releases/release-checklist.md)
 
-正式安装包公开后可在[发布页](https://github.com/hu-1029/GlassPill/releases)下载。实机测试范围与待复验项目见[任务栏验收记录](docs/testing/taskbar_transparency.md)和[性能报告](docs/testing/performance-report.md)。
+请从[最新发布页](https://github.com/hu-1029/GlassPill/releases/latest)顶部选择 x64 或 ARM64 安装包。实机测试范围与待复验项目见[任务栏验收记录](docs/testing/taskbar_transparency.md)和[性能报告](docs/testing/performance-report.md)。
 
 ## 构建规划书与执行控制台
 
@@ -39,6 +39,6 @@ Windows 11 22H2 及以后（Build ≥ 22621），x64 / ARM64。
 
 ## 构建
 
-由 GitHub Actions [构建并测试](.github/workflows/build.yml)，再通过[发布流水线](.github/workflows/release.yml)生成安装包、调试符号、对应源码和校验清单。构建编号以各自的流水线为准。
+由 GitHub Actions [构建并测试](.github/workflows/build.yml)，再通过[发布流水线](.github/workflows/release.yml)生成两个架构的安装包、完整对应源码和校验清单。调试符号单独加密归档。构建编号以各自的流水线为准。
 
 详细设计见 [docs/architecture/implementation_plan.md](docs/architecture/implementation_plan.md)。

@@ -31,6 +31,7 @@ jobs:
       mode: ${{ steps.version.outputs.mode }}
       status: ${{ steps.version.outputs.status }}
       baseline: ${{ steps.version.outputs.baseline }}
+      published: ${{ steps.existing.outputs.published }}
     env:
       PYTHONUTF8: '1'
     steps:
@@ -62,6 +63,20 @@ jobs:
           "mode=$env:SIGN_MODE" >> $env:GITHUB_OUTPUT
           "status=$status" >> $env:GITHUB_OUTPUT
           "### GlassPill v$version.$env:GITHUB_RUN_NUMBER ($status)" >> $env:GITHUB_STEP_SUMMARY
+      # 手动公开草稿时 GitHub 会创建标签，避免再次打包同一版本。
+      - id: existing
+        if: github.event_name == 'push'
+        name: 检查标签是否已经发布
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          $published = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft == false) | .tag_name'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($published -ccontains $env:TAG) {
+            "published=true" >> $env:GITHUB_OUTPUT
+            "已公开 $env:TAG，跳过重复打包。" >> $env:GITHUB_STEP_SUMMARY
+          }
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -77,6 +92,7 @@ jobs:
 
   build:
     needs: check
+    if: needs.check.outputs.published != 'true'
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -144,6 +160,17 @@ jobs:
           path: build/source.zip
           if-no-files-found: error
           retention-days: 3
+      - name: 在构建机加密归档调试符号
+        env:
+          GP_SYMBOL_RECIPIENT: ${{ vars.GP_SYMBOL_RECIPIENT }}
+        run: python scripts/release/archive_symbols.py $env:PRESET
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GlassPill-${{ needs.check.outputs.tag }}.${{ github.run_number }}-${{ matrix.preset }}-symbols
+          path: build/symbols/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.preset }}
@@ -152,7 +179,6 @@ jobs:
             build/${{ matrix.preset }}/bin/GlassPillSettings.exe
             build/${{ matrix.preset }}/bin/GlassLoader.dll
             build/${{ matrix.preset }}/bin/GlassPillInstallerActions.dll
-            build/${{ matrix.preset }}/bin/*.pdb
           if-no-files-found: error
           retention-days: 3
 
@@ -201,21 +227,14 @@ jobs:
           ./scripts/release/package.ps1 -SourceArchive build/source.zip
           $assets = Get-ChildItem build/release -Directory
           "ASSETS=$($assets.FullName)" >> $env:GITHUB_ENV
-          Set-Location $assets.FullName
-          $version = '${{ needs.check.outputs.tag }}'.TrimStart('v') + ".$env:GITHUB_RUN_NUMBER"
-          $suffix = if ($env:GP_SIGN_MODE -eq 'none') { '-unsigned' } else { '' }
-          $expected = foreach ($arch in 'x64', 'arm64') {
-            $prefix = "GlassPill-$version-$arch"
-            "$prefix$suffix.msi"
-            "$prefix-symbols$suffix.zip"
-          }
-          $expected += "GlassPill-$version-source.zip"
-          $files = (Get-ChildItem -Force).Name
-          $listed = Get-Content SHA256SUMS.txt | ForEach-Object { $_ -replace '^[0-9a-f]{64}  ', '' }
-          if ((Compare-Object ($expected + 'SHA256SUMS.txt') $files -CaseSensitive) -or
-              (Compare-Object $expected $listed -CaseSensitive)) {
-            throw 'Expected both MSI and symbols pairs, corresponding source and SHA256SUMS.txt'
-          }
+      - name: 校验公开附件并预览发布页
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
+          STATUS: ${{ needs.check.outputs.status }}
+        run: |
+          python scripts/release/release_page.py "$env:ASSETS"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Set-Location $env:ASSETS
           & "$env:ProgramFiles/Git/usr/bin/sha256sum.exe" --strict -c SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -245,26 +264,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: |
-          notes="$RUNNER_TEMP/notes.md"
-          cp "docs/releases/$TAG.md" "$notes"
-          version="${TAG#v}.$GITHUB_RUN_NUMBER"
-          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          tree="$repo/tree/$GITHUB_SHA"
-          signature="已签名"
-          if [[ "$STATUS" == unsigned ]]; then signature="未签名"; fi
-          {
-            echo
-            echo "## 本次构建"
-            echo
-            echo "- 版本 $version（$signature），[构建记录]($repo/actions/runs/$GITHUB_RUN_ID)"
-            echo "- [构建提交 $GITHUB_SHA]($repo/commit/$GITHUB_SHA)"
-            echo "- 完整对应源码见附件 GlassPill-$version-source.zip，构建号与依赖版本见包内的 BUILD.json。"
-            echo "- [依赖清单]($tree/vcpkg.json) · [版本基线]($tree/vcpkg-configuration.json) · [依赖审计]($tree/docs/releases/license-audit.md)"
-            echo "- [构建流程]($tree/.github/workflows/release.yml) · [打包脚本]($tree/scripts/release/package.ps1) · [安装脚本]($tree/installer/wix) · [隐私说明]($tree/docs/releases/PRIVACY.md)"
-          } >> "$notes"
-          cd assets
-          sha256sum --strict -c SHA256SUMS.txt
-          gh release create "$TAG" --draft --target "$GITHUB_SHA" \
-            --title "GlassPill $TAG（$signature）" --notes-file "$notes" \
-            ./*.msi ./*-symbols*.zip ./*-source.zip SHA256SUMS.txt
+        run: python3 scripts/release/release_page.py assets --draft

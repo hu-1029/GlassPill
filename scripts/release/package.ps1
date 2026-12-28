@@ -27,8 +27,7 @@ foreach ($arch in $Architecture) {
         if ($image.VersionInfo.FileVersion -ne $version -or $image.VersionInfo.ProductVersion -ne $version) {
             throw "$name does not match version $version"
         }
-        $pdb = Get-Item -LiteralPath "$bin\$($image.BaseName).pdb"
-        if (!$pdb.Length) { throw "Empty PDB: $pdb" }
+        # PDB 在各架构的构建机上校验并加密归档，打包机只接收可分发文件。
         $image.FullName
     }
 
@@ -47,7 +46,6 @@ foreach ($arch in $Architecture) {
     & "$PSScriptRoot\sign.ps1" -Path $msi
 
     Copy-Item -LiteralPath $msi -Destination "$output\$prefix$suffix.msi"
-    Compress-Archive -Path "$bin\*.pdb" -DestinationPath "$output\$prefix-symbols$suffix.zip"
 }
 
 if ($SourceArchive) {
