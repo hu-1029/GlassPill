@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title-glow-pure-white">
+  <title id="title-glow-pure-white">GlassPill 纯白底满幅版</title>
+  <defs>
+
+    <clipPath id="glf-tile-clip">
+      <path d="M 80 6 H 176 C 228 6 250 28 250 80 V 176 C 250 228 228 250 176 250 H 80 C 28 250 6 228 6 176 V 80 C 6 28 28 6 80 6 Z" />
+    </clipPath>
+
+    <linearGradient id="glf-tile-rim" x1="6" y1="6" x2="250" y2="250" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E2E8F0" />
+      <stop offset="100%" stop-color="#CBD5E1" />
+    </linearGradient>
+
+    <linearGradient id="glf-ring-fill" x1="44" y1="42" x2="208" y2="218" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="28%" stop-color="#06B6D4" />
+      <stop offset="68%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#0EA5E9" />
+    </linearGradient>
+
+    <clipPath id="glf-ring-clip">
+      <path d="M 187.64 64.36 A 90 90 0 1 0 214 128 H 173 A 49 49 0 1 1 158.65 93.35 Z" />
+    </clipPath>
+    <linearGradient id="glf-cast-shadow" x1="169" y1="143" x2="169" y2="160" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A" stop-opacity="0.38" />
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0" />
+    </linearGradient>
+
+    <clipPath id="glf-pill-clip">
+      <rect x="116" y="109" width="106" height="38" rx="19" />
+    </clipPath>
+    <linearGradient id="glf-pill-body" x1="116" y1="109" x2="222" y2="147" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0F2FE" stop-opacity="0.80" />
+      <stop offset="48%" stop-color="#67E8F9" stop-opacity="0.58" />
+      <stop offset="100%" stop-color="#0EA5E9" stop-opacity="0.64" />
+    </linearGradient>
+    <linearGradient id="glf-sheen" x1="169" y1="109" x2="169" y2="147" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.60" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.08" />
+    </linearGradient>
+    <linearGradient id="glf-pill-rim" x1="116" y1="109" x2="222" y2="147" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7DD3FC" stop-opacity="0.95" />
+      <stop offset="50%" stop-color="#0EA5E9" stop-opacity="0.78" />
+      <stop offset="100%" stop-color="#0284C7" stop-opacity="0.72" />
+    </linearGradient>
+    <linearGradient id="glf-pill-inner" x1="169" y1="110" x2="169" y2="146" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.96" />
+      <stop offset="40%" stop-color="#FFFFFF" stop-opacity="0.08" />
+      <stop offset="76%" stop-color="#67E8F9" stop-opacity="0" />
+      <stop offset="100%" stop-color="#ECFEFF" stop-opacity="0.72" />
+    </linearGradient>
+
+    <filter id="glf-caustic-glow" filterUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+      <feGaussianBlur stdDeviation="11" />
+    </filter>
+    <filter id="glf-pill-glow" filterUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+      <feGaussianBlur stdDeviation="6" />
+    </filter>
+  </defs>
+
+  <path fill="#FFFFFF" d="M 80 6 H 176 C 228 6 250 28 250 80 V 176 C 250 228 228 250 176 250 H 80 C 28 250 6 228 6 176 V 80 C 6 28 28 6 80 6 Z" />
+  <g clip-path="url(#glf-tile-clip)">
+    <path fill="url(#glf-ring-fill)" opacity="0.34" filter="url(#glf-caustic-glow)" transform="translate(0, 6)" d="M 187.64 64.36 A 90 90 0 1 0 214 128 H 173 A 49 49 0 1 1 158.65 93.35 Z" />
+  </g>
+  <path fill="none" stroke="url(#glf-tile-rim)" stroke-width="1.5" d="M 80 6.75 H 176 C 227.5 6.75 249.25 28.5 249.25 80 V 176 C 249.25 227.5 227.5 249.25 176 249.25 H 80 C 28.5 249.25 6.75 227.5 6.75 176 V 80 C 6.75 28.5 28.5 6.75 80 6.75 Z" />
+
+  <path fill="url(#glf-ring-fill)" d="M 187.64 64.36 A 90 90 0 1 0 214 128 H 173 A 49 49 0 1 1 158.65 93.35 Z" />
+
+  <g clip-path="url(#glf-ring-clip)">
+    <rect x="116" y="118" width="106" height="40" rx="20" fill="url(#glf-cast-shadow)" />
+    <rect x="116" y="112" width="106" height="38" rx="19" fill="#0F172A" fill-opacity="0.16" />
+  </g>
+
+  <rect x="116" y="112" width="106" height="38" rx="19" fill="#0EA5E9" fill-opacity="0.24" filter="url(#glf-pill-glow)" />
+  <g clip-path="url(#glf-pill-clip)">
+    <rect x="116" y="109" width="106" height="38" rx="19" fill="url(#glf-pill-body)" />
+    <polygon points="176,109 194,109 156,147 138,147" fill="url(#glf-sheen)" />
+    <polygon points="200,109 206,109 168,147 162,147" fill="url(#glf-sheen)" opacity="0.72" />
+    <rect x="118.7" y="111.7" width="100.6" height="32.6" rx="16.3" fill="none" stroke="url(#glf-pill-inner)" stroke-width="1.8" />
+  </g>
+  <rect x="116.9" y="109.9" width="104.2" height="36.2" rx="18.1" fill="none" stroke="url(#glf-pill-rim)" stroke-width="1.8" />
+</svg>

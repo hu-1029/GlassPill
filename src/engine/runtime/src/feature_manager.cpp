@@ -1,6 +1,7 @@
 #include <gp/base/log/log.h>
 #include <gp/contracts/settings/general.h>
 #include <gp/engine/runtime/feature_manager.h>
+#include <gp/engine/runtime/unload_scope.h>
 #include <gp/engine/safety/guarded_call.h>
 
 #include <algorithm>
@@ -239,6 +240,7 @@ void FeatureManager::StopAll() noexcept
             const HRESULT stopHr = InvokeStopGuarded(m_entries[i]);
             if (FAILED(stopHr))
             {
+                UnloadScope::Fail(stopHr);
                 UpdateSnapshot(i, FeatureStatus::Faulted, stopHr);
             }
             else

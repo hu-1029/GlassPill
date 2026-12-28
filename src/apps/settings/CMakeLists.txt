@@ -9,12 +9,14 @@ gp_add_executable(
     VERSION_DESCRIPTION "GlassPill Settings"
     SOURCES
         settings.manifest
+        settings.rc
         src/cli.cpp
         src/main.cpp
         src/page_registry.cpp
         src/settings_shell.cpp
         src/shared_state_reader.cpp
         pages/about/about_page.cpp
+        pages/about/update_panel.cpp
         pages/diagnostics/diagnostics_page.cpp
         pages/general/general_page.cpp
         pages/taskbar_transparency/taskbar_transparency_page.cpp
@@ -33,6 +35,7 @@ gp_add_executable(
         gp::contracts_settings
         gp::services_autostart
         gp::services_registration
+        gp::services_updater
         gp::ui_framework
         WIL::WIL
         rstrtmgr
@@ -40,5 +43,6 @@ gp_add_executable(
         user32
 )
 
-target_include_directories(gp_settings PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/pages")
+target_include_directories(gp_settings PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/pages" "${PROJECT_SOURCE_DIR}/resources/icons")
+set_property(SOURCE settings.rc APPEND PROPERTY OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/resources/icons/tray_light.ico")
 gp_embed_i18n(gp_settings)

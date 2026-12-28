@@ -3,6 +3,7 @@
 #include <gp/engine/xaml/rule_engine.h>
 
 #include <atomic>
+#include <inspectable.h>
 #include <optional>
 
 namespace gp::engine::xaml::detail
@@ -15,7 +16,8 @@ class PropertyBinding : public std::enable_shared_from_this<PropertyBinding>
 {
   public:
     virtual ~PropertyBinding() = default;
-    HRESULT Write(const PropertyValue& value, TransitionSpec transition = {}, InlineWrites* writes = nullptr) noexcept;
+    HRESULT Write(const PropertyAction& action, TransitionSpec transition = {}, InlineWrites* writes = nullptr,
+                  ElementRule::WriteObserver onWritten = nullptr) noexcept;
     void Restore(TransitionSpec transition = {}) noexcept;
     void Discard() noexcept
     {
@@ -51,5 +53,5 @@ struct IPropertyWriter
 };
 
 std::unique_ptr<IPropertyWriter> MakePropertyWriter();
-void CaptureElementContext(ElementNode& node) noexcept;
+void CaptureElementContext(ElementNode& node, IInspectable* target = nullptr) noexcept;
 } // namespace gp::engine::xaml::detail

@@ -102,6 +102,9 @@ struct MockHarness
     HRESULT shellStartHr = S_OK;
 
     int dwmStartCount = 0;
+    uint32_t dwmInitialTransitionMs = 0;
+    uint32_t xamlInitialTransitionMs = 0;
+    int xamlStartsAtProtection = 0;
     int xamlStartCount = 0;
     int shellStartCount = 0;
 
@@ -131,9 +134,11 @@ class FakeDwmLayer final : public IDwmLayer
   public:
     explicit FakeDwmLayer(std::shared_ptr<MockHarness> harness) : m_harness(std::move(harness)) {}
 
-    [[nodiscard]] HRESULT Start(FeatureContext& context) noexcept override
+    [[nodiscard]] HRESULT Start(FeatureContext& context, const TransparencySettings& settings) noexcept override
     {
+        m_harness->dwmInitialTransitionMs = settings.transitionMs;
         ++m_harness->dwmStartCount;
+        m_harness->xamlStartsAtProtection = 0;
         m_harness->events.push_back("dwm.start");
         if (FAILED(m_harness->dwmStartHr))
         {
@@ -145,6 +150,12 @@ class FakeDwmLayer final : public IDwmLayer
             context.ReportStatus(FeatureStatus::Degraded, m_harness->dwmDegradedHr);
         }
         return m_harness->dwmStartHr;
+    }
+
+    [[nodiscard]] HRESULT EnableProtection() noexcept override
+    {
+        m_harness->xamlStartsAtProtection = m_harness->xamlStartCount;
+        return FAILED(m_harness->dwmDegradedHr) ? S_FALSE : S_OK;
     }
 
     void Stop() noexcept override
@@ -175,7 +186,7 @@ class FakeDwmLayer final : public IDwmLayer
 
     [[nodiscard]] HRESULT DegradedReason() const noexcept override
     {
-        return m_harness->dwmStartHr == S_FALSE ? m_harness->dwmDegradedHr : S_OK;
+        return m_harness->dwmStartHr == S_FALSE || m_harness->xamlStartsAtProtection ? m_harness->dwmDegradedHr : S_OK;
     }
 
   private:
@@ -188,15 +199,16 @@ class FakeXamlLayer final : public IXamlLayer
   public:
     explicit FakeXamlLayer(std::shared_ptr<MockHarness> harness) : m_harness(std::move(harness)) {}
 
-    [[nodiscard]] HRESULT Start(FeatureContext& context) noexcept override
+    [[nodiscard]] HRESULT Start(FeatureContext& context, const TransparencySettings& settings) noexcept override
     {
+        m_harness->xamlInitialTransitionMs = settings.transitionMs;
         ++m_harness->xamlStartCount;
         m_harness->events.push_back("xaml.start");
         if (FAILED(m_harness->xamlStartHr))
         {
             return m_harness->xamlStartHr;
         }
-        m_currentTransitionMs = transparency::LoadSettings(context.Config()).transitionMs;
+        m_currentTransitionMs = settings.transitionMs;
         if (m_harness->xamlStartHr == S_FALSE)
         {
             m_started = false;
@@ -351,6 +363,7 @@ TEST(TaskbarTransparencyLifecycleTest, StartFailureRollsBackStartedSubcomponents
         EXPECT_EQ(snap->status, FeatureStatus::Faulted);
         EXPECT_EQ(snap->lastError, E_OUTOFMEMORY);
         EXPECT_EQ(harness->events, (std::vector<std::string>{"dwm.start", "xaml.start", "dwm.stop"}));
+        EXPECT_EQ(harness->xamlStartsAtProtection, 0);
         EXPECT_EQ(harness->shellStartCount, 0);
     }
 
@@ -407,6 +420,7 @@ TEST(TaskbarTransparencyLifecycleTest, ReportsRunningAndDegradedReasonsInStatusS
         ASSERT_FALSE(observed.empty());
         EXPECT_EQ(observed.back().status, FeatureStatus::Running);
         EXPECT_EQ(observed.back().lastError, S_OK);
+        EXPECT_EQ(harness->xamlStartsAtProtection, 1);
     }
 
     // 场景 2：XAML 不可用 -> 降级为 Degraded + E_NOINTERFACE，仍只用 DWM 层应用与更新效果。
@@ -426,6 +440,7 @@ TEST(TaskbarTransparencyLifecycleTest, ReportsRunningAndDegradedReasonsInStatusS
         ASSERT_TRUE(snap.has_value());
         EXPECT_EQ(snap->status, FeatureStatus::Degraded);
         EXPECT_EQ(snap->lastError, E_NOINTERFACE);
+        EXPECT_EQ(harness->xamlStartsAtProtection, 1);
         EXPECT_FALSE(harness->dwmApplies.empty());
         EXPECT_TRUE(harness->xamlCalls.empty());
 
@@ -436,13 +451,14 @@ TEST(TaskbarTransparencyLifecycleTest, ReportsRunningAndDegradedReasonsInStatusS
         diff.monitors.push_back({mon, false, false});
         harness->shellCallback(maximized, diff);
         EXPECT_GT(harness->dwmApplies.size(), beforeApplies);
-        EXPECT_EQ(harness->dwmApplies.back().second.effect.type, TaskbarEffect::Acrylic);
+        EXPECT_EQ(harness->dwmApplies.back().second.effect.type, TaskbarEffect::SystemDefault);
     }
 
-    // 场景 3：钩子安装失败 -> 降级为 Degraded + ERROR_ALREADY_EXISTS，仍继续运行 DWM 与 XAML 层。
+    // 场景 3：初始启动或随后安装防回滚钩子时降级，仍继续运行 DWM 与 XAML 层。
+    for (const auto startHr : {S_FALSE, S_OK})
     {
         auto harness = std::make_shared<MockHarness>();
-        harness->dwmStartHr = S_FALSE;
+        harness->dwmStartHr = startHr;
         harness->dwmDegradedHr = HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS);
         harness->initialShellState.monitors.push_back({mon});
         g_activeTestHarness = &harness;
@@ -456,6 +472,7 @@ TEST(TaskbarTransparencyLifecycleTest, ReportsRunningAndDegradedReasonsInStatusS
         ASSERT_TRUE(snap.has_value());
         EXPECT_EQ(snap->status, FeatureStatus::Degraded);
         EXPECT_EQ(snap->lastError, HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS));
+        EXPECT_EQ(harness->xamlStartsAtProtection, 1);
         EXPECT_FALSE(harness->dwmApplies.empty());
         EXPECT_FALSE(harness->xamlCalls.empty());
     }
@@ -481,6 +498,8 @@ TEST(TaskbarTransparencyLifecycleTest, OnSettingsChangedAnimatesAndAppliesTransi
     manager.StartAll();
 
     // 首帧不带动画直接落位。
+    EXPECT_EQ(harness->dwmInitialTransitionMs, 167U);
+    EXPECT_EQ(harness->xamlInitialTransitionMs, 167U);
     ASSERT_EQ(harness->xamlCalls.size(), 1U);
     EXPECT_EQ(harness->xamlCalls.back().durationMs, 0U);
     EXPECT_EQ(harness->xamlCalls.back().effect.type, TaskbarEffect::Transparent);
@@ -506,7 +525,7 @@ TEST(TaskbarTransparencyLifecycleTest, OnSettingsChangedAnimatesAndAppliesTransi
     diff.monitors.push_back({mon, false, false});
     harness->shellCallback(maximized, diff);
     ASSERT_EQ(harness->xamlCalls.size(), 3U);
-    EXPECT_EQ(harness->xamlCalls.back().effect.type, TaskbarEffect::Acrylic);
+    EXPECT_EQ(harness->xamlCalls.back().effect.type, TaskbarEffect::SystemDefault);
     EXPECT_EQ(harness->xamlCalls.back().durationMs, 340U);
 
     // 同时修改 TransitionMs 为 0 与 Maximized 效果为 SolidColor -> 同一批热更新立即按 0ms 生效。
@@ -516,6 +535,27 @@ TEST(TaskbarTransparencyLifecycleTest, OnSettingsChangedAnimatesAndAppliesTransi
     manager.ApplySettings(store);
     ASSERT_EQ(harness->xamlCalls.size(), 4U);
     EXPECT_EQ(harness->xamlCalls.back().effect.type, TaskbarEffect::SolidColor);
+    EXPECT_EQ(harness->xamlCalls.back().durationMs, 0U);
+
+    ASSERT_EQ(S_OK, store.Set(tb::kTransitionMs, 500U));
+    ASSERT_EQ(S_OK, store.Set(tb::kMaximizedEffect, TaskbarEffect::Acrylic));
+    manager.ApplySettings(store);
+    ASSERT_EQ(harness->xamlCalls.size(), 5U);
+    EXPECT_EQ(harness->xamlCalls.back().durationMs, 500U);
+    EXPECT_EQ(harness->xamlCalls.back().effect.type, TaskbarEffect::Acrylic);
+
+    // 全屏内的显示重建和分割线变更不能刷新冻结轨道。退出时即使材质未变也需补刷一次。
+    maximized.monitors.front().hasFullscreenWindow = true;
+    diff.monitors.front().fullscreenChanged = true;
+    diff.displayChanged = true;
+    harness->shellCallback(maximized, diff);
+    ASSERT_EQ(S_OK, store.Set(tb::kHideBorder, false));
+    manager.ApplySettings(store);
+    EXPECT_EQ(harness->xamlCalls.size(), 5U);
+    maximized.monitors.front().hasFullscreenWindow = false;
+    diff.displayChanged = false;
+    harness->shellCallback(maximized, diff);
+    ASSERT_EQ(harness->xamlCalls.size(), 6U);
     EXPECT_EQ(harness->xamlCalls.back().durationMs, 0U);
 
     manager.StopAll();

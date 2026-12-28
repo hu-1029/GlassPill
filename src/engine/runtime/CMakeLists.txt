@@ -9,6 +9,8 @@ gp_add_library(
         src/runtime.cpp
         src/runtime_ipc.cpp
         src/service_registry.cpp
+        src/startup_timing.cpp
+        src/unload_scope.cpp
     PUBLIC_DEPS
         gp::base_config
         gp::base_core

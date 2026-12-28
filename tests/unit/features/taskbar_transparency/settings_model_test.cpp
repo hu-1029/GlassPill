@@ -29,6 +29,43 @@ using gp::engine::dwm::WindowEffect;
 using gp::features::taskbar_transparency::LoadSettings;
 using gp::features::taskbar_transparency::TransparencySettings;
 
+TEST(TaskbarTransparencySettingsTest, ReloadsEveryOverrideCombinationWithoutLeakingOtherStates)
+{
+    ConfigStore store(CreateMemoryBackend());
+    constexpr TaskbarState states[]{TaskbarState::Maximized, TaskbarState::StartOpen, TaskbarState::SearchOpen,
+                                    TaskbarState::TaskViewOpen};
+    constexpr TaskbarEffect effects[]{TaskbarEffect::Transparent, TaskbarEffect::SolidColor, TaskbarEffect::Acrylic,
+                                      TaskbarEffect::Blur};
+    for (const auto duration : {0U, 167U, 500U})
+    {
+        ASSERT_EQ(S_OK, store.Set(tb::kTransitionMs, duration));
+        for (uint32_t offset = 0; offset < 4; ++offset)
+        {
+            const WindowEffect desktop{effects[offset], ColorFromArgb(0xB0123456U)};
+            ASSERT_EQ(S_OK, store.Set(tb::kDesktopEffect, desktop.type));
+            ASSERT_EQ(S_OK, store.Set(tb::kDesktopColor, desktop.color));
+            for (uint32_t mask = 0; mask < 16; ++mask)
+            {
+                SCOPED_TRACE(mask);
+                for (uint32_t i = 0; i < 4; ++i)
+                {
+                    ASSERT_EQ(S_OK, store.Set(tb::OverrideSetting(states[i]), (mask & (1U << i)) != 0));
+                    ASSERT_EQ(S_OK, store.Set(tb::EffectSetting(states[i]), effects[(offset + i + 1) % 4]));
+                    ASSERT_EQ(S_OK, store.Set(tb::ColorSetting(states[i]), ColorFromArgb(0x40765430U + i)));
+                }
+                const auto loaded = LoadSettings(store);
+                EXPECT_EQ(loaded.transitionMs, duration);
+                EXPECT_EQ(loaded.EffectFor(TaskbarState::Desktop), desktop);
+                for (uint32_t i = 0; i < 4; ++i)
+                {
+                    const WindowEffect own{effects[(offset + i + 1) % 4], ColorFromArgb(0x40765430U + i)};
+                    EXPECT_EQ(loaded.EffectFor(states[i]), (mask & (1U << i)) ? own : desktop);
+                }
+            }
+        }
+    }
+}
+
 TEST(TaskbarTransparencySettingsTest, EmptyStoreReturnsContractDefaultsAndInheritsDesktop)
 {
     ConfigStore store(CreateMemoryBackend());
@@ -44,7 +81,7 @@ TEST(TaskbarTransparencySettingsTest, EmptyStoreReturnsContractDefaultsAndInheri
     EXPECT_EQ(settings.capsule.borderColor, ColorFromArgb(0x33FFFFFFU));
 
     const WindowEffect expectedDesktop{TaskbarEffect::Transparent, ColorFromArgb(0x00000000U)};
-    const WindowEffect expectedMaximized{TaskbarEffect::Acrylic, ColorFromArgb(0xCC202020U)};
+    const WindowEffect expectedMaximized{TaskbarEffect::SystemDefault, ColorFromArgb(0xCC202020U)};
 
     EXPECT_TRUE(settings.State(TaskbarState::Desktop).overrideEnabled);
     EXPECT_EQ(settings.State(TaskbarState::Desktop).effect, expectedDesktop);
@@ -65,6 +102,16 @@ TEST(TaskbarTransparencySettingsTest, EmptyStoreReturnsContractDefaultsAndInheri
     EXPECT_TRUE(settings.hideBorder);
     EXPECT_TRUE(settings.applyToSecondary);
     EXPECT_EQ(settings.transitionMs, 167U);
+}
+
+TEST(TaskbarTransparencySettingsTest, ExplicitMaximizedAcrylicKeepsUserTint)
+{
+    ConfigStore store(CreateMemoryBackend());
+    const WindowEffect customized{TaskbarEffect::Acrylic, ColorFromArgb(0x80ABCDEFU)};
+    ASSERT_TRUE(SUCCEEDED(store.Set(tb::kMaximizedEffect, customized.type)));
+    ASSERT_TRUE(SUCCEEDED(store.Set(tb::kMaximizedColor, customized.color)));
+
+    EXPECT_EQ(LoadSettings(store).EffectFor(TaskbarState::Maximized), customized);
 }
 
 TEST(TaskbarTransparencySettingsTest, ReadsShapeCapsuleMetricsAndCustomFlags)
@@ -183,8 +230,8 @@ TEST(TaskbarTransparencySettingsTest, InvalidAndOutOfRangeValuesFallbackOrClampS
     EXPECT_EQ(settings.State(TaskbarState::Desktop).effect.type, TaskbarEffect::Transparent);
     // StartOpen 默认不覆盖，应继承 Desktop 回退后的 Transparent。
     EXPECT_EQ(settings.State(TaskbarState::StartOpen).effect.type, TaskbarEffect::Transparent);
-    // Maximized 默认开启覆盖，非法值应回退其自身默认 Acrylic。
-    EXPECT_EQ(settings.State(TaskbarState::Maximized).effect.type, TaskbarEffect::Acrylic);
+    // Maximized 默认开启覆盖，非法值应回退为系统材质。
+    EXPECT_EQ(settings.State(TaskbarState::Maximized).effect.type, TaskbarEffect::SystemDefault);
 
     EXPECT_EQ(settings.capsule.cornerRadius, tb::kCapsuleCornerRadiusMax);
     EXPECT_EQ(settings.capsule.floatMargin, tb::kCapsuleFloatMarginMax);

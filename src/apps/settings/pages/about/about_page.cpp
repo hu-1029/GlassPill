@@ -8,6 +8,8 @@
 #include <gp/ui/framework/metrics.h>
 #include <gp/version.h>
 
+#include "update_panel.h"
+
 #include <array>
 #include <string>
 #include <string_view>
@@ -46,10 +48,7 @@ constexpr std::array<LicenseEntry, 5U> kOpenSourceComponents = {{
 
 } // namespace
 
-AboutPage::AboutPage(AppContext& context) noexcept : m_context(context)
-{
-    (void)m_context;
-}
+AboutPage::AboutPage(AppContext& context) noexcept : m_context(context) {}
 
 std::wstring AboutPage::Title() const
 {
@@ -80,6 +79,8 @@ void AboutPage::BuildContent(Element& root)
 
     auto& versionCard = AddChildElement<SettingsCard>(root, L"\uE946", Tr("settings.about.version"));
     AddChildElement<TextBlock>(versionCard, std::move(versionText), TextLevel::Body, false);
+
+    AddUpdatePanel(root, m_context);
 
     auto& commitCard = AddChildElement<SettingsCard>(root, L"\uE943", Tr("settings.about.commit"));
     AddChildElement<TextBlock>(commitCard, base::core::Utf8ToWide(GP_GIT_COMMIT), TextLevel::Body, false);

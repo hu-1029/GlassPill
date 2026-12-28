@@ -15,7 +15,8 @@ namespace gp::engine::shell
 namespace
 {
 
-// 集中维护的 Windows 11 Shell 浮层界面识别规则表（待 B11 实机校准）。
+// 26300.9974 已核对 SearchHost/CoreWindow 和 explorer/XamlExplorerHostIslandWindow。
+// 开始与搜索在该基线中共享前台身份，不能复制 Search 规则冒充 Start 已校准；其余规则待补采。
 constexpr std::array<SurfaceWindowRule, 8> kDefaultRules = {{
     SurfaceWindowRule{ShellSurface::StartMenu, L"StartMenuExperienceHost.exe", L"Windows.UI.Core.CoreWindow", L""},
     SurfaceWindowRule{ShellSurface::Search, L"SearchHost.exe", L"Windows.UI.Core.CoreWindow", L""},
@@ -193,6 +194,11 @@ bool IsSurfaceVisible(ShellSurface surface) noexcept
 {
     SurfaceVisibilityQuery query{surface, false};
     (void)::EnumWindows(&EnumSurfaceVisibilityProc, reinterpret_cast<LPARAM>(&query));
+    // 26300 实测部分浮层不出现在常规顶层枚举中；仍须通过相同的进程、类名、可见性与 cloak 检查。
+    if (!query.visible)
+    {
+        (void)EnumSurfaceVisibilityProc(::GetForegroundWindow(), reinterpret_cast<LPARAM>(&query));
+    }
     return query.visible;
 }
 

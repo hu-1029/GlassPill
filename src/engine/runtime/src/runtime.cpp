@@ -8,6 +8,8 @@
 #include <gp/contracts/settings/schema.h>
 #include <gp/engine/runtime/coalescer.h>
 #include <gp/engine/runtime/runtime.h>
+#include <gp/engine/runtime/startup_timing.h>
+#include <gp/engine/runtime/unload_scope.h>
 #include <gp/engine/safety/crash_guard.h>
 #include <gp/engine/safety/exception_recorder.h>
 #include <gp/engine/safety/guarded_call.h>
@@ -30,11 +32,12 @@ namespace
 using contracts::ipc::HostCommand;
 using contracts::ipc::SafeModeReason;
 constexpr DWORD kShutdownTimeoutMs = 3000;
+constexpr DWORD kUnloadTimeoutMs = 1500;
 constexpr DWORD kSettingsWindowMs = 50;
 } // namespace
 
 // 每轮启动独立持有所有回调上下文，退出通知完成之前不允许新一轮启动复用资源。
-struct Runtime::Session
+struct Runtime::Session : std::enable_shared_from_this<Session>
 {
     explicit Session(const RuntimeOptions& source) : options(source)
     {
@@ -82,7 +85,12 @@ struct Runtime::Session
     std::mutex waitMutex;
     PTP_WAIT commandWait = nullptr;
     bool finishing = false;
+    bool independentUnload = false;
+    uint64_t pendingUnload = 0;
     bool paused = false;
+    uint32_t exitRequest = 0;
+    base::os::OsInfo systemInfo{};
+    std::wstring crashDirectory;
     HRESULT ipcError = S_OK;
 
     [[nodiscard]] bool Done() const noexcept
@@ -210,6 +218,7 @@ struct Runtime::Session
             }
             if (ipc.state.status != EngineStatus::SafeMode)
             {
+                exitRequest = config.Get(contracts::settings::general::kSafeModeExitRequest);
                 ipc.state.safeModeReason = SafeModeReason::HostCommanded;
                 ipc.state.status = EngineStatus::SafeMode;
             }
@@ -235,9 +244,9 @@ struct Runtime::Session
         {
             return;
         }
-        if (command == HostCommand::UnloadEngine)
+        if (command == HostCommand::UnloadEngine || command == HostCommand::UnloadForUpgrade)
         {
-            Finish(ShutdownReason::Unload, S_OK, seq);
+            Finish(ShutdownReason::Unload, S_OK, seq, command == HostCommand::UnloadForUpgrade);
             return;
         }
         const HRESULT hr = safety::GuardedCall("runtime.command", [&] { return Execute(command); });
@@ -304,6 +313,7 @@ struct Runtime::Session
             return E_OUTOFMEMORY;
         }
         base::log::InitializeLogging({base::os::JoinPath(dataRoot, contracts::ids::kLogsFolder), L"engine"});
+        FlushStartupTiming();
 
         auto os = test ? gp::Result<base::os::OsInfo>(test->os) : base::os::QueryOsInfo();
         RETURN_IF_FAILED(os.Error());
@@ -325,14 +335,12 @@ struct Runtime::Session
             inputs.Value().shiftDown = test->shiftDown;
         }
         const auto decision = safety::EvaluateSafeMode(inputs.Value());
+        systemInfo = std::move(os).Value();
+        crashDirectory = base::os::JoinPath(dataRoot, contracts::ids::kCrashFolder);
         if (!decision.active)
         {
             RETURN_IF_FAILED(guard->Arm());
             armed = true;
-            const HRESULT hr = safety::InstallExceptionRecorder(
-                options.module, base::os::JoinPath(dataRoot, contracts::ids::kCrashFolder));
-            RETURN_IF_FAILED(hr);
-            recorder = hr == S_OK;
         }
 
         ipcError = ipc.Open(Prefix(), static_cast<uint32_t>(options.loadPath));
@@ -341,13 +349,75 @@ struct Runtime::Session
             GP_LOG_WARN("runtime", "shared state unavailable: hr=0x{:08X}", static_cast<uint32_t>(ipcError));
             SetError(ipcError, "ipc");
         }
+        exitRequest = config.Get(contracts::settings::general::kSafeModeExitRequest);
+        changes.emplace(thread, kSettingsWindowMs, [this] { OnConfigChanged(); });
+        RETURN_IF_FAILED(watcher.Start(HKEY_CURRENT_USER, root, [this] { (void)changes->Trigger(); }, 0));
+        RETURN_IF_FAILED(Listen());
         if (decision.active)
         {
             ipc.state.safeModeReason = decision.reason;
-            RETURN_IF_FAILED(Listen());
             Publish(EngineStatus::SafeMode);
             return S_OK;
         }
+        return StartFeatures();
+    }
+
+    void OnConfigChanged() noexcept
+    {
+        if (finishing || ipc.state.status != EngineStatus::SafeMode)
+        {
+            Reload();
+            return;
+        }
+        const auto request = config.Get(contracts::settings::general::kSafeModeExitRequest);
+        if (!request || request == exitRequest)
+        {
+            return;
+        }
+        exitRequest = request;
+        // 退出仅解除临时按键保护。系统版本、持久强制开关与失败计数仍须通过检查。
+        auto inputs = safety::ReadSafeModeInputs(*guard, config, systemInfo);
+        if (!inputs)
+        {
+            SetError(inputs.Error(), "safe_mode");
+            Publish(EngineStatus::SafeMode);
+            return;
+        }
+        inputs.Value().shiftDown = false;
+        const auto decision = safety::EvaluateSafeMode(inputs.Value());
+        if (decision.active)
+        {
+            ipc.state.safeModeReason = decision.reason;
+            Publish(EngineStatus::SafeMode);
+            return;
+        }
+        ipc.state.safeModeReason = SafeModeReason::None;
+        SetError(S_OK, "");
+        paused = false;
+        const HRESULT hr = safety::GuardedCall("runtime.resume", [this] { return StartFeatures(); });
+        if (FAILED(hr))
+        {
+            Finish(ShutdownReason::Abnormal, hr);
+        }
+    }
+
+    HRESULT StartFeatures()
+    {
+        if (!armed || manager)
+        {
+            RETURN_IF_FAILED(guard->Arm());
+            armed = true;
+        }
+        if (manager)
+        {
+            // 宿主临时进入安全模式时仍持有原服务和功能实例。
+            manager->StartAll();
+            Publish(Health());
+            return S_OK;
+        }
+        const HRESULT hr = safety::InstallExceptionRecorder(options.module, crashDirectory);
+        RETURN_IF_FAILED(hr);
+        recorder = hr == S_OK;
 
         Publish(EngineStatus::Starting);
         if (options.registerServices)
@@ -356,27 +426,24 @@ struct Runtime::Session
             options.registerServices(services, thread);
         }
         manager = std::make_unique<FeatureManager>(
-            services, config, std::move(os).Value(),
-            [this](std::span<const FeatureSnapshot> features) { OnFeatures(features); });
+            services, config, systemInfo, [this](std::span<const FeatureSnapshot> features) { OnFeatures(features); });
         manager->Register(options.features);
         // 未启用的功能不会产生状态变更回调，初始快照也必须完整上报。
         ipc.UpdateFeatures(manager->Snapshot());
         manager->StartAll();
 
-        changes.emplace(thread, kSettingsWindowMs, [this] { Reload(); });
-        RETURN_IF_FAILED(watcher.Start(HKEY_CURRENT_USER, root, [this] { (void)changes->Trigger(); }, 0));
-        RETURN_IF_FAILED(Listen());
         Publish(Health());
         return S_OK;
     }
 
-    void Finish(ShutdownReason reason, HRESULT error = S_OK, uint64_t ack = 0) noexcept
+    void Finish(ShutdownReason reason, HRESULT error = S_OK, uint64_t ack = 0, bool upgrade = false) noexcept
     {
         if (finishing)
         {
             return;
         }
         finishing = true;
+        independentUnload = ack != 0 && !upgrade;
         Publish(EngineStatus::Stopping);
         watcher.Stop();
         changes.reset();
@@ -391,13 +458,63 @@ struct Runtime::Session
             ::WaitForThreadpoolWaitCallbacks(wait, TRUE);
             ::CloseThreadpoolWait(wait);
         }
+        // 仅显式卸载需要等待外部队列。Shell 退出时 UI 线程可能正在等待引擎关闭。
+        std::optional<UnloadScope> scope;
+        if (ack)
+        {
+            error = safety::GuardedCall("runtime.unload.begin", [&] {
+                scope.emplace(
+                    [weak = weak_from_this()](HRESULT result) {
+                        if (auto self = weak.lock())
+                        {
+                            // 不在 UI 线程触碰 IPC。投递失败由 STA 的一次性期限兜底。
+                            (void)self->thread.Post([weak, result] {
+                                if (auto active = weak.lock())
+                                {
+                                    active->CompleteUnload(result);
+                                }
+                            });
+                        }
+                    },
+                    upgrade);
+            });
+        }
         if (manager)
         {
             manager->StopAll();
             manager.reset();
         }
+        // RuleStore 析构也可能提交还原任务，必须纳入同一批次。
         services.Clear();
         options.registerServices = nullptr;
+        if (scope)
+        {
+            pendingUnload = ack;
+            const auto hr = safety::GuardedCall("runtime.unload.deadline", [&]() -> HRESULT {
+                const auto timer =
+                    thread.PostDelayed([this] { CompleteUnload(HRESULT_FROM_WIN32(ERROR_TIMEOUT)); }, kUnloadTimeoutMs);
+                return timer ? S_OK : E_FAIL;
+            });
+            if (FAILED(hr))
+            {
+                CompleteUnload(hr);
+            }
+            return;
+        }
+        CompleteFinish(reason, error, ack);
+    }
+
+    void CompleteUnload(HRESULT result) noexcept
+    {
+        // 超时、意外退出和最后一次 UI 回调竞争时，只由 STA 发布一次最终状态。
+        if (const auto ack = std::exchange(pendingUnload, 0))
+        {
+            CompleteFinish(ShutdownReason::Unload, result, ack);
+        }
+    }
+
+    void CompleteFinish(ShutdownReason reason, HRESULT error, uint64_t ack) noexcept
+    {
         if (armed && reason != ShutdownReason::Abnormal)
         {
             const HRESULT hr = guard->Disarm();
@@ -413,7 +530,11 @@ struct Runtime::Session
             ipc.state.commandAckSeq = ack;
         }
         ipc.state.safeModeReason = SafeModeReason::None;
-        SetError(error, FAILED(error) ? "initialize" : "");
+        if (ack && FAILED(error))
+        {
+            GP_LOG_ERROR("runtime", "unload cleanup failed: hr=0x{:08X}", static_cast<uint32_t>(error));
+        }
+        SetError(error, FAILED(error) ? (ack ? "unload" : "initialize") : "");
         Publish(FAILED(error) ? EngineStatus::Faulted : EngineStatus::NotLoaded);
         ipc.Close();
         if (recorder)
@@ -433,6 +554,7 @@ Runtime& Runtime::Instance() noexcept
 HRESULT Runtime::Initialize(const RuntimeOptions& options) noexcept
 try
 {
+    MarkStartup(StartupEvent::Initialize);
     const std::lock_guard lock(m_mutex);
     if (m_session && !m_session->Done())
     {
@@ -451,9 +573,16 @@ try
     }
     RETURN_IF_FAILED(session->thread.StartWithExitHandler([weak = std::weak_ptr<Session>(session)] {
         // WM_QUIT 或 GetMessage 失败会跳过队列里的关闭请求。此时窗口和 COM 仍然可用。
-        if (auto active = weak.lock(); active && active->admission == S_OK && !active->finishing)
+        if (auto active = weak.lock(); active && active->admission == S_OK)
         {
-            active->Finish(ShutdownReason::Abnormal);
+            if (active->pendingUnload)
+            {
+                active->CompleteUnload(E_ABORT);
+            }
+            else if (!active->finishing)
+            {
+                active->Finish(ShutdownReason::Abnormal);
+            }
         }
     }));
     // 只等待互斥体判定。磁盘、注册表和所有外部回调都在返回后异步处理。
@@ -515,6 +644,14 @@ void Runtime::Shutdown(ShutdownReason reason) noexcept
     {
         m_session.reset();
     }
+}
+
+bool Runtime::CanRestartAfterUnload() const noexcept
+{
+    // TAP 工厂可同步重入。不能阻塞等待另一次 Initialize 或 Shutdown。
+    const std::unique_lock lock(m_mutex, std::try_to_lock);
+    return lock && m_session && m_session->Done() && m_session->status.load() == EngineStatus::NotLoaded &&
+           m_session->independentUnload;
 }
 
 EngineStatus Runtime::Status() const noexcept

@@ -189,11 +189,11 @@ inline constexpr base::config::Setting<base::config::Color> kDesktopColor = {
 /// 桌面基准状态覆盖开关（作为基准状态默认始终启用）。
 inline constexpr base::config::Setting<bool> kDesktopOverride{kSection, L"Desktop.Override", true};
 
-/// 窗口最大化状态材质效果（默认亚克力）。
+/// 窗口最大化默认沿用系统材质，由 Windows 跟随浅色或深色主题。
 inline constexpr base::config::Setting<TaskbarEffect> kMaximizedEffect = {
     kSection,
     L"Maximized.Effect",
-    TaskbarEffect::Acrylic,
+    TaskbarEffect::SystemDefault,
     &IsValidTaskbarEffect,
 };
 

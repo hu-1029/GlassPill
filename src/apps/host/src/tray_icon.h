@@ -18,6 +18,7 @@ namespace gp::apps::host
 struct TrayIconCallbacks
 {
     std::function<void()> onBeforeMenu;
+    std::function<bool()> hasUpdate;
     std::function<void()> onOpenSettings;
     std::function<void(bool paused)> onTogglePause;
     std::function<void()> onReload;
@@ -33,15 +34,16 @@ class TrayIcon : private gp::base::core::NonCopyable
     TrayIcon() noexcept = default;
     ~TrayIcon() noexcept;
 
-    /// 添加托盘图标并设置 NOTIFYICON_VERSION_4。
+    /// 绑定托盘回调。同步添加图标由监护首次检查后触发。
     [[nodiscard]] HRESULT Create(HINSTANCE instance, HWND ownerHwnd, UINT callbackMessage,
                                  TrayIconCallbacks callbacks) noexcept;
 
     /// 移除托盘图标并释放图标句柄；幂等、永不抛异常。
     void Destroy() noexcept;
 
-    /// 收到 TaskbarCreated 广播后重新注册托盘图标。
+    /// 收到 TaskbarCreated 广播后标记旧图标失效，避免更新已失效的图标。
     void OnTaskbarCreated() noexcept;
+    void FlushPendingIcon() noexcept;
 
     /// 主题切换后重新检测 SystemUsesLightTheme 并刷新深浅色图标。
     void RefreshThemeIcon() noexcept;
@@ -72,6 +74,7 @@ class TrayIcon : private gp::base::core::NonCopyable
     HWND m_hwnd = nullptr;
     UINT m_callbackMessage = 0U;
     bool m_added = false;
+    bool m_addPending = false;
     bool m_useGuid = true;
     bool m_effectsPaused = false;
     std::string m_tooltipKey = "host.dialog.title";

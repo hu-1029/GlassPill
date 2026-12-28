@@ -5,6 +5,7 @@
 #include <gp/contracts/settings/general.h>
 #include <gp/engine/hook/hook_registry.h>
 #include <gp/engine/runtime/runtime.h>
+#include <gp/engine/runtime/startup_timing.h>
 #include <gp/engine/shell/shell_state.h>
 #include <gp/engine/symbols/symbol_resolver.h>
 #include <gp/engine/xaml/rule_engine.h>
@@ -32,7 +33,8 @@ engine::xaml::XamlHost::SubscribeTaskbar MakeTaskbarSubscription(
     };
 }
 
-void RegisterEngineServices(engine::runtime::ServiceRegistry& services, engine::runtime::EngineThread& thread)
+void RegisterEngineServices(engine::runtime::ServiceRegistry& services, engine::runtime::EngineThread& thread,
+                            const std::shared_ptr<engine::xaml::ExternalConnection>& connection)
 {
     using namespace engine;
     services.Register(std::make_shared<hook::HookRegistry>());
@@ -63,8 +65,13 @@ void RegisterEngineServices(engine::runtime::ServiceRegistry& services, engine::
     const bool early = os && startup && startup->loadPath == runtime::LoadPath::ShellServiceObject &&
                        startup->config.Get(contracts::settings::general::kEarlyAttachMode) ==
                            contracts::settings::EarlyAttachMode::XamlHostHook;
-    const HRESULT hr = host->AttachWhenReady(MakeTaskbarSubscription(started, source),
-                                             early ? services.Get<hook::HookRegistry>() : nullptr);
+    using runtime::StartupEvent;
+    runtime::MarkStartup(!startup || startup->loadPath != runtime::LoadPath::ShellServiceObject ? StartupEvent::Injected
+                         : early ? StartupEvent::XamlHostHook
+                                 : StartupEvent::ShellServiceObject);
+    const HRESULT hr = connection ? host->AttachExternal(connection)
+                                  : host->AttachWhenReady(MakeTaskbarSubscription(started, source),
+                                                          early ? services.Get<hook::HookRegistry>() : nullptr);
     if (FAILED(hr) && hr != E_NOT_VALID_STATE)
     {
         GP_LOG_WARN("loader", "XAML attach deferred: 0x{:08X}", static_cast<DWORD>(hr));

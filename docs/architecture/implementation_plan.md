@@ -6,13 +6,13 @@
 
 - **重点在底层**：如何进入 explorer、如何挂钩系统内部函数、如何做到零闪烁零卡顿、如何在崩溃时保证安全、如何完全撤销。
 - **功能只是插件**：透明任务栏作为第一个模块，用来验证底层；开始菜单、右键菜单、经典任务栏以后都基于同一套底层开发。
-- **构建方式**：本机只写代码，推送到 GitHub 私有仓库后由 **GitHub Actions 云端编译**，本机不安装任何工具。
+- **构建方式**：源码托管在 GitHub 公开仓库，推送后由 **GitHub Actions** 执行云端构建和测试。
 
 已确认的决策：
 
 | 项 | 结论 |
 |---|---|
-| 产品定位 | 先做 MVP，最终做商业级产品 |
+| 产品定位 | 开源 Windows 11 外观增强套件 |
 | 支持系统 | 只支持 Windows 11 22H2 及以后（Build ≥ 22621） |
 | 首个模块 | 透明任务栏（Win11 原生任务栏 + 居中 + 全透明 / 纯色 / 亚克力 / 模糊 + 按状态切换） |
 | 技术栈 | C++20 + C++/WinRT + WIL + Microsoft Detours + CMake + vcpkg |
@@ -24,11 +24,11 @@
 ## 需要你审阅的事项
 
 > [!IMPORTANT]
-> **本机零安装**。我只会在本机做三件事：写代码、`git commit`，以及用 `gh` 创建**私有**仓库 `hu-1029/GlassPill` 并推送。编译和单元测试全部在 GitHub 云端完成，产物（exe/dll）在 Actions 页面下载。
+> **公开仓库** `hu-1029/GlassPill` 的构建产物可在 Actions 页面下载。
 > 本机 Git 还没有配置用户名和邮箱，我只在**这个仓库里**设置为 `hu-1029` 和 GitHub 提供的 noreply 邮箱，不改动全局配置。
 
 > [!WARNING]
-> **商业合规**：不复制 StartAllBack、TranslucentTB、ExplorerPatcher、Windhawk 的任何代码（后三者含 GPL 协议代码），只参考公开的技术思路，全部代码独立编写。商业发布前需要购买 EV 代码签名证书（可以接入同一条云端流水线），以减少杀毒软件误报。
+> **开源合规**：不复制 StartAllBack、TranslucentTB、ExplorerPatcher、Windhawk 的任何代码（后三者含 GPL 协议代码），只参考公开的技术思路，全部代码独立编写。正式发布前核对开源许可证和第三方声明，按[代码签名指南](../releases/signing-guide.md)签署程序和安装包。
 
 > [!NOTE]
 > 早期加载机制需要在安装时写入 `HKLM`（需要管理员权限）。这和 StartAllBack 一样，安装时弹一次 UAC 提示，之后日常运行不需要管理员权限。
@@ -151,7 +151,7 @@ D:\Desktop\GlassPill\
 │  ├─ base/        L0  core · os · log · ipc · config            （与业务无关）
 │  ├─ contracts/   L1  ids · settings · ipc                         （跨进程契约，只有头文件）
 │  ├─ engine/      L2  safety · hook · symbols · dwm · shell · xaml · runtime  （explorer 内）
-│  ├─ services/    L2  registration · injector · autostart · updater · licensing  （用户进程）
+│  ├─ services/    L2  registration · injector · autostart · updater  （用户进程）
 │  ├─ ui/          L2  framework                                    （设置中心界面框架）
 │  ├─ features/    L3  taskbar_transparency · context_menu · start_menu · explorer_ui · taskbar_classic · _template
 │  └─ apps/        L4  loader(GlassLoader.dll) · host(GlassPill.exe) · settings(GlassPillSettings.exe)
@@ -198,7 +198,7 @@ flowchart LR
     V2 --> V3["v0.3 安装包、EV 签名<br/>自动更新"]
     V3 --> V4["v0.4 经典右键菜单"]
     V4 --> V5["v0.5 经典开始菜单"]
-    V5 --> V6["v1.0 授权和激活<br/>商业发布"]
+    V5 --> V6["v1.0 开源合规<br/>正式发布"]
     V6 --> V7["v2.x 资源管理器美化<br/>自绘经典任务栏"]
 ```
 

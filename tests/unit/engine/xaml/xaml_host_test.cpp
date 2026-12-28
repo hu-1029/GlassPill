@@ -1,4 +1,5 @@
 #include <gp/engine/runtime/engine_thread.h>
+#include <gp/engine/runtime/unload_scope.h>
 #include <gp/engine/xaml/inspector.h>
 #include <gp/engine/xaml/tap_factory.h>
 #include <gp/engine/xaml/xaml_host.h>
@@ -22,6 +23,92 @@ using gp::engine::xaml::TreeChange;
 using gp::engine::xaml::XamlHost;
 using gp::engine::xaml::detail::TreeSession;
 using gp::engine::xaml::detail::TreeState;
+
+TEST(XamlHostTest, ExternalSiteAndEngineCanArriveInEitherOrderOnlyOnce)
+{
+    EngineThread engine;
+    for (const bool first : {false, true})
+    {
+        XamlHost host(engine);
+        const auto connection = gp::engine::xaml::MakeExternalConnection();
+        int calls = 0;
+        auto accept = [&](const std::shared_ptr<TreeSession>& session) {
+            ++calls;
+            EXPECT_EQ(gp::engine::xaml::detail::CurrentSession(), session);
+            EXPECT_FALSE(session->Closed());
+            return S_OK;
+        };
+        if (first)
+        {
+            EXPECT_EQ(S_OK, connection->Subscribe(accept));
+            EXPECT_EQ(0, calls);
+        }
+        ASSERT_EQ(S_OK, host.AttachExternal(connection));
+        if (!first)
+        {
+            EXPECT_EQ(S_OK, connection->Subscribe(accept));
+        }
+        EXPECT_EQ(S_FALSE, connection->Subscribe(accept));
+        host.Detach();
+        EXPECT_EQ(1, calls);
+    }
+}
+
+TEST(XamlHostTest, LateSiteCannotBindToNextSession)
+{
+    EngineThread engine;
+    XamlHost host(engine);
+    const auto old = gp::engine::xaml::MakeExternalConnection();
+    ASSERT_EQ(S_OK, host.AttachExternal(old));
+    host.Detach();
+    ASSERT_EQ(S_OK, host.AttachExternal());
+    EXPECT_EQ(S_FALSE, old->Subscribe([](const auto&) { return E_FAIL; }));
+}
+
+TEST(XamlHostTest, InjectedReplayAppliesOnlyAfterAdviseAndBeforeLiveChanges)
+{
+    EngineThread engine;
+    ASSERT_EQ(S_OK, engine.Start());
+    XamlHost host(engine);
+    ASSERT_EQ(S_OK, host.AttachExternal(gp::engine::xaml::MakeExternalConnection()));
+    const auto session = gp::engine::xaml::detail::CurrentSession();
+    ASSERT_TRUE(session);
+    ASSERT_EQ(S_OK, session->Post(TreeChange::Kind::Add, {1}, {}));
+    ASSERT_EQ(S_OK, engine.InvokeSync([] {}, 5000));
+    EXPECT_FALSE(host.Mirror().Find(1));
+    session->MarkAdvised(S_OK);
+    ASSERT_EQ(S_OK, session->Post(TreeChange::Kind::Remove, {1}, {}));
+    ASSERT_EQ(S_OK, session->Post(TreeChange::Kind::Add, {2}, {}));
+    ASSERT_EQ(S_OK, host.WaitUntilReady(5000));
+    EXPECT_FALSE(host.Mirror().Find(1));
+    EXPECT_TRUE(host.Mirror().Find(2));
+    host.Detach();
+    ASSERT_EQ(S_OK, engine.Stop(5000));
+}
+
+TEST(XamlHostTest, ExplicitUnloadWaitsForListenerAndReportsUnadviseFailure)
+{
+    using gp::engine::runtime::UnloadScope;
+    EngineThread engine;
+    for (const auto hr : {S_OK, E_FAIL})
+    {
+        XamlHost host(engine);
+        ASSERT_EQ(S_OK, host.AttachExternal());
+        auto session = gp::engine::xaml::detail::CurrentSession();
+        ASSERT_TRUE(session);
+        // 无 COM 的模拟订阅，按真实工作者的顺序关闭会话、完成撤销。
+        ASSERT_EQ(S_OK, session->Bind({}));
+        HRESULT result = E_PENDING;
+        {
+            UnloadScope scope([&](HRESULT value) { result = value; });
+            host.Detach();
+        }
+        EXPECT_TRUE(session->Closed());
+        EXPECT_EQ(E_PENDING, result);
+        session->ListenerExited(hr);
+        EXPECT_EQ(hr, result);
+    }
+}
 
 TEST(XamlHostTest, MissingXamlDoesNotForceLoadAndDetachClearsMirror)
 {

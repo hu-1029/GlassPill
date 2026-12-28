@@ -12,10 +12,14 @@
 #include <gp/ui/framework/metrics.h>
 #include <gp/version.h>
 
+#include "about/update_panel.h"
 #include "app_context.h"
 #include "cli.h"
 #include "page_registry.h"
+#include "resource.h"
 #include "settings_shell.h"
+
+#include <wil/resource.h>
 
 #include <memory>
 #include <shellapi.h>
@@ -85,7 +89,7 @@ int RunSelfTest() noexcept
             return 1;
         }
         shell.RunSelfTestLayout();
-        return 0;
+        return gp::apps::settings::SelfTestUpdatePanel(context) ? 0 : 1;
     }
     catch (...)
     {
@@ -95,7 +99,7 @@ int RunSelfTest() noexcept
 
 } // namespace
 
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int showCommand)
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
 {
     int argc = 0;
     LPWSTR* argv = ::CommandLineToArgvW(::GetCommandLineW(), &argc);
@@ -135,6 +139,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int showCommand)
 
     (void)gp::ui::framework::I18n::Global().LoadFromConfig(store);
 
+    // WM_SETICON 不接管图标所有权，图标须比窗口活得更久。
+    wil::unique_hicon largeIcon;
+    wil::unique_hicon smallIcon;
     gp::ui::framework::AppWindow window;
     const gp::ui::framework::Size windowSize{gp::ui::framework::metrics::kPageWidth,
                                              gp::ui::framework::metrics::kPageHeight};
@@ -144,6 +151,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int showCommand)
         GP_LOG_ERROR("settings", "failed to create settings main window: hr=0x{:08X}", static_cast<uint32_t>(createHr));
         return 1;
     }
+
+    const auto setIcon = [&](wil::unique_hicon& icon, WPARAM type, int metric) {
+        const int size = ::GetSystemMetricsForDpi(metric, ::GetDpiForWindow(window.Handle()));
+        icon.reset(static_cast<HICON>(
+            ::LoadImageW(instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, size, size, LR_DEFAULTCOLOR)));
+        if (icon)
+        {
+            ::SendMessageW(window.Handle(), WM_SETICON, type, reinterpret_cast<LPARAM>(icon.get()));
+        }
+    };
+    setIcon(largeIcon, ICON_BIG, SM_CXICON);
+    setIcon(smallIcon, ICON_SMALL, SM_CXSMICON);
 
     AppContext context;
     context.configStore = &store;

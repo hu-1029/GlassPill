@@ -199,6 +199,9 @@ TEST_F(AutostartTest, EnableQueryUpdateVerifyPropertiesAndDisableLifecycle)
         // 设置：电池允许、不因空闲停止、无限执行时间、忽略重复实例
         wil::com_ptr_nothrow<ITaskSettings> settings;
         ASSERT_EQ(taskDef->get_Settings(settings.put()), S_OK);
+        int priority = 0;
+        ASSERT_EQ(settings->get_Priority(&priority), S_OK);
+        EXPECT_EQ(priority, 4);
         VARIANT_BOOL disallowBattery = VARIANT_TRUE;
         ASSERT_EQ(settings->get_DisallowStartIfOnBatteries(&disallowBattery), S_OK);
         EXPECT_EQ(disallowBattery, VARIANT_FALSE);

@@ -1,6 +1,7 @@
 #include <gp/base/os/module.h>
 #include <gp/contracts/ids/ids.h>
 #include <gp/engine/runtime/runtime.h>
+#include <gp/engine/runtime/startup_timing.h>
 #include <gp/engine/safety/guarded_call.h>
 #include <gp/engine/xaml/tap_factory.h>
 #include <gp/services/registration/registration.h>
@@ -20,6 +21,7 @@ struct ShellServiceFactory : winrt::implements<ShellServiceFactory, IClassFactor
     HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* outer, REFIID iid, void** result) noexcept override
     {
         return engine::safety::GuardedCall("loader.create_sso", [&]() -> HRESULT {
+            engine::runtime::MarkStartup(engine::runtime::StartupEvent::SsoCreate);
             if (!result)
             {
                 return E_POINTER;
@@ -57,16 +59,19 @@ STDAPI DllGetClassObject(REFCLSID clsid, REFIID iid, void** result)
         *result = nullptr;
         if (clsid == gp::contracts::ids::CLSID_GlassLoaderShellService)
         {
+            gp::engine::runtime::MarkStartup(gp::engine::runtime::StartupEvent::SsoFactory);
             auto factory = winrt::make_self<ShellServiceFactory>();
             return static_cast<IClassFactory*>(factory.get())->QueryInterface(iid, result);
         }
         if (clsid == gp::contracts::ids::CLSID_GlassXamlTap)
         {
-            const HRESULT hr = gp::engine::xaml::CreateTapClassFactory(iid, result);
-            if (SUCCEEDED(hr))
+            // SSO 已经启动时，进程内发起的连接沿用已发布会话。外部工厂独享一次交接。
+            const auto connection = CanStartFromInjection() ? gp::engine::xaml::MakeExternalConnection() : nullptr;
+            const HRESULT hr = gp::engine::xaml::CreateTapClassFactory(iid, result, connection);
+            if (SUCCEEDED(hr) && connection)
             {
                 // 启动失败不影响已交付的工厂。没有会话时 TAP 自动空转。
-                (void)gp::engine::safety::GuardedCall("loader.injected", StartFromInjection);
+                (void)gp::engine::safety::GuardedCall("loader.injected", [&] { StartFromInjection(connection); });
             }
             return hr;
         }

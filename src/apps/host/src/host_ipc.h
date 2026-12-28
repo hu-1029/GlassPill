@@ -12,6 +12,15 @@
 namespace gp::apps::host
 {
 
+/// 反注册时常驻宿主已退出。仅操作已存在的引擎，并等待本次卸载的最终确认。
+[[nodiscard]] HRESULT UnloadCurrentEngine(std::wstring_view sharedStateName = {},
+                                          std::wstring_view commandEventName = {}, DWORD timeoutMs = 5000) noexcept;
+
+/// 安装维护时先等 StopAllFeatures 的独立回执，再请求最终卸载，防止单槽命令相互覆盖。
+[[nodiscard]] HRESULT StopAndUnloadEngine(std::wstring_view sharedStateName = {},
+                                          std::wstring_view commandEventName = {}, DWORD timeoutMs = 5000,
+                                          bool upgrade = false) noexcept;
+
 /// 常驻宿主持有映射直到退出。只读引擎段，使用与命令相同的序列号发布在线状态。
 class HostIpc : private gp::base::core::NonMovable
 {

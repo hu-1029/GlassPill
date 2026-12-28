@@ -8,6 +8,7 @@
 #include <gp/contracts/ids/ids.h>
 #include <gp/contracts/settings/general.h>
 #include <gp/services/autostart/autostart.h>
+#include <gp/services/registration/lifecycle.h>
 #include <gp/services/registration/registration.h>
 #include <gp/ui/framework/controls/settings_card.h>
 #include <gp/ui/framework/controls/text_block.h>
@@ -142,7 +143,9 @@ HRESULT ClearSafeModeFlags(base::config::ConfigStore& store) noexcept
     {
         return hrForce;
     }
-    return store.BumpRevision();
+    const auto request = store.Get(general::kSafeModeExitRequest);
+    const HRESULT hrRequest = store.Set(general::kSafeModeExitRequest, request + 1U);
+    return FAILED(hrRequest) ? hrRequest : store.BumpRevision();
 }
 
 gp::Result<DWORD> RunElevatedHostRegister(std::wstring_view hostExePath, HWND ownerHwnd) noexcept
@@ -477,10 +480,11 @@ void GeneralPage::RefreshRegistrationStatus() noexcept
             return;
         }
 
-        const auto regRes =
-            m_queryRegistration
-                ? m_queryRegistration()
-                : services::registration::QueryRegistration(ResolveSiblingPath(contracts::ids::kLoaderDllName));
+        const auto dir = base::os::GetModuleDirectory(nullptr);
+        const auto regRes = m_queryRegistration
+                                ? m_queryRegistration()
+                                : services::registration::QueryRegistration(
+                                      dir ? services::registration::ResolveLoaderPath(dir.Value()) : std::wstring{});
         if (regRes.Failed())
         {
             SetStatus(*m_registrationBar, *m_registrationCard, Severity::Warning,
@@ -519,7 +523,7 @@ void GeneralPage::RefreshSafeModeStatus() noexcept
             message.append(Tr("settings.general.safe_mode.reason_prefix"));
             message.append(FormatSafeModeReason(status.reason));
             SetStatus(*m_safeModeBar, *m_safeModeCard, Severity::Warning, std::move(message));
-            m_exitSafeModeButton->SetEnabled(true);
+            m_exitSafeModeButton->SetEnabled(status.reason != SafeModeReason::UnsupportedBuild);
         }
         else
         {

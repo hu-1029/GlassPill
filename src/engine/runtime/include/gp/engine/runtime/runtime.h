@@ -71,6 +71,8 @@ class Runtime final : private base::core::NonMovable
     /// 外部线程限时等待逆序清理。引擎线程重入时排队关闭，不在功能回调中销毁自身。
     void Shutdown(ShutdownReason reason) noexcept;
     [[nodiscard]] EngineStatus Status() const noexcept;
+    /// 只有独立卸载成功且旧线程已退出、实例互斥体已释放，才允许同一 DLL 再次接入。
+    [[nodiscard]] bool CanRestartAfterUnload() const noexcept;
 
   private:
     Runtime() = default;

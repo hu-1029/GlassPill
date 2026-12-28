@@ -77,6 +77,9 @@ TEST(XamlBackgroundTest, CapsulesUseMeasuredWidthPaddingPhysicalStrokeAndHostBac
         EXPECT_EQ(Value<double>(ElementActions(Part::Tray, style, false), PropertyId::Opacity),
                   shape == TaskbarShape::CapsuleDock ? 0 : 1);
         EXPECT_EQ(Value<double>(ElementActions(Part::Tray, style, true), PropertyId::Opacity), 1);
+        const auto embedded = ElementActions(Part::Tray, style, false, true);
+        ASSERT_EQ(1U, embedded.size());
+        EXPECT_EQ(Value<double>(embedded, PropertyId::Opacity), shape == TaskbarShape::CapsuleDock ? 0 : 1);
         style.effect.type = TaskbarEffect::Transparent;
         const auto actions = BackdropActions(measured, style, true, 144);
         EXPECT_EQ(Value<Color>(actions, PropertyId::Background), Color{});
@@ -178,8 +181,11 @@ TEST(XamlBackgroundTest, EarlyAddHidesInlineAndRestoresOriginalOnSettingsChangeA
             return std::vector<tb::detail::Host>{
                 {nullptr, nullptr, reinterpret_cast<HMONITOR>(&display), ::GetCurrentThreadId(), false}};
         });
-        ASSERT_EQ(S_OK, background.Start(context));
         auto settings = tb::LoadSettings(config);
+        // 配置在两层启动之间变更时，首帧仍使用同一份快照，直到收到设置更新。
+        ASSERT_TRUE(settings.hideBorder);
+        ASSERT_TRUE(SUCCEEDED(config.Set(gp::contracts::settings::taskbar_transparency::kHideBorder, false)));
+        ASSERT_EQ(S_OK, background.Start(context, settings));
         auto& writer = tree->writer;
         const xaml::test::Key fill{3, PropertyId::Opacity};
         const xaml::test::Key stroke{4, PropertyId::Opacity};
@@ -201,7 +207,8 @@ TEST(XamlBackgroundTest, EarlyAddHidesInlineAndRestoresOriginalOnSettingsChangeA
 
         const auto transparent = settings.EffectFor(gp::contracts::settings::TaskbarState::Desktop);
         ASSERT_EQ(S_OK, background.SetAppearance(monitor, TaskbarShape::FullWidth, transparent, {}, {}));
-        settings.hideBorder = false;
+        settings = tb::LoadSettings(config);
+        ASSERT_FALSE(settings.hideBorder);
         background.OnSettingsChanged(settings);
         EXPECT_FALSE(writer.values.contains(stroke));
         EXPECT_EQ(1U, writer.reads[fill]);
@@ -241,6 +248,21 @@ TEST(XamlBackgroundTest, EarlyAddHidesInlineAndRestoresOriginalOnSettingsChangeA
         EXPECT_DOUBLE_EQ(0.0, writer.Number(3, PropertyId::Opacity));
         ASSERT_EQ(S_OK, tree->Add(9, L"Rectangle", 2, L"BackgroundFill"));
         EXPECT_DOUBLE_EQ(0.0, writer.Number(9, PropertyId::Opacity));
+        // 图标同时匹配主备选择器。仅胶囊配置需要观察，临时展开时仍要保留同一令牌。
+        ASSERT_EQ(S_OK, tree->Add(20, L"Taskbar.TaskbarFrame"));
+        ASSERT_EQ(S_OK, tree->Add(21, L"Grid", 20, L"RootGrid"));
+        ASSERT_EQ(S_OK, tree->Add(22, L"Taskbar.TaskbarCollapsibleView", 21));
+        background.OnSettingsChanged(settings);
+        EXPECT_FALSE(writer.watches.contains(22));
+        settings.shape = TaskbarShape::CapsuleDock;
+        background.OnSettingsChanged(settings);
+        const auto watch = writer.watches[22];
+        ASSERT_FALSE(watch.expired());
+        ASSERT_EQ(S_OK, background.SetAppearance(monitor, TaskbarShape::FullWidth, transparent, {}, {}));
+        EXPECT_FALSE(watch.expired());
+        settings.shape = TaskbarShape::FullWidth;
+        background.OnSettingsChanged(settings);
+        EXPECT_TRUE(watch.expired());
         background.Stop();
         EXPECT_EQ(original, writer.values.at(fill));
         EXPECT_FALSE(writer.values.contains({9, PropertyId::Opacity}));
@@ -275,7 +297,7 @@ TEST(XamlBackgroundTest, EmptyExternalTreeReportsDegradedAndStopRemovesRules)
     EXPECT_EQ(S_OK, thread.InvokeSync(
                         [&] {
                             ASSERT_EQ(S_OK, host->AttachExternal());
-                            ASSERT_EQ(S_OK, background.Start(context));
+                            ASSERT_EQ(S_OK, background.Start(context, tb::LoadSettings(config)));
                             EXPECT_EQ(engine->Stats("taskbar_transparency.xaml").size(), 4U);
                         },
                         5000));
@@ -290,5 +312,114 @@ TEST(XamlBackgroundTest, EmptyExternalTreeReportsDegradedAndStopRemovesRules)
                         },
                         5000));
     EXPECT_EQ(S_OK, thread.Stop(5000));
+}
+
+void CheckLateTray(bool failBackdrop)
+{
+    using namespace gp::engine::runtime;
+    using namespace std::chrono_literals;
+    EngineThread thread;
+    ASSERT_EQ(S_OK, thread.Start());
+    ServiceRegistry services;
+    auto tree = std::make_shared<xaml::detail::EarlyTreeTest>(thread, 26300);
+    services.Register(tree->host);
+    services.Register(std::shared_ptr<xaml::RuleEngine>(tree, &tree->engine));
+    gp::base::config::ConfigStore config(gp::base::config::CreateMemoryBackend());
+    gp::base::os::OsInfo os{};
+    os.build = 26300;
+    std::counting_semaphore<> degraded{0};
+    std::counting_semaphore<> resolved{0};
+    unsigned running = 0;
+    HRESULT lastError = S_OK;
+    FeatureContext context("taskbar_transparency", services, config, os, [&](FeatureStatus status, HRESULT hr) {
+        lastError = hr;
+        if (status == FeatureStatus::Degraded && hr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND))
+        {
+            degraded.release();
+        }
+        else
+        {
+            running += status == FeatureStatus::Running ? 1U : 0U;
+            resolved.release();
+        }
+    });
+    tb::AccentController accent;
+    tb::XamlBackground background(accent, [] {
+        return std::vector<tb::detail::Host>{{nullptr, nullptr, nullptr, ::GetCurrentThreadId(), true}};
+    });
+    auto settings = tb::LoadSettings(config);
+    settings.shape = TaskbarShape::FullWidth;
+    EXPECT_EQ(S_OK, thread.InvokeSync(
+                        [&] {
+                            ASSERT_EQ(S_OK, tree->host->AttachExternal());
+                            ASSERT_EQ(S_OK, background.Start(context, settings));
+                            EXPECT_EQ(tree->engine.Stats("taskbar_transparency.xaml").size(), 5U);
+                            EXPECT_EQ(tree->engine.Stats("taskbar_transparency.xaml.fallback").size(), 1U);
+                        },
+                        5000));
+    EXPECT_TRUE(degraded.try_acquire_for(8s));
+    const auto load = [&] {
+        ASSERT_EQ(S_OK, tree->Add(1, L"Windows.UI.Xaml.Hosting.DesktopWindowXamlSource"));
+        ASSERT_EQ(S_OK, tree->Add(2, L"Windows.UI.Xaml.Internal.RootScrollViewer", 1));
+        ASSERT_EQ(S_OK, tree->Add(3, L"ScrollContentPresenter", 2));
+        ASSERT_EQ(S_OK, tree->Add(4, L"Border", 3));
+        ASSERT_EQ(S_OK, tree->Add(5, L"Taskbar.TaskbarFrame", 4, L"TaskbarFrame"));
+        ASSERT_EQ(S_OK, tree->Add(6, L"Grid", 5, L"RootGrid"));
+        ASSERT_EQ(S_OK, tree->Add(7, L"Microsoft.UI.Xaml.Controls.ItemsRepeater", 6, L"TaskbarFrameRepeater"));
+        ASSERT_EQ(S_OK, tree->Add(8, L"Taskbar.TaskbarExtensionElement", 7));
+        ASSERT_EQ(S_OK, tree->Add(10, L"SystemTray.SystemTrayFrame", 9));
+        ASSERT_EQ(S_OK, tree->Add(11, L"Taskbar.TaskbarBackground", 6, L"BackgroundControl"));
+        ASSERT_EQ(S_OK, tree->Add(12, L"Grid", 11));
+        ASSERT_EQ(S_OK, tree->Add(13, L"Rectangle", 12, L"BackgroundFill"));
+        ASSERT_EQ(S_OK, tree->Add(14, L"Rectangle", 12, L"BackgroundStroke"));
+        ASSERT_EQ(S_OK, tree->Add(15, L"Rectangle", 6, L"ScreenEdgeStroke"));
+        if (failBackdrop)
+        {
+            // 测试节点没有真实 UI 上下文，要求创建衬底会使 Bind 返回 E_INVALIDARG。
+            settings.shape = TaskbarShape::CapsuleDock;
+        }
+        background.OnSettingsChanged(settings);
+        EXPECT_EQ(0U, running);
+        EXPECT_EQ(failBackdrop ? E_INVALIDARG : HRESULT_FROM_WIN32(ERROR_NOT_FOUND), lastError);
+        // 最后一个父节点到达，依赖真实订阅回调刷新并恢复状态。
+        ASSERT_EQ(S_OK, tree->Add(9, L"ContentPresenter", 8));
+    };
+    EXPECT_EQ(S_OK, thread.InvokeSync(load, 5000));
+    EXPECT_TRUE(resolved.try_acquire_for(2s));
+    EXPECT_EQ(S_OK, thread.InvokeSync(
+                        [&] {
+                            background.OnSettingsChanged(settings);
+                            const auto fallback = tree->engine.Stats("taskbar_transparency.xaml.fallback");
+                            ASSERT_EQ(1U, fallback.size());
+                            EXPECT_EQ(1U, fallback.front().hits);
+                            if (failBackdrop)
+                            {
+                                // 失败后托盘仍可操作，且内嵌分支从未被写入第二份悬浮间距。
+                                EXPECT_TRUE(tree->writer.reads.contains({7, PropertyId::Margin}));
+                                EXPECT_TRUE(tree->writer.reads.contains({10, PropertyId::Opacity}));
+                                EXPECT_FALSE(tree->writer.reads.contains({10, PropertyId::Margin}));
+                                EXPECT_FALSE(tree->writer.values.contains({10, PropertyId::Opacity}));
+                            }
+                            EXPECT_EQ(failBackdrop ? 0U : 1U, running);
+                            EXPECT_EQ(failBackdrop ? E_INVALIDARG : S_OK, lastError);
+                            EXPECT_FALSE(degraded.try_acquire());
+                            background.Stop();
+                            background.Stop();
+                            EXPECT_TRUE(tree->engine.Stats("taskbar_transparency.xaml").empty());
+                            EXPECT_TRUE(tree->engine.Stats("taskbar_transparency.xaml.fallback").empty());
+                            tree->host->Detach();
+                        },
+                        5000));
+    EXPECT_EQ(S_OK, thread.Stop(5000));
+}
+
+TEST(XamlBackgroundTest, LateEmbeddedTrayRecoversOnceAndStopRemovesRules)
+{
+    CheckLateTray(false);
+}
+
+TEST(XamlBackgroundTest, LateEmbeddedTrayDoesNotClearBackdropFailure)
+{
+    CheckLateTray(true);
 }
 } // namespace

@@ -1,0 +1,67 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- UpgradeCode 冻结：每个原生架构各有一条升级链，后续版本和语言变体必须沿用。 -->
+  <?if $(sys.BUILDARCH) = x64 ?>
+    <?define UpgradeCode="495580C1-63BA-4B91-A4EF-9063D77DA3C5" ?>
+  <?elseif $(sys.BUILDARCH) = arm64 ?>
+    <?define UpgradeCode="20605310-FE71-4368-BCDB-08674A22E138" ?>
+  <?else?>
+    <?error Unsupported architecture ?>
+  <?endif?>
+
+  <Package Name="GlassPill" Manufacturer="GlassPill" Version="$(var.Version)"
+           UpgradeCode="$(var.UpgradeCode)" Language="!(loc.Language)"
+           Scope="perMachine" InstallerVersion="500" Compressed="yes">
+    <MediaTemplate EmbedCab="yes" />
+    <!-- Explorer 持有加载器时，禁止 Restart Manager 自动关闭桌面。 -->
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="DisableShutdown" />
+    <UI>
+      <!-- 保留 MSI 原生界面，仅在准备维护后处理已知的加载器占用。 -->
+      <EmbeddedUI Id="LoaderUI" SourceFile="$(var.BinDir)\GlassPillInstallerActions.dll"
+                  SupportBasicUI="yes" IgnoreProgress="yes" IgnoreInfo="yes" IgnoreActionData="yes" />
+    </UI>
+    <Property Id="MsiLogging" Value="voicewarmup" />
+    <MajorUpgrade DowngradeErrorMessage="!(loc.Downgrade)" AllowSameVersionUpgrades="yes"
+                  IgnoreLanguage="yes" Schedule="afterInstallInitialize" />
+
+    <!-- 手动部署没有 MSI 产品记录。文件占用检查之前先拦截，避免接管旧版注册。 -->
+    <Property Id="GP_EXISTING_LOADER" Secure="yes">
+      <RegistrySearch Id="ExistingLoader" Root="HKLM" Bitness="always64" Type="raw"
+                      Key="SOFTWARE\Classes\CLSID\$(var.LoaderClsid)\InprocServer32" />
+    </Property>
+    <Launch Condition="Installed OR WIX_UPGRADE_DETECTED OR WIX_DOWNGRADE_DETECTED OR NOT GP_EXISTING_LOADER"
+            Message="!(loc.LegacyLoader)" />
+
+    <!-- VersionNT 会受兼容层影响，必须同时检查系统原生视图中的实际内部版本。 -->
+    <Property Id="GP_WINDOWS_BUILD" Secure="yes">
+      <RegistrySearch Id="WindowsBuild" Root="HKLM" Bitness="always64" Type="raw"
+                      Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentBuildNumber" />
+    </Property>
+    <Launch Condition="Installed OR (VersionNT &gt;= 603 AND GP_WINDOWS_BUILD &gt;= 22621)"
+            Message="!(loc.WindowsRequired)" />
+    <?if $(sys.BUILDARCH) = x64 ?>
+      <Launch Condition="Installed OR NOT Arm64" Message="!(loc.NativeArmRequired)" />
+    <?endif?>
+
+    <!-- MSI 仅比较前三段。同一发布版本内再比较第四段，允许等号以支持修复。 -->
+    <Property Id="GP_PREVIOUS_BUILD" Secure="yes">
+      <RegistrySearch Id="PreviousBuild" Root="HKLM" Bitness="always64" Type="raw"
+                      Key="SOFTWARE\GlassPill\Installer" Name="Build_$(var.Release)" />
+    </Property>
+    <Launch Condition="Installed OR NOT GP_PREVIOUS_BUILD OR GP_PREVIOUS_BUILD &lt;= $(var.Build)"
+            Message="!(loc.Downgrade)" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="GlassPill" />
+    </StandardDirectory>
+    <!-- 可通过 msiexec /i ... DESKTOPSHORTCUT=1 选装，后续升级由 MSI 迁移功能状态。 -->
+    <Property Id="DESKTOPSHORTCUT" Secure="yes" />
+    <Feature Id="Main" Title="GlassPill" Level="1" AllowAbsent="no">
+      <ComponentGroupRef Id="Application" />
+      <Feature Id="DesktopShortcut" Title="!(loc.Settings)" Level="2">
+        <Level Value="1" Condition="DESKTOPSHORTCUT = 1" />
+        <ComponentRef Id="DesktopLink" />
+      </Feature>
+    </Feature>
+    <CustomActionRef Id="StartGlassPill" />
+  </Package>
+</Wix>

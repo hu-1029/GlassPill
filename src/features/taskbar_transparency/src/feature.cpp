@@ -1,8 +1,11 @@
 #include <gp/base/core/scope.h>
+#include <gp/base/log/log.h>
+#include <gp/contracts/ids/ids.h>
 #include <gp/contracts/settings/general.h>
 #include <gp/contracts/settings/taskbar_transparency.h>
 #include <gp/engine/runtime/feature.h>
 #include <gp/engine/runtime/feature_context.h>
+#include <gp/engine/runtime/startup_timing.h>
 #include <gp/engine/shell/monitor.h>
 #include <gp/engine/shell/shell_state.h>
 #include <gp/engine/shell/taskbar_locator.h>
@@ -15,6 +18,8 @@
 #include "state_machine.h"
 #include "transition_coordinator.h"
 #include "xaml_background.h"
+
+#include <wil/resource.h>
 
 #include <algorithm>
 #include <array>
@@ -60,9 +65,15 @@ class DefaultDwmLayer final : public detail::IDwmLayer
         return m_controller;
     }
 
-    [[nodiscard]] HRESULT Start(engine::runtime::FeatureContext& context) noexcept override
+    [[nodiscard]] HRESULT Start(engine::runtime::FeatureContext& context,
+                                const TransparencySettings& settings) noexcept override
     {
-        return m_controller.Start(context);
+        return m_controller.StartEffects(context, settings);
+    }
+
+    [[nodiscard]] HRESULT EnableProtection() noexcept override
+    {
+        return m_controller.EnableProtection();
     }
 
     void Stop() noexcept override
@@ -123,9 +134,10 @@ class DefaultXamlLayer final : public detail::IXamlLayer
   public:
     explicit DefaultXamlLayer(AccentController& accent) noexcept : m_background(accent) {}
 
-    [[nodiscard]] HRESULT Start(engine::runtime::FeatureContext& context) noexcept override
+    [[nodiscard]] HRESULT Start(engine::runtime::FeatureContext& context,
+                                const TransparencySettings& settings) noexcept override
     {
-        return m_background.Start(context);
+        return m_background.Start(context, settings);
     }
 
     void Stop() noexcept override
@@ -289,7 +301,10 @@ class TaskbarTransparencyFeature final : public engine::runtime::IFeature, priva
             m_running = false;
         });
 
+        // 状态机、窗口和 XAML 使用同一份启动快照，避免启动期间重复读配置或得到不同值。
+        engine::runtime::MarkStartup(engine::runtime::StartupEvent::TransparencyStart);
         const TransparencySettings settings = LoadSettings(context.Config());
+        engine::runtime::MarkStartup(engine::runtime::StartupEvent::TransparencySettingsReady);
         m_stateMachine.Start(settings);
         rollbacks[startedCount++] = &TaskbarTransparencyFeature::StopStateMachine;
 
@@ -301,7 +316,7 @@ class TaskbarTransparencyFeature final : public engine::runtime::IFeature, priva
             }
         };
 
-        HRESULT hr = m_dwmLayer->Start(context);
+        HRESULT hr = m_dwmLayer->Start(context, settings);
         if (FAILED(hr))
         {
             context.LogError("DWM layer start failed (hr=0x{:08X}); rolling back started subcomponents",
@@ -314,7 +329,8 @@ class TaskbarTransparencyFeature final : public engine::runtime::IFeature, priva
             recordDegraded(m_dwmLayer->DegradedReason());
         }
 
-        hr = m_xamlLayer->Start(context);
+        engine::runtime::MarkStartup(engine::runtime::StartupEvent::BackgroundStart);
+        hr = m_xamlLayer->Start(context, settings);
         if (FAILED(hr))
         {
             context.LogError("XAML layer start failed (hr=0x{:08X}); rolling back started subcomponents",
@@ -322,7 +338,19 @@ class TaskbarTransparencyFeature final : public engine::runtime::IFeature, priva
             return hr;
         }
         rollbacks[startedCount++] = &TaskbarTransparencyFeature::StopXamlLayer;
-        if (hr == S_FALSE || FAILED(m_xamlLayer->DegradedReason()))
+        const bool xamlDegraded = hr == S_FALSE || FAILED(m_xamlLayer->DegradedReason());
+
+        // DWM 备用安装在登录时可能耗时数秒。先让背景规则接收首批 Add，保留原有降级优先级。
+        hr = m_dwmLayer->EnableProtection();
+        if (FAILED(hr))
+        {
+            return hr;
+        }
+        if (hr == S_FALSE)
+        {
+            recordDegraded(m_dwmLayer->DegradedReason());
+        }
+        if (xamlDegraded)
         {
             recordDegraded(m_xamlLayer->DegradedReason());
         }
@@ -454,14 +482,33 @@ class TaskbarTransparencyFeature final : public engine::runtime::IFeature, priva
         for (const auto& entry : m_stateMachine.CurrentAppearances())
         {
             const auto monitor = entry.monitor;
+            if (entry.fullscreen)
+            {
+                continue;
+            }
             const auto item = std::ranges::find(diff.monitors, monitor, &engine::shell::MonitorShellDiff::monitor);
             const bool created = (item != diff.monitors.end() && item->added) ||
                                  std::ranges::find(diff.taskbarMonitors, monitor) != diff.taskbarMonitors.end();
             const bool changed = std::ranges::find(changes, monitor, &AppearanceChange::monitor) != changes.end();
-            if (!entry.fullscreen && (force || changed || created))
+            // 全屏期间可能只改变分割线、几何或显示环境，材质相同也要在退出时重新应用。
+            const bool resumed = item != diff.monitors.end() && item->fullscreenChanged;
+            if (force || changed || created || resumed)
             {
-                const bool snap = initial || created || diff.displayChanged || !m_xamlLayer->IsStarted();
+                const bool snap = initial || created || resumed || diff.displayChanged || !m_xamlLayer->IsStarted();
+                LARGE_INTEGER start{};
+                if (diff.zoomEventTicks && changed && item != diff.monitors.end() && item->maximizedChanged &&
+                    entry.state == contracts::settings::TaskbarState::Maximized)
+                {
+                    ::QueryPerformanceCounter(&start);
+                }
                 m_transitions.Change(monitor, {entry.shape, entry.effect}, snap ? 0U : settings.transitionMs);
+                // 切换已发起再检查采集开关，避免日志和内核调用进入计时区间。
+                if (start.QuadPart &&
+                    wil::unique_handle{::OpenEventW(SYNCHRONIZE, FALSE, contracts::ids::kPerfTraceEvent)})
+                {
+                    GP_LOG_INFO("perf", "pid={} zoomQpc={} changeQpc={}", ::GetCurrentProcessId(), diff.zoomEventTicks,
+                                start.QuadPart);
+                }
             }
             else if (created || diff.displayChanged || diff.themeChanged)
             {

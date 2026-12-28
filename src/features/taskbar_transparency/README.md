@@ -35,6 +35,8 @@
 
 1. **四阶段启动与严格逆序回滚**：
    - `Start(FeatureContext&)` 按固定顺序启动：① `TransparencyStateMachine` → ② DWM 层（`AccentController`）→ ③ XAML 层（`XamlBackground`）→ ④ Shell 状态监听与首帧同步（`ShellStateSource` + `TransitionCoordinator`）。
+   - 状态机、DWM 和 XAML 共用一份启动配置。DWM 先监听窗口并枚举已有任务栏，直接应用效果。
+   - 在 XAML 启动后安装 DWM 防回滚钩子，避免备用安装阻塞首次规则匹配。XAML 降级时仍尝试安装，停止时由 DWM 层统一撤销。
    - 任意阶段返回失败 `HRESULT` 或抛出异常时，RAII 回滚守卫立即按启动**严格逆序**调用所有已启动子组件的 `Stop()`，清空内部状态并返回失败 `HRESULT`，交由 `FeatureManager` 将本功能标记为 `Faulted`（记录原始 `HRESULT`），不残留半成品钩子或 XAML 规则。
 2. **热更新与 `TransitionMs` 即时生效**：
    - `OnSettingsChanged(config)` 重新 `LoadSettings` 驱动状态机计算增量变化，并以最新 `TransitionMs` 触发带动画切换。
@@ -53,7 +55,8 @@
 |---|---|---|---|
 | DWM 钩子与 XAML 层均正常启动 | `Running` | `S_OK` | 完整提供三种形态、四种材质、动画过渡、防回滚与空白区点击穿透 |
 | `XamlHost` / `RuleEngine` 缺失或 XAML 挂入/注册规则失败 | `Degraded` | `E_NOINTERFACE` 或底层失败 `HRESULT` | 输出 `Warn` 日志；继续使用 DWM 层（效果受原生 XAML 背景遮挡而打折，但仍有作用），`TransitionCoordinator` 自动切为同步直出 DWM |
-| 启动 5 秒后任意必需 XAML 规则（主/备选）命中数为 0，或 UI 线程异步创建胶囊衬底失败 | `Degraded` | `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)` 或 UI 失败 `HRESULT` | 输出 `Warn` 日志（含失配规则 ID 与 Build 号，供 B11 校准定位）；撤销失败元素的隐藏并放开窗口命中区防止托盘不可点击 |
+| 启动 5 秒后任意必需 XAML 规则主备均未命中 | `Degraded` | `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)` | 记录失配规则 ID 与 Build 号。后续树更新补齐规则且所需衬底完成首次布局回调后自动恢复。其他 XAML 或 DWM 错误仍保留 |
+| UI 线程创建胶囊衬底失败 | `Degraded` | UI 失败 `HRESULT` | 撤销失败元素的隐藏并放开窗口命中区，保留托盘入口 |
 | `HookRegistry` 缺失或 DWM 防回滚钩子组安装失败（如目标/组名已被占用） | `Degraded` | `E_NOINTERFACE` 或挂钩失败 `HRESULT` | 输出 `Warn` 日志；继续启动窗口事件监听并直接应用 DWM 特效与裁剪区域（可能被 explorer 重刷回滚），且 `Stop()` 不会误卸载外部已有钩子组 |
 | `ShellStateSource` 缺失或订阅失败 | 不单独降级（维持已有健康状态） | 沿用上游状态 | 输出 `Warn` 日志；退回基于 `EnumerateMonitors()` 的静态 `Desktop` 外观 |
 | 任一子组件启动硬失败（如单实例冲突、`SetWinEventHook` 失败或内存耗尽） | `Faulted`（由 `FeatureManager` 标记） | 首个失败子组件的 `HRESULT` | 逆序回滚全部已启动子组件；用户先关闭再重新启用开关后可重新尝试启动 |
@@ -64,13 +67,14 @@
 
 - 优先沿诊断镜像祖先链中的 XAML Island 窗口识别归属显示器；缺少宿主窗口信息时，仅当 UI 线程唯一对应一个任务栏才应用修改，避免多屏串改。
 - 主规则与备选规则按任务栏独立选择；胶囊衬底由 `ElementBackdrop` 放在内容所在 `Grid` 下方，不参与布局测量和输入事件，因此应用增减不会锁死宽度，单胶囊模式下隐藏的托盘仍保留原热区以接收 `PointerEntered`（移出后延迟 450 ms 淡出）。
+- Build 26300 同时兼容独立托盘（9974）和内嵌托盘（10251）。内嵌托盘借用图标列表在父网格中的位置插入衬底，沿用列表的悬浮间距，尺寸和悬停仍由托盘元素提供。
 - 切回全宽或 `Stop()` 时撤掉独立衬底并恢复包含样式默认值的原始属性。
 
 ---
 
 ## 已知限制（待 B11 实机校准）
 
-1. **规则选择器尚未经过真机校准**：`rules/taskbar_rules.h` 中的 22H2/23H2 与 24H2+ 选择器仍为初始草案，需在 B11-S2/S3 通过 `xaml_dump.exe` 采集真机 XAML 树后最终定案。
+1. **规则校准范围**：Build 26300 的两种托盘层级已有实机依据，胶囊几何仍需实机验收。其他 Build 的选择器仍为初始草案。
 2. **XAML 降级下的视觉折扣**：当 `XamlHost` 不可用进入仅 DWM 降级模式时，无法隐藏 Win11 任务栏内层 XAML 背景矩形，也无法绘制胶囊内层 `HostBackdrop` 衬底，因此胶囊形态与透明效果会明显打折。
 3. **钩子降级下的潜在回滚**：当防回滚钩子未能安装进入降级模式时，资源管理器在焦点变化或主题刷新时可能自行重写任务栏 `ACCENT_POLICY`，导致视觉偶尔闪回默认效果。
 4. **待 B11 实机对比定案的开关常量**：透明材质互切时的 XAML 短暂遮罩开关 `kCoverMaterialSwitch`（当前默认 `false`）、纯色全宽是否改由 XAML `SolidColorBrush` 渲染、以及开始/搜索打开时是否联动主屏（`kPropagateStartSearchToPrimary`）或联动展开全宽（`kExpandToFullOnStartOrSearch`），均保留为可配置常量待 B11 实测拍板。

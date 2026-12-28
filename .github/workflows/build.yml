@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      release_dry_run:
+        description: "仅演练发布时填写版本号，如 0.1.0（不签名、不创建草稿）"
+        type: string
+        required: false
       run_integration:
         description: "运行需联网的可选集成测试 (label: integration)"
         required: false
@@ -12,11 +16,21 @@ on:
         type: boolean
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.release_dry_run != '' }}
   cancel-in-progress: true
 
 jobs:
+  release-preview:
+    if: github.event_name == 'workflow_dispatch' && inputs.release_dry_run != ''
+    # GitHub 静态检查包括跳过的草稿任务。实际运行的检查、编译和打包均仅有读权限。
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      version: ${{ inputs.release_dry_run }}
+
   lint:
+    if: github.event_name != 'workflow_dispatch' || inputs.release_dry_run == ''
     name: Lint (依赖铁律与格式检查)
     runs-on: windows-latest
     env:
@@ -61,6 +75,10 @@ jobs:
             }
           }
           if ($failed) { throw 'PowerShell validation failed' }
+          & ./scripts/tests/test_boot_timeline.ps1
+          & ./scripts/tests/test_restart_explorer.ps1
+          & ./scripts/tests/test_measure_perf.ps1
+          & ./scripts/tests/test_release.ps1
 
       - name: 安装固定版本 clang-format (18.x)
         run: python -m pip install --quiet "clang-format==18.*"
@@ -93,6 +111,7 @@ jobs:
           Write-Output "所有 C++ 文件格式检查通过。"
 
   build:
+    if: github.event_name != 'workflow_dispatch' || inputs.release_dry_run == ''
     name: Build (${{ matrix.preset }})
     runs-on: windows-latest
     env:
@@ -214,7 +233,8 @@ jobs:
           Write-Output "LegalCopyright:   $($vi.LegalCopyright)"
           Write-Output "FileDescription:  $($vi.FileDescription)"
           Write-Output "OriginalFilename: $($vi.OriginalFilename)"
-          $expectedVersion = "0.1.0.${{ github.run_number }}"
+          $version = Get-Content resources/version/version.json -Raw | ConvertFrom-Json
+          $expectedVersion = "$($version.major).$($version.minor).$($version.patch).$env:GITHUB_RUN_NUMBER"
           if ($vi.FileVersion -ne $expectedVersion) {
             Write-Error "FileVersion 不匹配：期望 $expectedVersion，实际 $($vi.FileVersion)"
             exit 1
@@ -227,6 +247,102 @@ jobs:
             Write-Error "LegalCopyright 不能为空"
             exit 1
           }
+
+      - name: 构建单个多语言 MSI 并运行 WiX ICE 校验
+        if: endsWith(matrix.preset, '-release')
+        env:
+          DOTNET_ROLL_FORWARD: Major
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $arch = '${{ matrix.preset }}'.Split('-')[0]
+          & ./installer/wix/build.ps1 -Architecture $arch
+          $packages = @(Get-ChildItem "build/${{ matrix.preset }}/msi" -Recurse -File -Filter *.msi)
+          if ($packages.Count -ne 1) { throw "Expected one $arch MSI, got $($packages.Count)" }
+          # 只打开本机架构的安装会话，验证英文环境的默认选择，不执行安装序列。
+          if ($arch -eq 'x64' -and (Get-UICulture).Name -eq 'en-US') {
+            $installer = New-Object -ComObject WindowsInstaller.Installer
+            $session = $installer.OpenPackage($packages[0].FullName, 0)
+            if ($session.Property('ProductLanguage') -ne '1033') { throw 'Expected English MSI session' }
+            Write-Output 'Verified automatic English selection'
+          }
+          "msi_path=$($packages[0].FullName)" >> $env:GITHUB_ENV
+
+      - name: 在临时 Windows 构建机实装和卸载 x64 MSI（中英文）
+        if: matrix.preset == 'x64-release'
+        timeout-minutes: 5
+        run: |
+          # 独立步骤确保上一步只读会话已经关闭。限定在 GitHub 的一次性构建机上。
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable runner required' }
+          $msi = $env:msi_path
+          $dir = Join-Path $env:ProgramFiles 'GlassPill'
+          $clsid = '{3CE5E967-7A49-4DC4-91A2-28B76087B971}'
+          $com = "HKLM:\SOFTWARE\Classes\CLSID\$clsid\InprocServer32"
+          $sso = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\ShellServiceObjects\$clsid"
+          if ((Test-Path $dir) -or (Test-Path $com) -or (Test-Path $sso)) { throw 'Expected clean runner' }
+
+          function Invoke-InstallerTest($mode, $language, $extra) {
+            $log = Join-Path $env:RUNNER_TEMP "GlassPill-$language-$mode.log"
+            $argsList = "/$mode `"$msi`" /qn /norestart /L*v `"$log`" $extra"
+            $result = Start-Process msiexec.exe -ArgumentList $argsList -Wait -PassThru
+            if ($result.ExitCode -ne 0) {
+              Select-String -LiteralPath $log -Pattern 'Return value 3|Error [0-9]{4}|Note: 1: 2203' -Context 3,0
+              throw "msiexec /$mode ($language) failed: $($result.ExitCode)"
+            }
+            Write-Output "msiexec /$mode ($language) OK"
+          }
+
+          foreach ($language in 'en-US', 'zh-CN') {
+            $zh = $language -eq 'zh-CN'
+            $extra = if ($zh) { 'TRANSFORMS=:2052 DESKTOPSHORTCUT=1' } else { '' }
+            $name = if ($zh) { 'GlassPill 设置.lnk' } else { 'GlassPill Settings.lnk' }
+            $menu = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) $name
+            $desktop = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) $name
+            $profileDir = Join-Path $env:LOCALAPPDATA 'GlassPill'
+            $uninstallArgs = if ($zh) { 'PURGE_USER_DATA=1' } else { '' }
+            Invoke-InstallerTest i $language $extra
+            try {
+              foreach ($folder in 'cache','symbols','logs') {
+                $testDir = Join-Path $profileDir "$folder\msi-test"
+                New-Item -ItemType Directory -Path $testDir -Force | Out-Null
+                Set-Content -LiteralPath "$testDir\marker" -Value 'test'
+              }
+              $active = "GlassLoader.$((Get-Item 'build/x64-release/bin/GlassPill.exe').VersionInfo.FileVersion).dll"
+              foreach ($file in 'GlassPill.exe','GlassLoader.dll','GlassPillSettings.exe') {
+                $target = if ($file -eq 'GlassLoader.dll') { $active } else { $file }
+                if ((Get-FileHash "$dir\$target").Hash -ne (Get-FileHash "build/x64-release/bin/$file").Hash) {
+                  throw "Installed file mismatch: $file"
+                }
+              }
+              if ((Get-Item $com).GetValue('') -ne "$dir\$active" -or
+                  (Get-Item $com).GetValue('ThreadingModel') -ne 'Apartment' -or
+                  (Get-Item $sso).GetValueNames() -notcontains 'AutoStart') { throw 'Registration mismatch' }
+              if (!(Test-Path $menu) -or (Test-Path $desktop) -ne $zh) { throw "Shortcut mismatch: $language" }
+            } finally {
+              Invoke-InstallerTest x $language $uninstallArgs
+            }
+            foreach ($path in $dir,$com,$sso,$menu,$desktop,"$profileDir\cache","$profileDir\symbols") {
+              if (Test-Path $path) { throw "Uninstall left $path" }
+            }
+            if ((Test-Path "$profileDir\logs\msi-test\marker") -eq $zh) {
+              throw "Unexpected log retention policy: $language"
+            }
+          }
+
+      - name: 验证运行中覆盖升级、旧版移除与 DLL 占用处理
+        if: matrix.preset == 'x64-release'
+        timeout-minutes: 5
+        env:
+          DOTNET_ROLL_FORWARD: Major
+        run: ./installer/wix/tests/upgrade.ps1 -Msi $env:msi_path
+
+      - name: 上传 MSI 安装包
+        if: endsWith(matrix.preset, '-release')
+        uses: actions/upload-artifact@v4
+        with:
+          name: GlassPill-${{ matrix.preset }}-msi
+          path: ${{ env.msi_path }}
+          if-no-files-found: error
 
       - name: 运行冒烟验证
         if: matrix.run_smoke

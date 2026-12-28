@@ -255,8 +255,13 @@ struct RequestProcessor::Impl
             ::SetThreadpoolWait(tpWait, requestEvent.Get(), nullptr);
         }
 
-        // 启动时主动触发一次队列扫描，若请求文件中已积压未处理项可立即消费
-        ::SubmitThreadpoolWork(tpWork);
+        // 先布防事件再检查积压，之后到达的请求由事件唤醒。仅在明确没有队列文件时省去空任务。
+        const auto attributes = ::GetFileAttributesW(paths.requestFilePath.c_str());
+        const auto error = attributes == INVALID_FILE_ATTRIBUTES ? ::GetLastError() : ERROR_SUCCESS;
+        if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
+        {
+            ::SubmitThreadpoolWork(tpWork);
+        }
         GP_LOG_INFO("symbol_resolver", "RequestProcessor started (store='{}')", paths.localSymbolStore);
         return S_OK;
     }

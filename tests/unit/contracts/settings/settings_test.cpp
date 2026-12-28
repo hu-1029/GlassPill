@@ -47,7 +47,7 @@ static_assert(tb::EffectSetting(TaskbarState::Desktop).defaultValue == TaskbarEf
 static_assert(tb::ColorSetting(TaskbarState::Desktop).key == L"Desktop.Color");
 static_assert(tb::ColorSetting(TaskbarState::Desktop).defaultValue == ColorFromArgb(0x00000000U));
 static_assert(tb::OverrideSetting(TaskbarState::Desktop).key == L"Desktop.Override");
-static_assert(tb::EffectSetting(TaskbarState::Maximized).defaultValue == TaskbarEffect::Acrylic);
+static_assert(tb::EffectSetting(TaskbarState::Maximized).defaultValue == TaskbarEffect::SystemDefault);
 static_assert(tb::ColorSetting(TaskbarState::Maximized).defaultValue == ColorFromArgb(0xCC202020U));
 static_assert(tb::OverrideSetting(TaskbarState::Maximized).defaultValue);
 static_assert(!tb::OverrideSetting(TaskbarState::StartOpen).defaultValue);
@@ -170,7 +170,7 @@ TEST(ContractSettingsTest, ClampAndInvalidEnumFallbackWorkViaConfigStore)
     EXPECT_EQ(store.Get(tb::kDesktopEffect), TaskbarEffect::Transparent);
 
     ASSERT_TRUE(SUCCEEDED(rawBackend->Write(tb::kSection, tb::kMaximizedEffect.key, ConfigValue{77U})));
-    EXPECT_EQ(store.Get(tb::kMaximizedEffect), TaskbarEffect::Acrylic);
+    EXPECT_EQ(store.Get(tb::kMaximizedEffect), TaskbarEffect::SystemDefault);
 
     // 非法 Shape 写入被拒绝，后端越界值回退 FullWidth
     constexpr auto kInvalidShape = static_cast<TaskbarShape>(42U);
@@ -223,7 +223,7 @@ TEST(ContractSettingsTest, EmptyMemoryStoreReturnsAllExpectedDefaults)
     EXPECT_EQ(store.Get(tb::ColorSetting(TaskbarState::Desktop)), ColorFromArgb(0x00000000U));
     EXPECT_TRUE(store.Get(tb::OverrideSetting(TaskbarState::Desktop)));
 
-    EXPECT_EQ(store.Get(tb::EffectSetting(TaskbarState::Maximized)), TaskbarEffect::Acrylic);
+    EXPECT_EQ(store.Get(tb::EffectSetting(TaskbarState::Maximized)), TaskbarEffect::SystemDefault);
     EXPECT_EQ(store.Get(tb::ColorSetting(TaskbarState::Maximized)), ColorFromArgb(0xCC202020U));
     EXPECT_TRUE(store.Get(tb::OverrideSetting(TaskbarState::Maximized)));
 

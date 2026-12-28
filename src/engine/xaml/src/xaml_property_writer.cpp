@@ -1,4 +1,5 @@
 #include <gp/base/log/log.h>
+#include <gp/engine/runtime/unload_scope.h>
 #include <gp/engine/safety/guarded_call.h>
 #include <gp/engine/xaml/element_backdrop.h>
 
@@ -37,11 +38,18 @@ namespace system = winrt::Windows::System;
 using Object = foundation::IInspectable;
 using Property = x::DependencyProperty;
 
-void CaptureElementContext(ElementNode& node) noexcept
+void CaptureElementContext(ElementNode& node, IInspectable* target) noexcept
 {
     (void)safety::GuardedCall("xaml.capture", [&]() -> HRESULT {
         Object instance{nullptr};
-        RETURN_IF_FAILED(ResolveElement(node.handle, reinterpret_cast<::IInspectable**>(winrt::put_abi(instance))));
+        if (target)
+        {
+            winrt::copy_from_abi(instance, target);
+        }
+        else
+        {
+            RETURN_IF_FAILED(ResolveElement(node.handle, reinterpret_cast<::IInspectable**>(winrt::put_abi(instance))));
+        }
         const auto element = instance.try_as<x::FrameworkElement>();
         if (!element)
         {
@@ -404,8 +412,9 @@ struct BoundsToken
     ~BoundsToken() noexcept
     {
         watch->stopped.store(true);
-        (void)safety::GuardedCall("xaml.unobserve",
-                                  [&] { return watch->context->Enqueue([item = watch] { item->Stop(); }); });
+        const auto hr = safety::GuardedCall("xaml.unobserve",
+                                            [&] { return watch->context->Enqueue([item = watch] { item->Stop(); }); });
+        runtime::UnloadScope::Fail(hr);
     }
 };
 
@@ -457,14 +466,28 @@ struct ElementBackdrop::Impl
     winrt::event_token exited{};
     bool initial = true;
 
-    void Attach(ElementHandle handle, RuleEngine::BoundsCallback bounds, const HoverCallback& hover)
+    void Attach(ElementHandle handle, RuleEngine::BoundsCallback bounds, const HoverCallback& hover,
+                const std::shared_ptr<detail::ElementContext>& container)
     {
         const auto target = source->target.get();
         THROW_HR_IF(RO_E_CLOSED, !target);
-        const auto grid = detail::x::Media::VisualTreeHelper::GetParent(target).try_as<detail::controls::Grid>();
+        // UI 任务执行前元素可能已被虚拟化列表回收。确认仍属同一分支，不能向过期宿主插入衬底。
+        const auto anchor = container ? container->target.get() : target;
+        THROW_HR_IF(RO_E_CLOSED, !anchor);
+        using Tree = detail::x::Media::VisualTreeHelper;
+        if (container)
+        {
+            auto parent = Tree::GetParent(target);
+            while (parent && parent != anchor)
+            {
+                parent = Tree::GetParent(parent);
+            }
+            THROW_HR_IF(E_NOT_SET, !parent);
+        }
+        const auto grid = Tree::GetParent(anchor).try_as<detail::controls::Grid>();
         THROW_HR_IF(E_NOINTERFACE, !grid);
         uint32_t index = 0;
-        THROW_HR_IF(E_NOT_SET, !grid.Children().IndexOf(target, index));
+        THROW_HR_IF(E_NOT_SET, !grid.Children().IndexOf(anchor, index));
 
         // Canvas 的期望宽度为零。图标区可以自然伸缩，不会把上一次的衬底宽度再次算进内容。
         canvas = detail::controls::Canvas();
@@ -546,6 +569,11 @@ struct ElementBackdrop::Impl
 
     void Erase()
     {
+        if (border)
+        {
+            // 移除可能早于宽度、画刷和圆角动画结束，不能依赖脱树后的 Completed 释放对象。
+            detail::CancelElementTransitions(border);
+        }
         if (canvas)
         {
             const auto parent = detail::x::Media::VisualTreeHelper::GetParent(canvas).try_as<detail::controls::Grid>();
@@ -564,28 +592,32 @@ ElementBackdrop::~ElementBackdrop() noexcept
 }
 
 HRESULT ElementBackdrop::Bind(const ElementNode& source, RuleEngine::BoundsCallback bounds, HoverCallback hover,
-                              FailureCallback failure) noexcept
+                              FailureCallback failure, const ElementNode* container) noexcept
 try
 {
     RETURN_HR_IF(E_INVALIDARG, !source.context || !bounds || m_impl);
+    RETURN_HR_IF(E_INVALIDARG,
+                 container && (!container->context || container->context->threadId != source.context->threadId));
     auto state = std::make_shared<Impl>();
     state->source = source.context;
     state->failure = std::move(failure);
-    RETURN_IF_FAILED(source.context->Enqueue([state, handle = source.handle, bounds = std::move(bounds),
-                                              hover = std::move(hover)]() mutable {
-        const auto hr = safety::GuardedCall("xaml.backdrop", [&] { state->Attach(handle, std::move(bounds), hover); });
-        if (FAILED(hr))
-        {
-            if (state->failure)
+    RETURN_IF_FAILED(
+        source.context->Enqueue([state, handle = source.handle, bounds = std::move(bounds), hover = std::move(hover),
+                                 anchor = container ? container->context : nullptr]() mutable {
+            const auto hr =
+                safety::GuardedCall("xaml.backdrop", [&] { state->Attach(handle, std::move(bounds), hover, anchor); });
+            if (FAILED(hr))
             {
-                state->failure(hr);
+                if (state->failure)
+                {
+                    state->failure(hr);
+                }
+                state->Erase();
+                state->Detach();
+                state->border = nullptr;
+                GP_LOG_WARN("xaml", "Backdrop unavailable on element {}: 0x{:08X}", handle, static_cast<DWORD>(hr));
             }
-            state->Erase();
-            state->Detach();
-            state->border = nullptr;
-            GP_LOG_WARN("xaml", "Backdrop unavailable on element {}: 0x{:08X}", handle, static_cast<DWORD>(hr));
-        }
-    }));
+        }));
     m_impl = std::move(state);
     return S_OK;
 }
@@ -610,9 +642,9 @@ void ElementBackdrop::Remove(TransitionSpec transition) noexcept
 {
     if (auto state = std::exchange(m_impl, {}))
     {
-        (void)safety::GuardedCall("xaml.backdrop.remove", [&] {
+        const auto hr = safety::GuardedCall("xaml.backdrop.remove", [&] {
             return state->source->Enqueue([state, transition] {
-                (void)safety::GuardedCall("xaml.backdrop.detach", [&] { state->Detach(); });
+                const auto detached = safety::GuardedCall("xaml.backdrop.detach", [&] { state->Detach(); });
                 if (transition.durationMs && state->border)
                 {
                     const auto fade = safety::GuardedCall("xaml.backdrop.fade", [&] {
@@ -626,8 +658,10 @@ void ElementBackdrop::Remove(TransitionSpec transition) noexcept
                     }
                 }
                 state->Erase();
+                THROW_IF_FAILED(detached);
             });
         });
+        runtime::UnloadScope::Fail(hr);
     }
 }
 } // namespace gp::engine::xaml

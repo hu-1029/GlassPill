@@ -2,19 +2,25 @@
 #include <gp/base/core/strings.h>
 #include <gp/base/ipc/named_objects.h>
 #include <gp/base/ipc/shared_memory.h>
+#include <gp/base/log/ring_buffer.h>
 #include <gp/contracts/ids/ids.h>
 #include <gp/contracts/ipc/protocol.h>
 #include <gp/contracts/settings/general.h>
 #include <gp/contracts/settings/schema.h>
 #include <gp/engine/runtime/runtime.h>
+#include <gp/engine/runtime/startup_timing.h>
+#include <gp/engine/runtime/unload_scope.h>
 #include <gp/version.h>
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <format>
+#include <future>
 #include <memory>
 #include <objbase.h>
 #include <stdexcept>
@@ -44,6 +50,7 @@ struct Probe
     std::atomic<int> reloads{0};
     std::atomic<DWORD> threadId{0};
     std::vector<int> shutdownOrder;
+    std::function<void()> onStop;
 };
 
 template <int Id> struct Service
@@ -91,6 +98,10 @@ class MockFeature final : public IFeature
             EXPECT_EQ(m_probe->threadId.load(), ::GetCurrentThreadId());
             ++m_probe->stops;
             m_probe->shutdownOrder.push_back(0);
+            if (m_probe->onStop)
+            {
+                m_probe->onStop();
+            }
         }
     }
 
@@ -251,14 +262,20 @@ class RuntimeTest : public testing::Test
         return m_runtime.Initialize(m_options) == S_OK && WaitFor([&] { return m_state.status == expected; });
     }
 
-    bool Send(ipc::HostCommand command)
+    uint64_t Request(ipc::HostCommand command)
     {
         auto& host = m_mapping.Get()->host;
         const std::atomic_ref<uint64_t> seq(host.commandSeq);
         const auto next = seq.fetch_add(1, std::memory_order_acq_rel) + ipc::kSeqLockPublishIncrement;
         std::atomic_ref<ipc::HostCommand>(host.command).store(command, std::memory_order_relaxed);
         seq.store(next, std::memory_order_release);
-        return m_command.Set() == S_OK && WaitFor([&] { return m_state.commandAckSeq == next; });
+        return m_command.Set() == S_OK ? next : 0;
+    }
+
+    bool Send(ipc::HostCommand command)
+    {
+        const auto next = Request(command);
+        return next && WaitFor([&] { return m_state.commandAckSeq == next; });
     }
 
     void ExpectInstanceReleased() const
@@ -279,6 +296,41 @@ class RuntimeTest : public testing::Test
     NamedEvent m_command;
     ipc::EngineSection m_state{};
 };
+
+TEST_F(RuntimeTest, StartupTimingBuffersEntryAndHookAndLogsEachOnce)
+{
+    MarkStartup(StartupEvent::DllMain, 100);
+    MarkStartup(StartupEvent::SsoFactory, 110);
+    MarkStartup(StartupEvent::SsoFactory, 115);
+    MarkStartup(StartupEvent::SsoOpen, 120);
+    ASSERT_TRUE(Start());
+    const auto count = [](std::string_view fragment) {
+        const auto lines = gp::base::log::SnapshotRecent();
+        return std::ranges::count_if(lines, [&](const auto& line) {
+            return line.find("[INFO ") != std::string::npos && line.find("[boot] pid=") != std::string::npos &&
+                   line.find(fragment) != std::string::npos;
+        });
+    };
+    EXPECT_EQ(1, count("run=100 event=DllMain qpc=100 hz="));
+    EXPECT_EQ(1, count("run=100 event=SsoFactory qpc=110 hz="));
+    EXPECT_EQ(1, count("run=100 event=SsoOpen qpc=120 hz="));
+    EXPECT_EQ(1, count("run=100 event=Initialize qpc="));
+    MarkStartup(StartupEvent::HookAttach, 160);
+    EXPECT_EQ(0, count("event=HookAttach"));
+    FlushStartupTiming();
+    MarkStartup(StartupEvent::HookAttach, 180);
+    FlushStartupTiming();
+    EXPECT_EQ(1, count("event=HookAttach"));
+    EXPECT_EQ(1, count("event=HookAttach qpc=160 hz="));
+    MarkStartup(StartupEvent::BackgroundWrite, 190);
+    BeginReinstallTiming();
+    MarkStartup(StartupEvent::BackgroundWrite, 210);
+    FlushStartupTiming();
+    EXPECT_EQ(1, count("event=Reinstall qpc="));
+    EXPECT_EQ(1, count("event=DllMain qpc="));
+    EXPECT_EQ(1, count("event=BackgroundWrite qpc=210 hz="));
+    EXPECT_EQ(0, count("run=100 event=BackgroundWrite qpc=210 hz="));
+}
 
 TEST_F(RuntimeTest, PublishesVersionAndFeaturesAndShutsDownInReverseOrder)
 {
@@ -366,6 +418,64 @@ TEST_F(RuntimeTest, AcknowledgesCommandsAfterExecutionAndKeepsSafeModeLatched)
     EXPECT_EQ(0U, m_config.Get(kFailures));
 }
 
+TEST_F(RuntimeTest, UnloadAcknowledgementFollowsLastRestore)
+{
+    auto posted = std::make_shared<std::promise<std::function<void()>>>();
+    auto ready = posted->get_future();
+    m_probe->onStop = [posted] {
+        std::function<void()> task = [] {};
+        UnloadScope::Track(task);
+        posted->set_value(std::move(task));
+    };
+    ASSERT_TRUE(Start());
+    const auto seq = Request(ipc::HostCommand::UnloadEngine);
+    ASSERT_NE(0ULL, seq);
+    ASSERT_EQ(std::future_status::ready, ready.wait_for(std::chrono::seconds(3)));
+    auto restore = ready.get();
+    ASSERT_TRUE(WaitFor([&] { return m_state.features[0].status == FeatureStatus::Disabled; }));
+    EXPECT_EQ(EngineStatus::Stopping, m_state.status);
+    EXPECT_FALSE(m_runtime.CanRestartAfterUnload());
+    EXPECT_NE(seq, m_state.commandAckSeq);
+    restore();
+    ASSERT_TRUE(WaitFor([&] { return m_state.commandAckSeq == seq; }));
+    EXPECT_EQ(EngineStatus::NotLoaded, m_state.status);
+    EXPECT_EQ(S_OK, m_state.lastError);
+}
+
+TEST_F(RuntimeTest, LostRestoreFailsUnloadEvenWhenFeatureStopReturned)
+{
+    m_probe->onStop = [] {
+        std::function<void()> dropped = [] {};
+        UnloadScope::Track(dropped);
+    };
+    ASSERT_TRUE(Start());
+    ASSERT_TRUE(Send(ipc::HostCommand::UnloadEngine));
+    EXPECT_EQ(EngineStatus::Faulted, m_state.status);
+    EXPECT_EQ(RO_E_CLOSED, m_state.lastError);
+    EXPECT_FALSE(m_runtime.CanRestartAfterUnload());
+}
+
+TEST_F(RuntimeTest, LateRestoreCannotReplaceTimeoutAcknowledgement)
+{
+    auto posted = std::make_shared<std::promise<std::function<void()>>>();
+    auto ready = posted->get_future();
+    m_probe->onStop = [posted] {
+        std::function<void()> task = [] {};
+        UnloadScope::Track(task);
+        posted->set_value(std::move(task));
+    };
+    ASSERT_TRUE(Start());
+    ASSERT_TRUE(Send(ipc::HostCommand::UnloadEngine));
+    EXPECT_EQ(EngineStatus::Faulted, m_state.status);
+    EXPECT_EQ(HRESULT_FROM_WIN32(ERROR_TIMEOUT), m_state.lastError);
+    const auto version = m_state.statusSeq;
+    m_runtime.Shutdown(ShutdownReason::Normal);
+    ASSERT_EQ(std::future_status::ready, ready.wait_for(std::chrono::seconds(0)));
+    ready.get()();
+    ASSERT_TRUE(Snapshot(m_mapping.Get()->engine, m_state));
+    EXPECT_EQ(version, m_state.statusSeq);
+}
+
 TEST_F(RuntimeTest, CrashLoopDoesNotRegisterServicesOrClearEvidence)
 {
     ASSERT_EQ(S_OK, m_config.Set(kFailures, 3U));
@@ -376,6 +486,53 @@ TEST_F(RuntimeTest, CrashLoopDoesNotRegisterServicesOrClearEvidence)
     EXPECT_EQ(0, m_probe->starts.load());
     m_runtime.Shutdown(ShutdownReason::Normal);
     EXPECT_EQ(3U, m_config.Get(kFailures));
+}
+
+TEST_F(RuntimeTest, ThreeAbnormalStartsLatchUntilExplicitExitAndRearmProtection)
+{
+    for (uint32_t i = 1; i <= 3; ++i)
+    {
+        ASSERT_TRUE(Start());
+        m_runtime.Shutdown(ShutdownReason::Abnormal);
+        ASSERT_EQ(i, m_config.Get(kFailures));
+    }
+    ASSERT_TRUE(Start(EngineStatus::SafeMode));
+    EXPECT_EQ(ipc::SafeModeReason::CrashLoop, m_state.safeModeReason);
+    EXPECT_EQ(3, m_probe->starts.load());
+    ASSERT_EQ(S_OK, m_config.Set(kFailures, 0U));
+    ASSERT_TRUE(Send(ipc::HostCommand::StartAllFeatures));
+    EXPECT_EQ(E_ACCESSDENIED, m_state.lastError);
+    ASSERT_EQ(S_OK, m_config.Set(gp::contracts::settings::general::kSafeModeExitRequest, 1U));
+    ASSERT_TRUE(WaitFor([&] { return m_state.status == EngineStatus::Running; }));
+    EXPECT_EQ(ipc::SafeModeReason::None, m_state.safeModeReason);
+    EXPECT_EQ(1U, m_config.Get(kFailures));
+    EXPECT_EQ(4, m_probe->starts.load());
+    ASSERT_TRUE(Send(ipc::HostCommand::UnloadEngine));
+    EXPECT_EQ(FeatureStatus::Disabled, m_state.features[0].status);
+    EXPECT_EQ(0U, m_config.Get(kFailures));
+}
+
+TEST_F(RuntimeTest, ShiftAndHostSafeModeRequireFreshExitAndRespectGlobalSwitch)
+{
+    namespace general = gp::contracts::settings::general;
+    m_options.testEnvironment->shiftDown = true;
+    ASSERT_EQ(S_OK, m_config.Set(general::kSafeModeExitRequest, 7U));
+    ASSERT_TRUE(Start(EngineStatus::SafeMode));
+    EXPECT_EQ(ipc::SafeModeReason::ShiftKey, m_state.safeModeReason);
+    ASSERT_EQ(S_OK, m_config.Set(general::kEnabled, false));
+    ASSERT_EQ(S_OK, m_config.Set(general::kSafeModeExitRequest, 8U));
+    ASSERT_TRUE(WaitFor([&] { return m_state.status == EngineStatus::Running; }));
+    EXPECT_EQ(0, m_probe->starts.load());
+    ASSERT_TRUE(Send(ipc::HostCommand::EnterSafeMode));
+    ASSERT_EQ(S_OK, m_config.Set(general::kEnabled, true));
+    ASSERT_EQ(S_OK, m_config.Set(general::kForceSafeMode, true));
+    ASSERT_EQ(S_OK, m_config.Set(general::kSafeModeExitRequest, 9U));
+    ASSERT_TRUE(WaitFor([&] { return m_state.safeModeReason == ipc::SafeModeReason::UserForced; }));
+    EXPECT_EQ(0, m_probe->starts.load());
+    ASSERT_EQ(S_OK, m_config.Set(general::kForceSafeMode, false));
+    ASSERT_EQ(S_OK, m_config.Set(general::kSafeModeExitRequest, 10U));
+    ASSERT_TRUE(WaitFor([&] { return m_state.status == EngineStatus::Running; }));
+    EXPECT_EQ(1, m_probe->starts.load());
 }
 
 TEST_F(RuntimeTest, RestartPreservesAckAndRejectsReplay)
@@ -438,6 +595,32 @@ TEST_F(RuntimeTest, DegradedStartReceivesUpdatesAndCanRecoverOrBeDisabled)
     ASSERT_TRUE(WaitFor([&] { return m_state.features[0].status == FeatureStatus::Disabled; }));
     EXPECT_EQ(EngineStatus::Running, m_state.status);
     EXPECT_EQ(1, m_probe->stops.load());
+}
+
+TEST_F(RuntimeTest, SameModuleCanReactivateOnlyAfterIndependentUnload)
+{
+    EXPECT_FALSE(m_runtime.CanRestartAfterUnload());
+    m_options.loadPath = LoadPath::Injected;
+    for (int cycle = 1; cycle <= 3; ++cycle)
+    {
+        ASSERT_TRUE(Start());
+        EXPECT_FALSE(m_runtime.CanRestartAfterUnload());
+        EXPECT_EQ(cycle, m_probe->starts.load());
+        ASSERT_TRUE(Send(ipc::HostCommand::UnloadEngine));
+        ASSERT_EQ(EngineStatus::NotLoaded, m_state.status);
+        // 生产宿主通过 IPC 停用旧会话，不会再额外调用进程内的 Shutdown。
+        const auto deadline = ::GetTickCount64() + 3000;
+        while (!m_runtime.CanRestartAfterUnload() && ::GetTickCount64() < deadline)
+        {
+            ::Sleep(1);
+        }
+        ASSERT_TRUE(m_runtime.CanRestartAfterUnload());
+        ExpectInstanceReleased();
+    }
+    ASSERT_TRUE(Start());
+    ASSERT_TRUE(Send(ipc::HostCommand::UnloadForUpgrade));
+    EXPECT_EQ(EngineStatus::NotLoaded, m_state.status);
+    EXPECT_FALSE(m_runtime.CanRestartAfterUnload());
 }
 
 TEST_F(RuntimeTest, DegradedUnloadReleasesInstanceBeforeRestart)

@@ -88,6 +88,18 @@ try
 }
 CATCH_RETURN()
 
+HRESULT RuleEngine::ObserveElementBounds(ElementHandle handle, BoundsCallback callback,
+                                         std::shared_ptr<void>& token) noexcept
+try
+{
+    RETURN_HR_IF(E_INVALIDARG, !handle || !callback || token);
+    const auto node = m_impl->tree.mirror.Find(handle);
+    RETURN_HR_IF(E_NOT_SET, !node);
+    token = m_impl->writer->Observe(*node, std::move(callback));
+    return token ? S_OK : E_NOINTERFACE;
+}
+CATCH_RETURN()
+
 HRESULT RuleEngine::RemoveRuleSet(std::string_view owner) noexcept
 {
     return RemoveRuleSet(owner, {});

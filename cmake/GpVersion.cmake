@@ -61,6 +61,9 @@ function(gp_setup_version_target)
     add_library(gp_build_version INTERFACE)
     add_library(gp::build_version ALIAS gp_build_version)
     target_include_directories(gp_build_version INTERFACE "${_generated_dir}")
+    # Ninja 可能无法识别本地化的 MSVC /showIncludes 输出。让构建号直接参与编译命令，
+    # 防止增量打包仅更新 RC 资源，而宿主、加载器和安装操作仍按上一版运行。
+    target_compile_definitions(gp_build_version INTERFACE GP_VERSION_BUILD=${GP_VERSION_BUILD})
 
     set_property(GLOBAL APPEND PROPERTY GP_ALL_TARGETS "gp_build_version")
 endfunction()

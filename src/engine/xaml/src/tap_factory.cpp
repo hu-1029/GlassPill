@@ -1,10 +1,12 @@
 #include <gp/base/core/scope.h>
 #include <gp/base/log/log.h>
+#include <gp/engine/runtime/startup_timing.h>
 #include <gp/engine/safety/guarded_call.h>
 #include <gp/engine/xaml/tap_factory.h>
 
 #include "property_writer.h"
 #include "resolve_element.h"
+#include "tree_relay.h"
 #include "tree_session.h"
 
 #include <wil/result.h>
@@ -18,15 +20,6 @@
 #include <utility>
 #include <xamlom.h>
 
-namespace winrt
-{
-// 经典 COM 的派生接口共用一张虚表，但两个 IID 都必须可查询。
-template <> bool is_guid_of<IVisualTreeServiceCallback2>(guid const& id) noexcept
-{
-    return is_guid_of<IVisualTreeServiceCallback2, IVisualTreeServiceCallback>(id);
-}
-} // namespace winrt
-
 namespace gp::engine::xaml::detail
 {
 struct Site
@@ -34,7 +27,7 @@ struct Site
     winrt::com_ptr<IAgileReference> reference;
 };
 
-HRESULT ResolveElement(ElementHandle handle, IInspectable** result) noexcept
+HRESULT ResolveElement(ElementHandle handle, ::IInspectable** result) noexcept
 {
     RETURN_HR_IF(E_POINTER, !result);
     *result = nullptr;
@@ -70,31 +63,93 @@ HRESULT Listen(const std::shared_ptr<TreeSession>& session, IVisualTreeServiceCa
         return S_FALSE;
     }
     // Advise 会同步回放已有树，不能在 SetSite 所在的 UI 线程执行，也不能持锁。
-    const HRESULT adviseHr = service->AdviseVisualTreeChange(callback);
-    session->MarkAdvised(adviseHr);
+    runtime::MarkStartup(runtime::StartupEvent::AdviseBegin);
+    winrt::com_ptr<ITreeRelay> relay;
+    const HRESULT adviseHr = SubscribeTree(
+        callback, relay, [&](auto* observer) { return service->AdviseVisualTreeChange(observer); },
+        [service](auto* observer) { return service->UnadviseVisualTreeChange(observer); },
+        [site](InstanceHandle handle, ::IInspectable** target) -> HRESULT {
+            winrt::com_ptr<IXamlDiagnostics> diagnostics;
+            RETURN_IF_FAILED(site->reference->Resolve(__uuidof(IXamlDiagnostics), diagnostics.put_void()));
+            return diagnostics->GetIInspectableFromHandle(handle, target);
+        });
+    runtime::MarkStartup(runtime::StartupEvent::AdviseEnd);
+    GP_LOG_INFO("xaml", "visual tree subscription: hr=0x{:08X} reused={}", static_cast<DWORD>(adviseHr),
+                adviseHr == S_FALSE);
+    session->MarkAdvised(SUCCEEDED(adviseHr) ? S_OK : adviseHr);
     RETURN_IF_FAILED(adviseHr);
     // Detach 可以早于 Advise 返回。原子等待没有轮询，撤销始终在同一 MTA 且仅执行一次。
     session->WaitForClose();
-    return service->UnadviseVisualTreeChange(callback);
+    const HRESULT hr = session->ForUpgrade() ? relay->Suspend() : relay->Stop();
+    GP_LOG_INFO("xaml", "visual tree {} completed: 0x{:08X}", session->ForUpgrade() ? "handoff" : "unsubscribe",
+                static_cast<DWORD>(hr));
+    return hr;
 }
 
-struct Tap : winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCallback2>
+// MSVC 的原子弱引用要求双指针对齐。Tap 是进程内实现对象，尾部填充不参与 COM 接口布局。
+#pragma warning(push)
+#pragma warning(disable : 4324)
+struct Tap : winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCallback2, IElementSink>
 {
-    explicit Tap(const std::shared_ptr<TreeSession>& session) : m_session(session) {}
+    Tap(const std::shared_ptr<TreeSession>& session, const std::shared_ptr<ExternalConnection>& connection)
+        : m_session(session), m_connection(connection)
+    {
+    }
+
+    HRESULT Connect(const std::shared_ptr<TreeSession>& session, const std::shared_ptr<Site>& binding)
+    {
+        {
+            const std::lock_guard lock(m_mutex);
+            if (m_revoked || session->Bind(binding) != S_OK)
+            {
+                return S_OK;
+            }
+            m_session.store(session);
+            m_bound.store(true);
+        }
+        runtime::MarkStartup(runtime::StartupEvent::SiteBound);
+        // 工作者持有 TAP 强引用直到 Unadvise 完成，TAP 仅弱引用会话，避免形成闭环。
+        try
+        {
+            std::thread([session, tap = get_strong()]() noexcept {
+                const HRESULT hr = safety::GuardedCall("xaml.listen", [&] {
+                    return Listen(session, static_cast<IVisualTreeServiceCallback2*>(tap.get()));
+                });
+                if (FAILED(hr))
+                {
+                    GP_LOG_WARN("xaml", "Visual tree subscription failed: 0x{:08X}", static_cast<DWORD>(hr));
+                }
+                session->Close();
+                session->ListenerExited(hr);
+            }).detach();
+        }
+        catch (...)
+        {
+            session->Close();
+            session->ListenerExited(S_OK);
+            throw;
+        }
+        return S_OK;
+    }
 
     HRESULT STDMETHODCALLTYPE SetSite(IUnknown* site) noexcept override
     {
-        const auto session = m_session.lock();
-        if (!session || session->Closed())
-        {
-            return S_OK;
-        }
         if (!site)
         {
-            if (m_bound.exchange(false))
+            {
+                const std::lock_guard lock(m_mutex);
+                m_revoked = true;
+            }
+            if (const auto session = m_session.load().lock(); session && m_bound.exchange(false))
             {
                 session->Close();
             }
+            return S_OK;
+        }
+        const auto session = m_session.load().lock();
+        const auto connection = m_connection.lock();
+        if ((!session && !connection) || (session && session->Closed()))
+        {
             return S_OK;
         }
         return safety::GuardedCall("xaml.set_site", [&]() -> HRESULT {
@@ -106,31 +161,14 @@ struct Tap : winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCallback2
             auto binding = std::make_shared<Site>();
             RETURN_IF_FAILED(::RoGetAgileReference(AGILEREFERENCE_DEFAULT, __uuidof(IVisualTreeService3), service.get(),
                                                    binding->reference.put()));
-            if (session->Bind(binding) != S_OK)
+            if (connection)
             {
-                return S_OK;
+                // 只跨线程传递敏捷引用。即便 SetSite 先到，也无需发起第二次诊断连接。
+                const auto hr = connection->Subscribe(
+                    [tap = get_strong(), binding](const auto& target) { return tap->Connect(target, binding); });
+                return FAILED(hr) ? hr : S_OK;
             }
-            m_bound.store(true);
-            // 工作者持有 TAP 强引用直到 Unadvise 完成，TAP 仅弱引用会话，避免形成闭环。
-            try
-            {
-                std::thread([session, tap = get_strong()]() noexcept {
-                    const HRESULT hr = safety::GuardedCall("xaml.listen", [&] {
-                        return Listen(session, static_cast<IVisualTreeServiceCallback2*>(tap.get()));
-                    });
-                    if (FAILED(hr))
-                    {
-                        GP_LOG_WARN("xaml", "Visual tree subscription failed: 0x{:08X}", static_cast<DWORD>(hr));
-                    }
-                    session->Close();
-                }).detach();
-            }
-            catch (...)
-            {
-                session->Close();
-                throw;
-            }
-            return S_OK;
+            return Connect(session, binding);
         });
     }
 
@@ -138,7 +176,7 @@ struct Tap : winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCallback2
     {
         RETURN_HR_IF(E_POINTER, !result);
         *result = nullptr;
-        const auto session = m_session.lock();
+        const auto session = m_session.load().lock();
         const auto binding = session && m_bound.load() ? session->GetSite() : nullptr;
         RETURN_HR_IF(E_FAIL, !binding);
         return safety::GuardedCall("xaml.get_site", [&] { return binding->reference->Resolve(iid, result); });
@@ -147,7 +185,19 @@ struct Tap : winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCallback2
     HRESULT STDMETHODCALLTYPE OnVisualTreeChange(ParentChildRelation relation, VisualElement element,
                                                  VisualMutationType mutation) noexcept override
     {
-        const auto session = m_session.lock();
+        return HandleChange(relation, element, mutation, nullptr);
+    }
+
+    HRESULT STDMETHODCALLTYPE OnAdd(ParentChildRelation relation, VisualElement element,
+                                    ::IInspectable* target) noexcept override
+    {
+        return HandleChange(relation, element, VisualMutationType::Add, target);
+    }
+
+    HRESULT HandleChange(ParentChildRelation relation, VisualElement element, VisualMutationType mutation,
+                         ::IInspectable* target) noexcept
+    {
+        const auto session = m_session.load().lock();
         if (!m_bound.load() || !session || session->Closed())
         {
             return S_OK;
@@ -160,6 +210,7 @@ struct Tap : winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCallback2
             node.threadId = ::GetCurrentThreadId();
             if (mutation == VisualMutationType::Add)
             {
+                runtime::MarkStartup(runtime::StartupEvent::FirstAdd);
                 node.parent = relation.Parent;
                 if (element.Type)
                 {
@@ -169,7 +220,7 @@ struct Tap : winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCallback2
                 {
                     node.name.assign(element.Name, ::SysStringLen(element.Name));
                 }
-                CaptureElementContext(node);
+                CaptureElementContext(node, target);
                 const auto index = node.parent ? std::optional<uint32_t>(relation.ChildIndex) : std::nullopt;
                 RETURN_IF_FAILED(session->Post(TreeChange::Kind::Add, std::move(node), index));
             }
@@ -187,19 +238,27 @@ struct Tap : winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCallback2
     }
 
   private:
-    std::weak_ptr<TreeSession> m_session;
+    std::atomic<std::weak_ptr<TreeSession>> m_session;
+    std::weak_ptr<ExternalConnection> m_connection;
+    std::mutex m_mutex;
+    bool m_revoked = false;
     std::atomic<bool> m_bound{false};
 };
+#pragma warning(pop)
+static_assert(alignof(Tap) >= alignof(std::atomic<std::weak_ptr<TreeSession>>));
 
 struct TapFactory : winrt::implements<TapFactory, IClassFactory>
 {
+    explicit TapFactory(std::shared_ptr<ExternalConnection> connection) : m_connection(std::move(connection)) {}
+    std::shared_ptr<ExternalConnection> m_connection;
+
     HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* outer, REFIID iid, void** result) noexcept override
     {
         RETURN_HR_IF(E_POINTER, !result);
         *result = nullptr;
         RETURN_HR_IF(CLASS_E_NOAGGREGATION, outer != nullptr);
         return safety::GuardedCall("xaml.create_tap", [&] {
-            auto tap = winrt::make_self<Tap>(CurrentSession());
+            auto tap = winrt::make_self<Tap>(m_connection ? nullptr : CurrentSession(), m_connection);
             return static_cast<IObjectWithSite*>(tap.get())->QueryInterface(iid, result);
         });
     }
@@ -222,12 +281,12 @@ struct TapFactory : winrt::implements<TapFactory, IClassFactory>
 
 namespace gp::engine::xaml
 {
-HRESULT CreateTapClassFactory(REFIID iid, void** result) noexcept
+HRESULT CreateTapClassFactory(REFIID iid, void** result, const std::shared_ptr<ExternalConnection>& connection) noexcept
 {
     RETURN_HR_IF(E_POINTER, !result);
     *result = nullptr;
     return safety::GuardedCall("xaml.factory", [&] {
-        auto factory = winrt::make_self<detail::TapFactory>();
+        auto factory = winrt::make_self<detail::TapFactory>(connection);
         return static_cast<IClassFactory*>(factory.get())->QueryInterface(iid, result);
     });
 }

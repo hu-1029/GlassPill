@@ -1,3 +1,5 @@
+#include <gp/engine/runtime/unload_scope.h>
+
 #include "transition.h"
 #include "ui_dispatcher.h"
 
@@ -12,6 +14,7 @@ namespace
 {
 using namespace gp::engine::xaml;
 using detail::UiDispatcher;
+using gp::engine::runtime::UnloadScope;
 using namespace std::chrono_literals;
 
 struct FakeQueue
@@ -83,6 +86,60 @@ TEST(UiDispatcherTest, ClosedQueueDropsTasksAndThreadIdReuseDoesNotRedirectOldEl
     ASSERT_EQ(S_OK, current->RunOn(7, [&] { ++calls; }));
     replacement.Drain();
     EXPECT_EQ(1, calls);
+}
+
+TEST(UiDispatcherTest, UnloadWaitsForEveryQueueIncludingAlreadyPostedBatch)
+{
+    FakeQueue first;
+    FakeQueue second;
+    auto a = first.Bind(1);
+    auto b = second.Bind(2);
+    int writes = 0;
+    HRESULT result = E_PENDING;
+    ASSERT_EQ(S_OK, a->RunOn(1, [&] { ++writes; }));
+    {
+        UnloadScope scope([&](HRESULT hr) { result = hr; });
+        EXPECT_TRUE(UnloadScope::Active());
+        ASSERT_EQ(S_OK, a->RunOn(1, [&] { ++writes; }));
+        ASSERT_EQ(S_OK, b->RunOn(2, [&] { ++writes; }));
+        ASSERT_EQ(1U, first.posted.size());
+    }
+    EXPECT_FALSE(UnloadScope::Active());
+    second.Drain();
+    EXPECT_EQ(E_PENDING, result);
+    first.Drain();
+    EXPECT_EQ(3, writes);
+    EXPECT_EQ(S_OK, result);
+}
+
+TEST(UiDispatcherTest, UnloadRejectsClosedDroppedAndFaultingRestores)
+{
+    FakeQueue queue;
+    auto target = queue.Bind(3);
+    HRESULT result = E_PENDING;
+    {
+        UnloadScope scope([&](HRESULT hr) { result = hr; });
+        ASSERT_EQ(S_OK, target->RunOn(3, [] {}));
+    }
+    queue.posted.clear();
+    EXPECT_EQ(RO_E_CLOSED, result);
+    result = E_PENDING;
+    {
+        UnloadScope scope([&](HRESULT hr) { result = hr; });
+        queue.closed = true;
+        ASSERT_EQ(RO_E_CLOSED, target->RunOn(3, [] {}));
+    }
+    EXPECT_EQ(RO_E_CLOSED, result);
+    result = E_PENDING;
+    {
+        UnloadScope scope([&](HRESULT hr) { result = hr; });
+        queue.closed = false;
+        ASSERT_EQ(S_OK, target->RunOn(3, [] { throw std::bad_alloc(); }));
+        queue.Drain();
+        EXPECT_EQ(E_PENDING, result);
+    }
+    EXPECT_TRUE(FAILED(result));
+    EXPECT_NE(E_PENDING, result);
 }
 
 TEST(TransitionTest, DurationUsesWideHundredNanosecondTicks)

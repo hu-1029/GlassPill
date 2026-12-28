@@ -3,6 +3,8 @@
 #include <gp/base/core/scope.h>
 #include <gp/base/core/strings.h>
 #include <gp/engine/runtime/engine_thread.h>
+#include <gp/engine/runtime/startup_timing.h>
+#include <gp/engine/runtime/unload_scope.h>
 #include <gp/engine/shell/taskbar_locator.h>
 #include <gp/engine/xaml/element_backdrop.h>
 #include <gp/engine/xaml/xaml_host.h>
@@ -75,7 +77,7 @@ const Host* ResolveHost(const xaml::ElementMirror& mirror, ElementHandle element
     return result;
 }
 
-Actions ElementActions(Part part, const Appearance& appearance, bool hovered)
+Actions ElementActions(Part part, const Appearance& appearance, bool hovered, bool embedded)
 {
     const bool capsule = appearance.shape != TaskbarShape::FullWidth;
     if ((appearance.phase == Phase::Restore || appearance.phase == Phase::Cover ||
@@ -93,6 +95,10 @@ Actions ElementActions(Part part, const Appearance& appearance, bool hovered)
         }
         if (part == Part::Tray)
         {
+            if (embedded)
+            {
+                return {{PropertyId::Opacity, 1.0}};
+            }
             return {{PropertyId::Margin, xaml::Thickness{}}, {PropertyId::Opacity, 1.0}};
         }
     }
@@ -110,7 +116,12 @@ Actions ElementActions(Part part, const Appearance& appearance, bool hovered)
         return {};
     }
     const double gap = appearance.metrics.floatMargin;
-    Actions actions{{PropertyId::Margin, xaml::Thickness{0, 0, 0, gap}}};
+    Actions actions;
+    // 内嵌托盘随图标容器一起上移，重复写入 Margin 会产生两倍悬浮间距。
+    if (!embedded)
+    {
+        actions.push_back({PropertyId::Margin, xaml::Thickness{0, 0, 0, gap}});
+    }
     if (part == Part::Tray)
     {
         const bool visible = appearance.shape == TaskbarShape::SegmentedCapsule || hovered;
@@ -185,7 +196,8 @@ bool PreHide(std::wstring_view id, const TransparencySettings& settings) noexcep
     const bool capsule = settings.shape != TaskbarShape::FullWidth;
     const auto desktop = settings.EffectFor(contracts::settings::TaskbarState::Desktop);
     return (id == rules::kRuleIdBackgroundFill && (capsule || desktop.type != TaskbarEffect::SystemDefault)) ||
-           (id == rules::kRuleIdBackgroundStroke && (capsule || settings.hideBorder));
+           ((id == rules::kRuleIdBackgroundStroke || id == rules::kRuleIdScreenEdgeStroke) &&
+            (capsule || settings.hideBorder));
 }
 
 Part Identify(std::wstring_view id) noexcept
@@ -194,7 +206,7 @@ Part Identify(std::wstring_view id) noexcept
     {
         return Part::Fill;
     }
-    if (id == rules::kRuleIdBackgroundStroke)
+    if ((id == rules::kRuleIdBackgroundStroke || id == rules::kRuleIdScreenEdgeStroke))
     {
         return Part::Stroke;
     }
@@ -260,10 +272,15 @@ struct Entry
     std::wstring id;
     Part part;
     Host host;
+    ElementHandle container = 0;
     RECT content{};
     RECT rendered{};
     bool hovered = false;
     bool failed = false;
+    bool removed = false;
+    bool ready = false;
+    std::shared_ptr<void> bounds;
+    uint64_t boundsGeneration = 0;
     EngineThread::TimerId hide = 0;
     std::unique_ptr<xaml::ElementBackdrop> backdrop;
     uint64_t generation = 0;
@@ -283,16 +300,17 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
     EngineThread::TimerId check = 0;
     std::map<ElementHandle, Entry> entries;
     std::map<HMONITOR, Appearance> overrides;
-    std::map<ElementHandle, RECT> measurements;
     std::mutex dispatch;
     bool stopped = false;
     bool queued = false;
+    bool waitingForRules = false;
+    bool otherFailure = false;
     uint64_t nextGeneration = 0;
 
     State(engine::runtime::FeatureContext& ctx, AccentController& controller, xaml::XamlHost& source,
-          xaml::RuleEngine& rulesEngine, HostEnumerator enumerate)
+          xaml::RuleEngine& rulesEngine, HostEnumerator enumerate, const TransparencySettings& initialSettings)
         : context(ctx), accent(controller), host(source), engine(rulesEngine), thread(source.Engine()),
-          enumerateHosts(enumerate ? enumerate : EnumerateHosts), settings(LoadSettings(ctx.Config()))
+          enumerateHosts(enumerate ? enumerate : EnumerateHosts), settings(initialSettings)
     {
     }
 
@@ -457,7 +475,7 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         entry.hovered = inside;
         if (appearance.shape == TaskbarShape::CapsuleDock)
         {
-            const auto actions = detail::ElementActions(entry.part, appearance, inside);
+            const auto actions = detail::ElementActions(entry.part, appearance, inside, entry.container != 0);
             (void)engine.SetElementValues(entry.owner, entry.id, handle, actions, appearance.transition);
             const xaml::PropertyAction opacity[]{{PropertyId::Opacity, inside ? 1.0 : 0.0}};
             (void)entry.backdrop->Update(opacity, appearance.transition);
@@ -481,6 +499,35 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         entry.generation = 0;
     }
 
+    void ReportFailure(HRESULT hr) noexcept
+    {
+        otherFailure = true;
+        waitingForRules = false;
+        context.ReportStatus(FeatureStatus::Degraded, hr);
+    }
+
+    void RecoverIfReady()
+    {
+        if (!waitingForRules || FAILED(accent.DegradedReason()))
+        {
+            return;
+        }
+        // 主备规则共享 ID。未解析宿主的命中、已移除元素和仍在等待 UI 创建的衬底都不能解除降级。
+        for (const auto& rule : rules::GetTaskbarRulesForBuild(context.Os().build))
+        {
+            if (std::ranges::none_of(entries, [&](const auto& item) {
+                    const auto& entry = item.second;
+                    return entry.id == rule.id && !entry.removed && entry.ready;
+                }))
+            {
+                return;
+            }
+        }
+        waitingForRules = false;
+        context.LogInfo("All required taskbar rules matched after startup");
+        context.ReportStatus(FeatureStatus::Running, S_OK);
+    }
+
     void Unavailable(ElementHandle handle, HRESULT hr)
     {
         auto& entry = entries.at(handle);
@@ -490,7 +537,7 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         (void)engine.SetElementValues(entry.owner, entry.id, handle, {});
         Sync(entry.host);
         context.LogWarn("XAML element {} unavailable: 0x{:08X}", handle, static_cast<DWORD>(hr));
-        context.ReportStatus(FeatureStatus::Degraded, hr);
+        ReportFailure(hr);
     }
 
     HRESULT Render(ElementHandle handle, Entry& entry, TransitionSpec transition)
@@ -498,21 +545,26 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         entry.failed = false;
         auto appearance = Current(entry.host.monitor);
         appearance.transition = transition;
-        const auto actions = detail::ElementActions(entry.part, appearance, entry.hovered);
+        const auto actions = detail::ElementActions(entry.part, appearance, entry.hovered, entry.container != 0);
         RETURN_IF_FAILED(engine.SetElementValues(entry.owner, entry.id, handle, actions, appearance.transition));
         if (entry.part == Part::Fill || entry.part == Part::Stroke)
         {
+            entry.ready = true;
             return S_OK;
         }
         if (appearance.shape == TaskbarShape::FullWidth && appearance.phase != Phase::Expand)
         {
             Clear(entry, appearance.transition);
+            entry.ready = true;
             return S_OK;
         }
         if (!entry.backdrop)
         {
+            entry.ready = false;
             const auto node = host.Mirror().Find(handle);
             RETURN_HR_IF(E_NOT_SET, !node);
+            const auto container = entry.container ? host.Mirror().Find(entry.container) : std::nullopt;
+            RETURN_HR_IF(E_NOT_SET, entry.container && !container);
             auto backdrop = std::make_unique<xaml::ElementBackdrop>();
             const auto generation = ++nextGeneration;
             auto weak = weak_from_this();
@@ -537,6 +589,11 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
                             {
                                 item->second.rendered = rect;
                                 current.Sync(item->second.host);
+                                if (!item->second.ready)
+                                {
+                                    item->second.ready = true;
+                                    current.RecoverIfReady();
+                                }
                             }
                         });
                     }
@@ -553,7 +610,8 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
                             }
                         });
                     }
-                }));
+                },
+                container ? &*container : nullptr));
             entry.generation = generation;
             entry.backdrop = std::move(backdrop);
             // 仅首次创建衬底时设定全宽起点。反向动画由属性写入器从当前值接续。
@@ -568,14 +626,36 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         return S_OK;
     }
 
-    void Measure(ElementHandle handle, RECT rect)
+    HRESULT UpdateBoundsWatch(ElementHandle handle, Entry& entry)
     {
-        if (!host.Mirror().Find(handle))
+        // 只监听最终接管的图标区和托盘。胶囊暂时展开时继续测量，便于还原时从最新尺寸收拢。
+        if (settings.shape == TaskbarShape::FullWidth)
         {
-            return;
+            entry.bounds.reset();
+            entry.boundsGeneration = 0;
+            return S_OK;
         }
-        measurements[handle] = rect;
-        if (const auto it = entries.find(handle); it != entries.end())
+        if (entry.bounds || (entry.part != Part::Icons && entry.part != Part::Tray))
+        {
+            return S_OK;
+        }
+        entry.content = {};
+        const auto generation = ++nextGeneration;
+        entry.boundsGeneration = generation;
+        return engine.ObserveElementBounds(
+            handle,
+            [weak = weak_from_this(), generation](ElementHandle id, RECT rect) {
+                if (auto state = weak.lock())
+                {
+                    state->Post([=](State& current) { current.Measure(id, generation, rect); });
+                }
+            },
+            entry.bounds);
+    }
+
+    void Measure(ElementHandle handle, uint64_t generation, RECT rect)
+    {
+        if (const auto it = entries.find(handle); it != entries.end() && it->second.boundsGeneration == generation)
         {
             auto& entry = it->second;
             if (!::EqualRect(&entry.content, &rect))
@@ -620,7 +700,7 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
                     const auto target = detail::ResolveHost(host.Mirror(), handle, hosts);
                     if (!target || (!target->primary && !settings.applyToSecondary) ||
                         std::ranges::any_of(matches, [&](const auto& item) {
-                            return item.second.host.window == target->window && item.second.part == part;
+                            return item.second.host.window == target->window && item.second.id == stat.id;
                         }))
                     {
                         // 早期 Add 可先于窗口枚举。未进入 entries 的预写也必须在失去接管资格时撤销。
@@ -640,19 +720,44 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
             }
         }
 
+        // 只借用同一任务栏已匹配的图标容器，不能向 ContentPresenter 或虚拟化列表中插入子项。
+        for (auto& [handle, match] : matches)
+        {
+            if (match.part != Part::Tray)
+            {
+                continue;
+            }
+            for (const auto parent : host.Mirror().Ancestors(handle))
+            {
+                const auto it = matches.find(parent);
+                if (it != matches.end() && it->second.part == Part::Icons &&
+                    it->second.host.window == match.host.window)
+                {
+                    match.container = parent;
+                    break;
+                }
+            }
+        }
+
         std::map<HWND, Host> dirty;
         for (auto current = entries.begin(); current != entries.end();)
         {
             auto& [handle, entry] = *current;
             const auto match = matches.find(handle);
-            if (match != matches.end() && match->second.owner == entry.owner &&
-                match->second.host.island == entry.host.island && match->second.host.monitor == entry.host.monitor)
+            if (!entry.removed && match != matches.end() && match->second.owner == entry.owner &&
+                match->second.id == entry.id && match->second.container == entry.container &&
+                match->second.host.window == entry.host.window && match->second.host.island == entry.host.island &&
+                match->second.host.monitor == entry.host.monitor)
             {
                 ++current;
                 continue;
             }
             Clear(entry, {});
-            (void)engine.SetElementValues(entry.owner, entry.id, handle, {}, {settings.transitionMs});
+            // Remove 已由 RuleStore 撤销。旧元素的迟到清理不能改写复用该句柄的新元素。
+            if (!entry.removed)
+            {
+                (void)engine.SetElementValues(entry.owner, entry.id, handle, {}, {settings.transitionMs});
+            }
             dirty[entry.host.window] = entry.host;
             current = entries.erase(current);
         }
@@ -661,11 +766,13 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         {
             auto [it, added] = entries.try_emplace(handle, std::move(match));
             auto& entry = it->second;
-            if (added)
+            if (added || settingsChanged || (force && (!only || only == entry.host.monitor)))
             {
-                if (const auto saved = measurements.find(handle); saved != measurements.end())
+                const auto hr = UpdateBoundsWatch(handle, entry);
+                if (FAILED(hr))
                 {
-                    entry.content = saved->second;
+                    Unavailable(handle, hr);
+                    continue;
                 }
             }
             // 已有显示器的形态和材质由过渡编排交接，尚无覆盖的元素直接跟随桌面设置。
@@ -674,7 +781,11 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
                  (entry.part == Part::Stroke || (entry.part == Part::Fill && !overrides.contains(entry.host.monitor)))))
             {
                 const auto hr = Render(handle, entry, added ? TransitionSpec{} : transition);
-                if (FAILED(hr) && hr != E_NOT_SET)
+                if (hr == E_NOT_SET)
+                {
+                    entry.ready = false;
+                }
+                else if (FAILED(hr))
                 {
                     Unavailable(handle, hr);
                 }
@@ -689,17 +800,22 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
                 Sync(target);
             }
         }
+        RecoverIfReady();
     }
 
     void QueueRefresh(const xaml::TreeChange& change)
     {
         if (change.kind == xaml::TreeChange::Kind::Remove)
         {
-            measurements.erase(change.handle);
-            if (!entries.contains(change.handle))
+            const auto it = entries.find(change.handle);
+            if (it == entries.end())
             {
                 return;
             }
+            it->second.removed = true;
+            it->second.bounds.reset();
+            it->second.boundsGeneration = 0;
+            it->second.generation = 0;
         }
         if (!queued)
         {
@@ -729,8 +845,9 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
                 degraded = true;
             }
         }
-        if (degraded)
+        if (degraded && !otherFailure && SUCCEEDED(accent.DegradedReason()))
         {
+            waitingForRules = true;
             context.ReportStatus(FeatureStatus::Degraded, HRESULT_FROM_WIN32(ERROR_NOT_FOUND));
         }
     }
@@ -755,10 +872,23 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         RETURN_HR_IF(E_FAIL, !subscription);
         const auto& fallback = rules::GetFallbackSelectorsForBuild(build);
         const std::array selectors{fallback.backgroundFill, fallback.backgroundStroke, fallback.iconContainer,
-                                   fallback.systemTray};
+                                   fallback.systemTray, fallback.screenEdgeStroke};
         std::vector<xaml::ElementRule> group(definitions.begin(), definitions.end());
         for (auto& rule : group)
         {
+            if (rule.id == rules::kRuleIdBackgroundFill)
+            {
+                rule.onMatched = []() noexcept {
+                    engine::runtime::MarkStartup(engine::runtime::StartupEvent::BackgroundMatch);
+                };
+                rule.onWritten = [](PropertyId property, const xaml::PropertyValue& value) noexcept {
+                    const auto opacity = std::get_if<double>(&value);
+                    if (property == PropertyId::Opacity && opacity && *opacity == 0.0)
+                    {
+                        engine::runtime::MarkStartup(engine::runtime::StartupEvent::BackgroundWrite);
+                    }
+                };
+            }
             if (!PreHide(rule.id, settings))
             {
                 rule.actions = {};
@@ -768,27 +898,29 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         {
             if (owner == kFallback)
             {
+                std::vector<xaml::ElementRule> alternatives;
                 for (size_t i = 0; i < group.size(); ++i)
                 {
-                    group[i].selector = selectors.at(i);
+                    if (group[i].selector == selectors.at(i))
+                    {
+                        continue;
+                    }
+                    auto& rule = alternatives.emplace_back(group[i]);
+                    rule.selector = selectors.at(i);
+                    rule.onMatched = nullptr;
                     // 宽泛选择器只能收集命中。与主规则同时命中时不能再压入一层隐藏动作。
-                    group[i].actions = {};
+                    rule.actions = {};
+                }
+                group = std::move(alternatives);
+                if (group.empty())
+                {
+                    continue;
                 }
             }
             RETURN_IF_FAILED(engine.ApplyRuleSet(owner, group));
-            for (const auto& rule : group)
+            if (owner == kOwner)
             {
-                const auto part = Identify(rule.id);
-                if (part == Part::Icons || part == Part::Tray)
-                {
-                    RETURN_IF_FAILED(engine.ObserveElementBounds(
-                        owner, rule.selector, [weak = weak_from_this()](ElementHandle handle, RECT rect) {
-                            if (auto state = weak.lock())
-                            {
-                                state->Post([handle, rect](State& current) { current.Measure(handle, rect); });
-                            }
-                        }));
-                }
+                engine::runtime::MarkStartup(engine::runtime::StartupEvent::BackgroundRules);
             }
         }
         check = thread.PostDelayed(
@@ -815,9 +947,11 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         {
             (void)thread.Cancel(check);
         }
-        const TransitionSpec transition{settings.transitionMs};
+        // 卸载回执必须对应最终原值，不能在队列内再启动一段异步动画。
+        const TransitionSpec transition{engine::runtime::UnloadScope::Active() ? 0U : settings.transitionMs};
         for (auto& [handle, entry] : entries)
         {
+            entry.bounds.reset();
             Clear(entry, transition);
         }
         (void)engine.RemoveRuleSet(kFallback, transition);
@@ -830,7 +964,7 @@ XamlBackground::~XamlBackground() noexcept
     Stop();
 }
 
-HRESULT XamlBackground::Start(engine::runtime::FeatureContext& context) noexcept
+HRESULT XamlBackground::Start(engine::runtime::FeatureContext& context, const TransparencySettings& settings) noexcept
 try
 {
     if (m_state)
@@ -848,7 +982,7 @@ try
         context.ReportStatus(FeatureStatus::Degraded, m_degradedHr);
         return S_FALSE;
     }
-    auto state = std::make_shared<State>(context, m_accent, *host, *engine, m_enumerate);
+    auto state = std::make_shared<State>(context, m_accent, *host, *engine, m_enumerate, settings);
     auto rollback = base::core::MakeScopeExit([&]() noexcept { state->Stop(); });
     const auto hr = state->Start();
     if (FAILED(hr))
@@ -882,7 +1016,8 @@ try
         // 不重新注册规则，保留已接管元素的原始本地值和当前动画。
         for (const auto& rule : rules::GetTaskbarRulesForBuild(m_state->context.Os().build))
         {
-            if (rule.id == rules::kRuleIdBackgroundFill || rule.id == rules::kRuleIdBackgroundStroke)
+            if (rule.id == rules::kRuleIdBackgroundFill ||
+                (rule.id == rules::kRuleIdBackgroundStroke || rule.id == rules::kRuleIdScreenEdgeStroke))
             {
                 const auto actions =
                     PreHide(rule.id, settings) ? rule.actions : std::span<const xaml::PropertyAction>{};
@@ -902,7 +1037,7 @@ try
 }
 catch (...)
 {
-    m_state->context.ReportStatus(FeatureStatus::Degraded, wil::ResultFromCaughtException());
+    m_state->ReportFailure(wil::ResultFromCaughtException());
 }
 
 void XamlBackground::Forget(HMONITOR monitor) noexcept

@@ -1,0 +1,53 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <ComponentGroup Id="Application" Directory="INSTALLFOLDER">
+      <Component Id="Host" Bitness="always64">
+        <File Id="HostExe" Source="$(var.BinDir)\GlassPill.exe" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="SOFTWARE\GlassPill\Installer"
+                       Name="Build_$(var.Release)" Type="string" Value="$(var.Build)" />
+      </Component>
+      <Component Id="Loader" Bitness="always64">
+        <?ifdef LegacyLoader ?>
+        <File Id="LoaderDll" Name="GlassLoader.dll" Source="$(var.BinDir)\GlassLoader.dll" KeyPath="yes" />
+        <?else?>
+        <!-- 系统卸载入口可能禁用嵌入 UI。File 表只管理不会被 Explorer 映射的源文件，
+             由 DuplicateFiles 创建运行副本，卸载时在 RemoveDuplicateFiles 之前先暂存。 -->
+        <File Id="LoaderDll" Name="GlassLoader.$(var.Version).bin" Source="$(var.BinDir)\GlassLoader.dll" KeyPath="yes">
+          <CopyFile Id="ActiveLoader" DestinationDirectory="INSTALLFOLDER" DestinationName="GlassLoader.$(var.Version).dll" />
+        </File>
+        <?endif?>
+        <RegistryKey Root="HKLM" Key="SOFTWARE\Classes\CLSID\$(var.LoaderClsid)">
+          <RegistryValue Type="string" Value="GlassPill Loader" />
+          <RegistryKey Key="InprocServer32">
+            <?ifdef LegacyLoader ?>
+            <RegistryValue Type="string" Value="[#LoaderDll]" />
+            <?else?>
+            <RegistryValue Type="string" Value="[INSTALLFOLDER]GlassLoader.$(var.Version).dll" />
+            <?endif?>
+            <RegistryValue Name="ThreadingModel" Type="string" Value="Apartment" />
+          </RegistryKey>
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\ShellServiceObjects\$(var.LoaderClsid)">
+          <RegistryValue Type="string" Value="GlassPill Loader" />
+          <RegistryValue Name="AutoStart" Type="string" Value="" />
+        </RegistryKey>
+      </Component>
+      <Component Id="Settings" Bitness="always64">
+        <File Id="SettingsExe" Source="$(var.BinDir)\GlassPillSettings.exe" KeyPath="yes">
+          <Shortcut Id="SettingsMenu" Directory="ProgramMenuFolder" Name="!(loc.Settings)"
+                    WorkingDirectory="INSTALLFOLDER" Advertise="yes" />
+        </File>
+      </Component>
+    </ComponentGroup>
+
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="DesktopLink">
+        <!-- 快捷方式是可选子功能，通过必装主功能的安装目录定位设置程序，避免跨功能文件引用。 -->
+        <Shortcut Id="SettingsDesktop" Name="!(loc.Settings)" Target="[INSTALLFOLDER]GlassPillSettings.exe"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\GlassPill\Installer" Name="DesktopShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+  </Fragment>
+</Wix>

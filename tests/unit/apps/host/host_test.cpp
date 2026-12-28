@@ -16,8 +16,10 @@
 #include <wil/resource.h>
 
 #include <array>
+#include <atomic>
 #include <objbase.h>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace
@@ -72,6 +74,32 @@ TEST(HostSystemCheckTest, EvaluatesBuildAndAutostartFlagIndependentlyOfHostOs)
 TEST(HostCliTest, ParsesAllSupportedFlagsAndIgnoresUnknownOnes)
 {
     {
+        const wchar_t* prepare[]{L"GlassPill.exe", L"/prepare-uninstall", L"/defer-cleanup"};
+        const auto options = ParseHostCommandLine(3, prepare);
+        EXPECT_EQ(options.action, HostCommandAction::PrepareUninstall);
+        EXPECT_TRUE(options.deferCleanup);
+        EXPECT_FALSE(options.purgeUserData);
+        EXPECT_EQ(MapCliToForwardCommand(options), HostMessageCommand::None);
+        const wchar_t* finish[]{L"GlassPill.exe", L"/finish-uninstall", L"/purge-user-data"};
+        const auto cleanup = ParseHostCommandLine(3, finish);
+        EXPECT_EQ(cleanup.action, HostCommandAction::FinishUninstall);
+        EXPECT_TRUE(cleanup.purgeUserData);
+    }
+    {
+        const std::array<const wchar_t*, 2U> argv = {L"GlassPill.exe", L"/prepare-upgrade"};
+        const auto opts = ParseHostCommandLine(static_cast<int>(argv.size()), argv.data());
+        EXPECT_EQ(opts.action, HostCommandAction::PrepareUpgrade);
+        EXPECT_FALSE(opts.postInstall);
+        EXPECT_EQ(MapCliToForwardCommand(opts), HostMessageCommand::None);
+    }
+    {
+        const std::array<const wchar_t*, 2U> argv = {L"GlassPill.exe", L"/postupgrade"};
+        const auto opts = ParseHostCommandLine(static_cast<int>(argv.size()), argv.data());
+        EXPECT_TRUE(opts.postUpgrade);
+        EXPECT_FALSE(opts.postInstall);
+        EXPECT_EQ(MapCliToForwardCommand(opts), HostMessageCommand::None);
+    }
+    {
         const std::array<const wchar_t*, 1U> argv = {L"GlassPill.exe"};
         const CliOptions opts = ParseHostCommandLine(static_cast<int>(argv.size()), argv.data());
         EXPECT_EQ(opts.action, HostCommandAction::RunNormal);
@@ -84,6 +112,16 @@ TEST(HostCliTest, ParsesAllSupportedFlagsAndIgnoresUnknownOnes)
         const CliOptions opts = ParseHostCommandLine(static_cast<int>(argv.size()), argv.data());
         EXPECT_EQ(opts.action, HostCommandAction::RunNormal);
         EXPECT_TRUE(opts.autostart);
+        EXPECT_FALSE(opts.postInstall);
+        EXPECT_EQ(MapCliToForwardCommand(opts), HostMessageCommand::None);
+    }
+
+    {
+        const std::array<const wchar_t*, 2U> argv = {L"GlassPill.exe", L"/postinstall"};
+        const CliOptions opts = ParseHostCommandLine(static_cast<int>(argv.size()), argv.data());
+        EXPECT_EQ(opts.action, HostCommandAction::RunNormal);
+        EXPECT_FALSE(opts.autostart);
+        EXPECT_TRUE(opts.postInstall);
         EXPECT_EQ(MapCliToForwardCommand(opts), HostMessageCommand::None);
     }
 
@@ -145,6 +183,110 @@ TEST(HostIpcTest, SendHostCommandPublishesSeqLockCommandAndSignalsEvent)
     EXPECT_EQ(eventRes.Value().Wait(1000U), gp::base::ipc::WaitResult::Signaled);
     EXPECT_EQ(stateRes.Value().Get()->host.command, HostCommand::StartAllFeatures);
     EXPECT_EQ(stateRes.Value().Get()->host.commandSeq, 4ULL);
+}
+
+TEST(HostIpcTest, UnregisterWaitsForNewUnloadAcknowledgementAndToleratesAbsentEngine)
+{
+    using gp::apps::host::UnloadCurrentEngine;
+    const std::wstring stateName = L"Local\\GlassPill.HostTest." + MakeUniqueToken();
+    const auto eventName = stateName + L".Command";
+    EXPECT_EQ(S_FALSE, UnloadCurrentEngine(stateName, eventName));
+    auto mapping =
+        gp::base::ipc::SharedSection<SharedStateV1>::CreateOrOpen(stateName, kSharedStateMagic, kSharedStateVersion);
+    auto event = gp::base::ipc::NamedEvent::Create(eventName);
+    ASSERT_TRUE(mapping.Ok());
+    ASSERT_TRUE(event.Ok());
+    auto& state = *mapping.Value().Get();
+    EXPECT_EQ(HRESULT_FROM_WIN32(ERROR_TIMEOUT), UnloadCurrentEngine(stateName, eventName, 0));
+    ASSERT_EQ(gp::base::ipc::WaitResult::Signaled, event.Value().Wait(0));
+    state.engine.status = gp::contracts::ipc::EngineStatus::Running;
+    std::jthread engine([&] {
+        ASSERT_EQ(gp::base::ipc::WaitResult::Signaled, event.Value().Wait(3000));
+        EXPECT_EQ(HostCommand::UnloadEngine, state.host.command);
+        EXPECT_EQ(0U, state.host.hostPid);
+        std::atomic_ref(state.engine.statusSeq).store(1);
+        std::atomic_ref(state.engine.commandAckSeq).store(state.host.commandSeq);
+        std::atomic_ref(state.engine.status).store(gp::contracts::ipc::EngineStatus::NotLoaded);
+        std::atomic_ref(state.engine.statusSeq).store(2);
+    });
+    EXPECT_EQ(S_OK, UnloadCurrentEngine(stateName, eventName));
+    engine.join();
+    std::jthread failedRestore([&] {
+        ASSERT_EQ(gp::base::ipc::WaitResult::Signaled, event.Value().Wait(3000));
+        std::atomic_ref(state.engine.statusSeq).store(3);
+        std::atomic_ref(state.engine.commandAckSeq).store(state.host.commandSeq);
+        std::atomic_ref(state.engine.status).store(gp::contracts::ipc::EngineStatus::Faulted);
+        std::atomic_ref(state.engine.lastError).store(RO_E_CLOSED);
+        std::atomic_ref(state.engine.statusSeq).store(4);
+    });
+    EXPECT_EQ(RO_E_CLOSED, UnloadCurrentEngine(stateName, eventName));
+}
+
+TEST(HostIpcTest, MaintenanceWaitsForStopBeforeRequestingFinalUnload)
+{
+    using gp::apps::host::StopAndUnloadEngine;
+    const std::wstring name = L"Local\\GlassPill.HostTest." + MakeUniqueToken();
+    const auto command = name + L".Command";
+    EXPECT_EQ(S_FALSE, StopAndUnloadEngine(name, command));
+    auto mapping =
+        gp::base::ipc::SharedSection<SharedStateV1>::CreateOrOpen(name, kSharedStateMagic, kSharedStateVersion);
+    auto event = gp::base::ipc::NamedEvent::Create(command);
+    ASSERT_TRUE(mapping.Ok());
+    ASSERT_TRUE(event.Ok());
+    auto& state = *mapping.Value().Get();
+    std::jthread engine([&] {
+        for (const auto expected : {HostCommand::StopAllFeatures, HostCommand::UnloadEngine})
+        {
+            ASSERT_EQ(gp::base::ipc::WaitResult::Signaled, event.Value().Wait(3000));
+            EXPECT_EQ(expected, state.host.command);
+            const auto seq = state.host.commandSeq;
+            EXPECT_GT(seq, state.engine.commandAckSeq);
+            EXPECT_EQ(gp::base::ipc::WaitResult::Timeout, event.Value().Wait(20));
+            std::atomic_ref(state.engine.statusSeq).fetch_add(1);
+            std::atomic_ref(state.engine.commandAckSeq).store(seq);
+            std::atomic_ref(state.engine.status)
+                .store(expected == HostCommand::UnloadEngine ? gp::contracts::ipc::EngineStatus::NotLoaded
+                                                             : gp::contracts::ipc::EngineStatus::Running);
+            std::atomic_ref(state.engine.statusSeq).fetch_add(1);
+        }
+    });
+    EXPECT_EQ(S_OK, StopAndUnloadEngine(name, command));
+}
+
+TEST(HostIpcTest, UpgradeFallsBackToUnloadOnlyForUnknownCommand)
+{
+    using gp::contracts::ipc::EngineStatus;
+    for (const bool legacy : {false, true})
+    {
+        const std::wstring name = L"Local\\GlassPill.HostTest." + MakeUniqueToken();
+        const auto command = name + L".Command";
+        auto mapping =
+            gp::base::ipc::SharedSection<SharedStateV1>::CreateOrOpen(name, kSharedStateMagic, kSharedStateVersion);
+        auto event = gp::base::ipc::NamedEvent::Create(command);
+        ASSERT_TRUE(mapping.Ok());
+        ASSERT_TRUE(event.Ok());
+        auto& state = *mapping.Value().Get();
+        std::jthread engine([&] {
+            for (auto expected :
+                 {HostCommand::StopAllFeatures, HostCommand::UnloadForUpgrade, HostCommand::UnloadEngine})
+            {
+                ASSERT_EQ(gp::base::ipc::WaitResult::Signaled, event.Value().Wait(3000));
+                EXPECT_EQ(expected, state.host.command);
+                const bool unknown = legacy && expected == HostCommand::UnloadForUpgrade;
+                const bool done = !unknown && expected != HostCommand::StopAllFeatures;
+                std::atomic_ref(state.engine.statusSeq).fetch_add(1);
+                std::atomic_ref(state.engine.commandAckSeq).store(state.host.commandSeq);
+                std::atomic_ref(state.engine.lastError).store(unknown ? E_INVALIDARG : S_OK);
+                std::atomic_ref(state.engine.status).store(done ? EngineStatus::NotLoaded : EngineStatus::Running);
+                std::atomic_ref(state.engine.statusSeq).fetch_add(1);
+                if (done)
+                {
+                    break;
+                }
+            }
+        });
+        EXPECT_EQ(S_OK, gp::apps::host::StopAndUnloadEngine(name, command, 3000, true));
+    }
 }
 
 TEST(HostIpcTest, PublishesLifetimeAndReadsOnlyStableEngineSnapshots)

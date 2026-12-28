@@ -1,6 +1,7 @@
 #include "ui_dispatcher.h"
 
 #include <gp/base/log/log.h>
+#include <gp/engine/runtime/unload_scope.h>
 #include <gp/engine/safety/guarded_call.h>
 
 #include <wil/result.h>
@@ -51,6 +52,7 @@ std::shared_ptr<UiDispatcher> UiDispatcher::Bind(DWORD threadId, const void* ide
 HRESULT UiDispatcher::RunOn(DWORD threadId, Task task) noexcept
 try
 {
+    runtime::UnloadScope::Track(task);
     RETURN_HR_IF(RPC_E_WRONG_THREAD, threadId != m_threadId);
     std::shared_ptr<Batch> batch;
     {

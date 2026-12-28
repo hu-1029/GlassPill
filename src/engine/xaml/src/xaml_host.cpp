@@ -3,6 +3,7 @@
 #include <gp/base/os/module.h>
 #include <gp/contracts/ids/ids.h>
 #include <gp/engine/runtime/dll_notification.h>
+#include <gp/engine/runtime/startup_timing.h>
 #include <gp/engine/safety/guarded_call.h>
 #include <gp/engine/xaml/xaml_host.h>
 
@@ -14,7 +15,7 @@
 #include <wil/result.h>
 
 #include <algorithm>
-#include <atomic>
+#include <array>
 #include <string>
 #include <utility>
 #include <xamlom.h>
@@ -23,8 +24,6 @@ namespace gp::engine::xaml
 {
 namespace
 {
-std::atomic<uint64_t> g_nextConnection{1};
-
 // 加载器锁内只比较固定的 ASCII 模块名并投递预建工作项。线程池不持有宿主，也不等待 STA。
 struct AttachRetry
 {
@@ -109,7 +108,6 @@ struct XamlHost::AttachRequest
     decltype(&::InitializeXamlDiagnosticsEx) initialize;
     DWORD pid = ::GetCurrentProcessId();
     std::wstring path;
-    std::wstring name;
 
     AttachRequest(std::shared_ptr<detail::TreeSession> connection, HMODULE xaml)
         : session(std::move(connection)),
@@ -119,7 +117,6 @@ struct XamlHost::AttachRequest
         auto module = base::os::GetModulePath(base::os::GetCurrentModule());
         THROW_IF_FAILED(module.Error());
         path = std::move(module).Value();
-        name = L"GlassPill.Tap." + std::to_wstring(pid) + L"." + std::to_wstring(g_nextConnection.fetch_add(1));
     }
 };
 
@@ -203,7 +200,14 @@ HRESULT XamlHost::Retry(bool expired) noexcept
                 return hooks->InstallGroup(EarlyAttach::kGroup, group);
             },
             [hooks = pending.hooks] { return hooks->UninstallGroup(EarlyAttach::kGroup); },
-            [request = AttachRequest(session, module.get())] { return Attach(request); },
+            [request = AttachRequest(session, module.get())] {
+                const auto hr = Attach(request);
+                if (SUCCEEDED(hr))
+                {
+                    runtime::MarkStartup(runtime::StartupEvent::HookAttach);
+                }
+                return hr;
+            },
             [work = pending.work] { ::SubmitThreadpoolWork(work); });
         m_impl->session = std::move(session);
         pending.timer = pending.engine.PostDelayed(
@@ -223,6 +227,7 @@ HRESULT XamlHost::Retry(bool expired) noexcept
     }
     if (result == S_OK && !m_impl->session->Closed())
     {
+        runtime::FlushStartupTiming();
         m_impl->pending.reset();
         return S_OK;
     }
@@ -251,7 +256,8 @@ try
     {
         return E_NOT_VALID_STATE;
     }
-    const AttachRequest request(std::make_shared<detail::TreeSession>(m_impl->engine, m_impl->tree), xaml.get());
+    // 普通挂入也可能赶上首次 Add。在所属 UI 线程完成预写，避免绕经引擎 STA 再排队回 UI。
+    const AttachRequest request(std::make_shared<detail::TreeSession>(m_impl->engine, m_impl->tree, true), xaml.get());
     m_impl->session = request.session;
     const HRESULT hr = Attach(request);
     if (FAILED(hr))
@@ -260,6 +266,7 @@ try
     }
     else
     {
+        runtime::MarkStartup(runtime::StartupEvent::Attach);
         m_impl->pending.reset();
     }
     return hr;
@@ -272,12 +279,22 @@ HRESULT XamlHost::Attach(const AttachRequest& request) noexcept
     RETURN_HR_IF(E_ABORT, request.session->Closed());
     RETURN_IF_FAILED(detail::PublishSession(request.session));
     return safety::GuardedCall("xaml.attach", [&] {
-        return request.initialize(request.name.c_str(), request.pid, L"", request.path.c_str(),
-                                  contracts::ids::CLSID_GlassXamlTap, nullptr);
+        // 与实机采集工具使用同一组目标端点；进程内不等待、不重试其他错误。
+        HRESULT hr = HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+        for (const auto* endpoint : {L"VisualDiagConnection1", L"VisualDiagConnection2", L"VisualDiagConnection3"})
+        {
+            hr = request.initialize(endpoint, request.pid, L"", request.path.c_str(),
+                                    contracts::ids::CLSID_GlassXamlTap, nullptr);
+            if (hr != HRESULT_FROM_WIN32(ERROR_NOT_FOUND))
+            {
+                break;
+            }
+        }
+        return hr;
     });
 }
 
-HRESULT XamlHost::AttachExternal() noexcept
+HRESULT XamlHost::AttachExternal(const std::shared_ptr<ExternalConnection>& connection) noexcept
 try
 {
     if (m_impl->session && !m_impl->session->Closed())
@@ -285,10 +302,15 @@ try
         return S_FALSE;
     }
 
-    auto session = std::make_shared<detail::TreeSession>(m_impl->engine, m_impl->tree);
+    auto session = std::make_shared<detail::TreeSession>(m_impl->engine, m_impl->tree, false, connection != nullptr);
     RETURN_IF_FAILED(detail::PublishSession(session));
     m_impl->session = std::move(session);
     m_impl->pending.reset();
+    if (connection)
+    {
+        runtime::MarkStartup(runtime::StartupEvent::Attach);
+        return connection->Publish(m_impl->session);
+    }
     return S_OK;
 }
 CATCH_RETURN()
@@ -319,6 +341,7 @@ void XamlHost::Detach() noexcept
     if (auto session = std::exchange(m_impl->session, {}))
     {
         session->Close();
+        session->TrackListener();
     }
     else
     {

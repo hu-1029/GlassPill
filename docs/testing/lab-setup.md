@@ -60,8 +60,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\collect-baseline.ps1
 回到解压目录，从普通用户 PowerShell 选择一种部署方式，接受注册时的 UAC 提示。
 
 ```powershell
-# 复制到 C:\GlassPillTest 并注册，下次 Explorer 启动时加载
+# 复制到 C:\GlassPillTest 并注册，单独验证下次 Explorer 启动时是否加载
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy-test.ps1
+
+# 或在注册成功后，由原普通用户启动常驻宿主
+.\deploy-test.ps1 -StartHost
 
 # 或在注册后立即对当前 Explorer 调用 /inject
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy-test.ps1 -InjectNow
@@ -69,11 +72,40 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy-test.ps1 -Injec
 
 部署会停止本会话的旧宿主和设置中心。若旧 DLL 被占用，先还原快照或执行应急恢复并还原干净环境。按需从 `C:\GlassPillTest` 手动启动 `GlassPill.exe` 和 `GlassPillSettings.exe`。
 
+更新原本在运行的宿主时，建议在当前会话恢复运行，确认成功后再注销。完整部署可选 `-StartHost`，与 `-InjectNow` 互斥。如果已在隔离来宾单独更新了 EXE，可直接从普通用户 PowerShell 运行 `.\start-test-host.ps1 -InstallDir 'C:\GlassPillTest'`，目录应指向实际安装位置。两种方式都不会创建登录任务。重登测试前另行核对当前用户已启用自启且任务路径一致。
+
+新版本的首次启动可能耗时数十秒。脚本等进程创建后再观察 4 秒，若提前退出则报错。输出的 `LaunchToCreateMs` 是发起启动到进程创建的时间，未包含这 4 秒。请另行确认透明效果。用 `HostEntry` 的 `autostart=false` 区分升级后本次启动和后续登录启动。测试首次执行的延迟时，应单列未运行过的新版本。详见[升级重登对照](../research/early-load-timing.md#upgrade-login)。
+
+`RequestedUtc` 与 `CreatedUtc` 可用来和同一来宾的性能报告按 UTC 对齐。`LaunchCallMs` 用单调计时器测量整个启动调用，包含 PowerShell 调用开销。两个系统时间相减对极短间隔不够精确，勿将毫秒级差异当成回归。对照扫描报告时，只统计目标文件在创建前时间窗内的区间并集。参见[首次启动与扫描记录](../research/early-load-timing.md#defender-performance)。
+
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\restart-explorer.ps1
 ```
 
-脚本请求当前任务栏所属的 Explorer 正常退出。`TaskbarReadyMs` 从新 Explorer 进程创建算到首次观测到其 `Shell_TrayWnd` 可见，约每 25 ms 检查一次，默认等 30 秒。该值用于粗测，无法据此判断 XAML 已绘制或首帧无闪烁。若桌面无法恢复，使用上面预留的应急入口。
+脚本先取得旧 Explorer 的进程句柄，再请求正常退出。旧进程退出后，只有桌面和任务栏窗口连续缺失 750 ms，且复查仍未出现时，脚本才尝试启动一次 Explorer。若旧进程滞留，脚本会报错并中止后续测试，不强杀进程。若桌面缺失，按 Ctrl+Shift+Esc 使用上面预留的应急入口。
+
+默认等 30 秒，约每 25 ms 检查一次。若旧进程临近超时才退出，至少留 3 秒供新窗口出现。新任务栏须与桌面窗口同属新 Explorer、可见、与屏幕相交且未被 DWM 隐藏。脚本连续观察同一窗口 2 秒后才返回。`TaskbarReadyMs` 从进程创建算到这段稳定期的起点，不含额外观察时间。`PreviousExplorerPid` 和 `PreviousExitMs` 记录旧进程及退出耗时，`LaunchRequested` 记录脚本是否发起启动。仍需目视核对图标、XAML 内容和首帧。
+
+**S6 性能采样结束后不要自动重启 Explorer。** 保留报告，核对取回的文件，再按测试机的恢复计划回滚。反注册和重启后的桌面恢复应分开验证，详见[性能报告](performance-report.md)。
+
+## B11-S4 首帧采集
+
+只在有干净快照和应急入口的隔离桌面测试。用上面的普通注册方式部署，不加 `-InjectNow`，关闭宿主及其他美化工具。使用单屏、全宽、桌面全透明，保持终端非最大化。先开始录屏，再从普通用户 PowerShell 运行以下命令。首帧闪烁输入 y，无闪烁输入 n，无法判断按回车。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\measure-boot-flash.ps1 -SnapshotConfirmed -AskVisual
+```
+
+两种模式各重启五次，每轮等崩溃保护计数清零。脚本退出时恢复原 EarlyAttachMode，当前 Explorer 沿用最后一轮模式直至下次启动。请保留逐轮 CSV。若使用录屏复核可省略 `-AskVisual`，按轮次补填 Visual。异常断电时请还原快照。
+
+注销重登另测。在干净快照下分别使用默认值和 `HKCU\Software\GlassPill\General\EarlyAttachMode` DWORD 1，手动注销并重新登录，登录后立即运行以下对应的一条命令。该选项只采集当前 Explorer，不会注销或重启。测试后还原快照。
+
+```powershell
+.\measure-boot-flash.ps1 -CurrentLogon ShellServiceObject -AskVisual
+.\measure-boot-flash.ps1 -CurrentLogon XamlHostHook -AskVisual
+```
+
+回传 CSV、测试包版本、显示配置、视觉复核结论和脱敏后的 `[boot]` 行。文件中的时间差只能用于定位问题，不能单独证明首帧透明。
 
 ## 补采 Shell 窗口状态
 

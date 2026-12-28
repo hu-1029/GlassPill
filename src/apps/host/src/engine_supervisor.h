@@ -34,6 +34,7 @@ enum class FallbackAction
 
 struct EngineChanges
 {
+    bool unpublishedForCurrentPid = false;
     bool statusChanged = false;
     std::optional<contracts::ipc::SafeModeReason> safeMode;
     std::vector<std::string> faulted;
@@ -45,11 +46,14 @@ class EngineSupervisor
   public:
     void OnExplorerAppeared(uint32_t pid) noexcept;
     void OnExplorerExited() noexcept;
-    void OnTaskbarCreated(uint64_t now) noexcept;
+    void OnTaskbarCreated(uint64_t now, bool trayVisible = false, bool broadcast = false) noexcept;
+    [[nodiscard]] bool CanRetryOnBridge() const noexcept;
+    [[nodiscard]] bool ShouldDeferTrayIcon(uint64_t now) const noexcept;
+    void OnTaskbarBridge(uint32_t pid, uint64_t now) noexcept;
     EngineChanges OnEngineStatus(const contracts::ipc::EngineSection& engine);
-    [[nodiscard]] FallbackAction OnTimeout(uint64_t now, bool registrationMatches) noexcept;
+    [[nodiscard]] FallbackAction OnTimeout(uint64_t now, bool registrationMatches, bool engineAbsent = false) noexcept;
     /// 仅在本次失败触发停止时返回 true，供宿主提示。
-    [[nodiscard]] bool OnInjectionResult(uint32_t pid, bool success, uint64_t now) noexcept;
+    [[nodiscard]] bool OnInjectionResult(uint32_t pid, HRESULT result, uint64_t now) noexcept;
 
     [[nodiscard]] uint32_t ExplorerPid() const noexcept
     {
@@ -73,6 +77,11 @@ class EngineSupervisor
     AttachPhase m_phase = AttachPhase::WaitingExplorer;
     contracts::ipc::EngineStatus m_status = contracts::ipc::EngineStatus::NotLoaded;
     std::optional<uint64_t> m_deadline;
+    uint64_t m_regularDeadline = 0;
+    bool m_seenVisibleTray = false;
+    bool m_seenBroadcast = false;
+    bool m_retryOnTray = false;
+    bool m_seenBridge = false;
     uint32_t m_failures = 0;
     std::set<std::string> m_reported;
 };

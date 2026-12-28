@@ -9,6 +9,7 @@ gp_add_test(
         element_mirror_test.cpp
         rule_engine_test.cpp
         selector_test.cpp
+        tree_relay_test.cpp
         xaml_host_test.cpp
     DEPS
         gp::engine_xaml

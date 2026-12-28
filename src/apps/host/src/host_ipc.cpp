@@ -91,7 +91,91 @@ template <class T, size_t N> void ReadArray(T (&out)[N], T (&in)[N]) noexcept
     }
 }
 
+HRESULT SendAndWait(ipc::HostCommand action, std::wstring_view sharedStateName, std::wstring_view commandEventName,
+                    DWORD timeoutMs) noexcept
+{
+    auto command = gp::base::ipc::NamedEvent::Open(commandEventName.empty() ? gp::contracts::ids::kEngineCommandEvent
+                                                                            : commandEventName);
+    if (!command)
+    {
+        return command.Error() == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) ? S_FALSE : command.Error();
+    }
+    auto section = SharedStateSection::OpenExisting(sharedStateName.empty() ? gp::contracts::ids::kSharedStateName
+                                                                            : sharedStateName,
+                                                    ipc::kSharedStateMagic, ipc::kSharedStateVersion);
+    if (!section)
+    {
+        return section.Error();
+    }
+    auto& state = *section.Value().Get();
+    const auto request = Publish(state.host, 0U, action, ipc::kConflictNone);
+    const HRESULT hr = command.Value().Set();
+    if (FAILED(hr))
+    {
+        return hr;
+    }
+
+    // 仅一次性命令行进程限时等待，不消费其他观察者的自动复位事件。
+    const auto started = ::GetTickCount64();
+    const std::atomic_ref<uint64_t> sequence(state.engine.statusSeq);
+    for (;;)
+    {
+        const auto before = sequence.load(std::memory_order_acquire);
+        const auto ack = Load(state.engine.commandAckSeq);
+        const auto status = Load(state.engine.status);
+        const auto error = Load(state.engine.lastError);
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if (ipc::IsSeqSnapshotConsistent(before, sequence.load(std::memory_order_relaxed)) && ack == request)
+        {
+            if (status == ipc::EngineStatus::Faulted)
+            {
+                return FAILED(error) ? error : E_FAIL;
+            }
+            if (action == ipc::HostCommand::UnloadForUpgrade && error == E_INVALIDARG)
+            {
+                return error;
+            }
+            if (action == ipc::HostCommand::StopAllFeatures || status == ipc::EngineStatus::NotLoaded)
+            {
+                return FAILED(error) ? error : S_OK;
+            }
+        }
+        if (::GetTickCount64() - started >= timeoutMs)
+        {
+            return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+        }
+        ::Sleep(10);
+    }
+}
 } // namespace
+
+HRESULT UnloadCurrentEngine(std::wstring_view sharedStateName, std::wstring_view commandEventName,
+                            DWORD timeoutMs) noexcept
+{
+    return SendAndWait(ipc::HostCommand::UnloadEngine, sharedStateName, commandEventName, timeoutMs);
+}
+
+HRESULT StopAndUnloadEngine(std::wstring_view sharedStateName, std::wstring_view commandEventName, DWORD timeoutMs,
+                            bool upgrade) noexcept
+{
+    const auto stopped = SendAndWait(ipc::HostCommand::StopAllFeatures, sharedStateName, commandEventName, timeoutMs);
+    // 最终卸载会再次停用全部功能。即使第一步超时也要尝试释放服务，以最终回执为准。
+    if (stopped == S_FALSE)
+    {
+        return S_FALSE;
+    }
+    if (upgrade)
+    {
+        const HRESULT hr =
+            SendAndWait(ipc::HostCommand::UnloadForUpgrade, sharedStateName, commandEventName, timeoutMs);
+        // 不支持交接的旧引擎对未知命令返回 E_INVALIDARG，沿用原卸载协议。
+        if (hr != E_INVALIDARG)
+        {
+            return hr;
+        }
+    }
+    return UnloadCurrentEngine(sharedStateName, commandEventName, timeoutMs);
+}
 
 HostIpc::~HostIpc() noexcept
 {

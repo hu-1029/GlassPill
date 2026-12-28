@@ -1,0 +1,7 @@
+# 仅嵌入 MSI 的 Binary 和 MsiEmbeddedUI 表，不向安装目录部署辅助 DLL。
+gp_add_shared_library(
+    NAME installer_actions
+    OUTPUT_NAME GlassPillInstallerActions
+    SOURCES upgrade.cpp maintenance.cpp maintenance.rc loader_ui.cpp
+    DEPS gp::base_os gp::contracts_ids gp::build_version gp::services_registration msi ole32 advapi32 user32 rstrtmgr
+)

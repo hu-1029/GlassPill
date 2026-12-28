@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>GlassPill 构建规划书 · 执行控制台</title>
+<link rel="icon" href="data:image/svg+xml;base64,__GLASSPILL_ICON__">
 <style>
 :root {
   --bg: #0f1117;
@@ -90,15 +91,7 @@ a:hover { text-decoration: underline; }
 .brand-icon {
   width: 34px;
   height: 34px;
-  border-radius: 8px;
-  background: linear-gradient(135deg, #4c8dff, #7b61ff);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  font-weight: 700;
-  font-size: 16px;
-  box-shadow: 0 2px 10px rgba(76, 141, 255, 0.35);
+  flex-shrink: 0;
 }
 .brand-title {
   font-size: 17px;
@@ -402,6 +395,13 @@ a:hover { text-decoration: underline; }
   border-color: var(--green);
   color: #ffffff;
 }
+.check-box.deferred {
+  background: #ffcf40;
+  border-color: #e6b11e;
+  color: #382900;
+}
+.step-card.deferred { border-color: var(--amber); }
+.tag-deferred { background: #ffedac; color: #614600; }
 .step-info { flex: 1; min-width: 0; }
 .step-heading {
   display: flex;
@@ -632,7 +632,7 @@ a:hover { text-decoration: underline; }
 <header class="topbar">
   <div class="topbar-row">
     <div class="brand">
-      <div class="brand-icon">GP</div>
+      <img class="brand-icon" src="data:image/svg+xml;base64,__GLASSPILL_ICON__" alt="">
       <div>
         <div class="brand-title">GlassPill 构建规划书 · 执行控制台</div>
         <div class="brand-sub" id="generatedInfo">对标 StartAllBack · 五层模块化原生架构</div>
@@ -650,6 +650,7 @@ a:hover { text-decoration: underline; }
       <input type="search" id="searchInput" class="search-input" placeholder="搜索编号、模块、关键字...">
       <button class="pill-btn active" data-status="all" onclick="setStatusFilter('all')">全部</button>
       <button class="pill-btn" data-status="todo" onclick="setStatusFilter('todo')">待执行</button>
+      <button class="pill-btn" data-status="deferred" onclick="setStatusFilter('deferred')">待复验</button>
       <button class="pill-btn" data-status="done" onclick="setStatusFilter('done')">已完成 ✓</button>
       <button class="pill-btn" id="resetLocalBtn" style="display:none" onclick="resetLocalChecks()" title="清除浏览器本地手动勾选，恢复为 Markdown 文件中的勾选状态">同步仓库状态</button>
       <button class="pill-btn" onclick="toggleTheme()" id="themeBtn">☀️ 浅色</button>
@@ -701,6 +702,10 @@ function isStepDone(step) {
     return !!state.manualChecks[step.id];
   }
   return !!step.done;
+}
+
+function isDeferred(step) {
+  return !!step.deferred && !isStepDone(step);
 }
 
 function isLocallyOverridden(step) {
@@ -991,17 +996,19 @@ function getBoardMilestone(boardId) {
 }
 
 function renderTopStats() {
-  let total = 0, done = 0, overridden = 0;
+  let total = 0, done = 0, deferred = 0, overridden = 0;
   for (const b of DATA.boards) {
     for (const s of b.steps) {
       total++;
       if (isStepDone(s)) done++;
+      if (isDeferred(s)) deferred++;
       if (isLocallyOverridden(s)) overridden++;
     }
   }
   const pct = total ? Math.round((done / total) * 100) : 0;
   document.getElementById('overallFill').style.width = pct + '%';
-  document.getElementById('overallLabel').textContent = `已完成 ${done} / ${total} 步 (${pct}%)`;
+  document.getElementById('overallLabel').textContent = `已完成 ${done} / ${total} 步 (${pct}%)` +
+    (deferred ? ` · ${deferred} 待复验` : '');
   document.getElementById('generatedInfo').textContent =
     `共 ${DATA.boards.length} 大板块 · ${total} 个执行步骤 · 看板生成于 ${DATA.generatedAt}`;
   document.getElementById('resetLocalBtn').style.display = overridden > 0 ? 'inline-block' : 'none';
@@ -1068,7 +1075,8 @@ function renderMain() {
       flatSteps.push({ board: b, step: s });
     }
   }
-  const nextIdx = flatSteps.findIndex(item => !isStepDone(item.step));
+  let nextIdx = flatSteps.findIndex(item => !isStepDone(item.step) && !isDeferred(item.step));
+  if (nextIdx < 0) nextIdx = flatSteps.findIndex(item => isDeferred(item.step));
 
   if (nextIdx >= 0) {
     const nextStep = flatSteps[nextIdx].step;
@@ -1077,7 +1085,7 @@ function renderMain() {
     let streakLastId = nextStep.id;
     let switchAt = null;
     for (let k = nextIdx + 1; k < flatSteps.length; k++) {
-      if (isStepDone(flatSteps[k].step)) continue;
+      if (isStepDone(flatSteps[k].step) || isDeferred(flatSteps[k].step)) continue;
       if (flatSteps[k].step.modelTier === nextStep.modelTier) {
         streakCount++;
         streakLastId = flatSteps[k].step.id;
@@ -1109,7 +1117,7 @@ function renderMain() {
     html += `<div class="spotlight">
       <div>
         <div class="spotlight-tag" style="color:var(--green)">🎉 全部完成</div>
-        <div class="spotlight-title">全部 17 大板块、94 个构建步骤均已勾选完成！</div>
+        <div class="spotlight-title">全部 ${DATA.boards.length} 大板块、${flatSteps.length} 个构建步骤均已勾选完成！</div>
       </div>
     </div>`;
   }
@@ -1119,7 +1127,7 @@ function renderMain() {
     { key: 'all', label: '全部阶段 (B01–B17)' },
     { key: 'p1', label: '阶段一：v0.1 底座 + 透明任务栏 (B01–B10)' },
     { key: 'p2', label: '阶段二：v0.2 Win11 实机校准 (B11)' },
-    { key: 'p3', label: '阶段三：v1.0 安装签名与商业发布 (B12–B13)' },
+    { key: 'p3', label: '阶段三：v1.0 安装签名与开源发布 (B12–B13)' },
     { key: 'p4', label: '阶段四/五：v1.x–v2.0 全功能扩展 (B14–B17)' }
   ];
   html += '<div class="phase-bar" style="margin-bottom:10px;">';
@@ -1163,7 +1171,8 @@ function renderMain() {
 
     const filteredSteps = b.steps.filter(s => {
       const done = isStepDone(s);
-      if (state.status === 'todo' && done) return false;
+      if (state.status === 'todo' && (done || isDeferred(s))) return false;
+      if (state.status === 'deferred' && !isDeferred(s)) return false;
       if (state.status === 'done' && !done) return false;
       if (state.modelFilter !== 'all' && (s.modelTier || 'neon') !== state.modelFilter) return false;
       if (q) {
@@ -1198,19 +1207,21 @@ function renderMain() {
 
     for (const s of filteredSteps) {
       const done = isStepDone(s);
+      const deferred = isDeferred(s);
       const localDiff = isLocallyOverridden(s);
       const scaleKey = (s.scale || 'M').trim().toUpperCase();
       const scaleClass = scaleKey === 'S' ? 'tag-s' : (scaleKey === 'L' ? 'tag-l' : 'tag-m');
       const isOpen = !!state.openDrawers[s.id];
       const lineCount = (s.prompt.match(/\n/g) || []).length + 1;
 
-      html += `<div class="step-card ${done ? 'done' : ''}" id="step-${s.id}">
+      html += `<div class="step-card ${done ? 'done' : deferred ? 'deferred' : ''}" id="step-${s.id}">
         <div class="step-top">
           <div class="step-left">
-            <div class="check-box ${done ? 'checked' : ''}" onclick="toggleStepCheck('${s.id}')" title="点击切换勾选状态（执行 AI 完成后也会在 Markdown 中自动勾选并同步）">✓</div>
+            <div class="check-box ${done ? 'checked' : deferred ? 'deferred' : ''}" onclick="toggleStepCheck('${s.id}')" title="点击切换本地勾选状态">✓</div>
             <div class="step-info">
               <div class="step-heading">
                 <span class="step-id">${escapeHtml(s.id)}</span>
+                ${deferred ? '<span class="tag tag-deferred">CI 已通过 · 待复验</span>' : ''}
                 <span class="step-name">${escapeHtml(s.title)}</span>
                 <span class="tag ${scaleClass}">规模 ${escapeHtml(scaleKey)}</span>
                 ${getModelBadgeHtml(s)}

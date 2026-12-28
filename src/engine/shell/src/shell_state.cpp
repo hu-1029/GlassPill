@@ -1,6 +1,7 @@
 #include <gp/base/core/assert.h>
 #include <gp/base/core/error.h>
 #include <gp/engine/runtime/engine_thread.h>
+#include <gp/engine/runtime/startup_timing.h>
 #include <gp/engine/safety/guarded_call.h>
 #include <gp/engine/shell/shell_state.h>
 #include <gp/engine/shell/taskbar_locator.h>
@@ -17,6 +18,7 @@
 #include <iterator>
 #include <string_view>
 #include <utility>
+#include <wtsapi32.h>
 
 namespace gp::engine::shell
 {
@@ -75,16 +77,19 @@ detail::WindowSnapshot ReadWindow(HWND hwnd) noexcept
         return {};
     }
     const std::wstring_view className(buffer, static_cast<size_t>(length));
-    window.shellWindow = detail::IsShellWindow(className);
-    window.cloaked = detail::IsWindowCloaked(hwnd);
-    if (window.Excluded())
+    // 任务栏动画自身也会引发位置事件。桌面和任务栏不参与聚合，避免为它们同步查询 DWM。
+    if (detail::IsShellWindow(className))
     {
-        return window;
+        return {};
     }
-
-    window.monitor = ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
     window.surface = detail::QuerySurface(hwnd, className);
     window.tool = (::GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0;
+    // 先识别开始菜单等工具浮层，普通工具窗口始终没有贡献。
+    if ((window.tool && !window.surface) || detail::IsWindowCloaked(hwnd))
+    {
+        return {};
+    }
+    window.monitor = ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
     window.zoomed = ::IsZoomed(hwnd) != FALSE;
     (void)::GetWindowRect(hwnd, &window.rect);
     return window;
@@ -118,8 +123,11 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
     HWND desktop = nullptr;
     std::function<void()> onShellExit;
     bool taskbarCreated = false;
+    bool observedTray = false;
     bool displayChanged = false;
     bool themeChanged = false;
+    bool sessionNotifications = false;
+    bool rescanWindows = false;
     std::vector<std::weak_ptr<Callback>> subscribers;
 
     explicit Impl(runtime::EngineThread& thread)
@@ -140,10 +148,45 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
         }
     }
 
+    void ObserveTray(HWND hwnd, runtime::StartupEvent event) noexcept
+    {
+        wchar_t name[64]{};
+        if (!observedTray && OwnedHere(hwnd) && ::GetClassNameW(hwnd, name, static_cast<int>(std::size(name))) &&
+            name == kPrimaryTaskbarClass && ::IsWindowVisible(hwnd) && !detail::IsWindowCloaked(hwnd))
+        {
+            observedTray = true;
+            runtime::MarkStartup(event);
+        }
+    }
+
     static void CALLBACK OnEvent(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG object, LONG child, DWORD, DWORD) noexcept
     {
         if (object != OBJID_WINDOW || child != CHILDID_SELF || !hwnd || !active || hwnd == active->receiver)
         {
+            return;
+        }
+        if (event == EVENT_OBJECT_LOCATIONCHANGE)
+        {
+            LARGE_INTEGER ticks{};
+            ::QueryPerformanceCounter(&ticks);
+            if (::GetAncestor(hwnd, GA_ROOT) == hwnd)
+            {
+                const bool zoomed = ::IsZoomed(hwnd) != FALSE;
+                const bool edge = zoomed != active->aggregate.WasMaximized(hwnd);
+                if (!zoomed && !edge)
+                {
+                    RECT rect{};
+                    wchar_t name[256];
+                    const int length = ::GetClassNameW(hwnd, name, static_cast<int>(std::size(name)));
+                    if (length > 0 && ::GetWindowRect(hwnd, &rect) &&
+                        active->aggregate.CanIgnoreMove(hwnd, rect, {name, static_cast<size_t>(length)}))
+                    {
+                        // 保留此前已排队的帧。普通小窗移动本身无需启动计时器或同步访问 DWM。
+                        return;
+                    }
+                }
+                (void)active->frame.Queue(hwnd, edge ? ticks.QuadPart : 0);
+            }
             return;
         }
         if (event == EVENT_OBJECT_DESTROY && hwnd == active->desktop)
@@ -157,7 +200,17 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
             }
             active->desktop = shell;
         }
+        // 销毁时已无法可靠查询父窗口。未贡献过状态的子窗口也无需逐个排队。
+        if (event == EVENT_OBJECT_DESTROY && !active->aggregate.HasContribution(hwnd))
+        {
+            return;
+        }
         const auto root = event == EVENT_OBJECT_DESTROY ? hwnd : ::GetAncestor(hwnd, GA_ROOT);
+        if (root == hwnd &&
+            (event == EVENT_OBJECT_SHOW || event == EVENT_OBJECT_UNCLOAKED || event == EVENT_OBJECT_CREATE))
+        {
+            active->ObserveTray(hwnd, runtime::StartupEvent::TrayVisible);
+        }
         if (event == EVENT_OBJECT_CREATE || event == EVENT_OBJECT_SHOW)
         {
             if (!active->desktop)
@@ -196,13 +249,25 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
                 active->NotifyExit();
                 return 0;
             }
-            if (message == WM_DISPLAYCHANGE || message == WM_SETTINGCHANGE || message == WM_DPICHANGED ||
-                message == WM_THEMECHANGED)
+            const bool resume =
+                message == WM_POWERBROADCAST && (wParam == PBT_APMRESUMEAUTOMATIC || wParam == PBT_APMRESUMESUSPEND);
+            const bool reconnect =
+                message == WM_WTSSESSION_CHANGE && (wParam == WTS_SESSION_UNLOCK || wParam == WTS_CONSOLE_CONNECT ||
+                                                    wParam == WTS_REMOTE_CONNECT || wParam == WTS_REMOTE_DISCONNECT);
+            if (resume || reconnect || message == WM_DISPLAYCHANGE || message == WM_SETTINGCHANGE ||
+                message == WM_DPICHANGED || message == WM_THEMECHANGED || message == WM_SYSCOLORCHANGE ||
+                message == WM_DWMCOLORIZATIONCOLORCHANGED)
             {
-                active->displayChanged |= message == WM_DISPLAYCHANGE || message == WM_DPICHANGED;
-                active->themeChanged |= message == WM_THEMECHANGED ||
-                                        (message == WM_SETTINGCHANGE && lParam &&
-                                         std::wstring_view(reinterpret_cast<LPCWSTR>(lParam)) == L"ImmersiveColorSet");
+                // 会话切换期间可能漏掉窗口事件，即使分辨率未变也需要重新枚举。
+                active->rescanWindows |= resume || reconnect;
+                active->displayChanged |=
+                    resume || reconnect || message == WM_DISPLAYCHANGE || message == WM_DPICHANGED;
+                active->themeChanged |=
+                    message == WM_THEMECHANGED || message == WM_SYSCOLORCHANGE ||
+                    message == WM_DWMCOLORIZATIONCOLORCHANGED ||
+                    (message == WM_SETTINGCHANGE &&
+                     (wParam == SPI_SETHIGHCONTRAST ||
+                      (lParam && std::wstring_view(reinterpret_cast<LPCWSTR>(lParam)) == L"ImmersiveColorSet")));
                 (void)active->frame.Queue(nullptr);
             }
             if (message == WM_CLOSE)
@@ -231,6 +296,8 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
         {
             return base::core::HResultFromLastError();
         }
+        // 终端服务可能尚未就绪。失败时继续接收电源、显示和主题广播。
+        sessionNotifications = ::WTSRegisterSessionNotification(receiver, NOTIFY_FOR_THIS_SESSION) != FALSE;
         for (size_t i = 0; i < hooks.size(); ++i)
         {
             const auto [first, last] = kEventRanges[i];
@@ -240,6 +307,8 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
                 return base::core::HResultFromLastError();
             }
         }
+        // 订阅前就显示的任务栏只能给出时间上界，不能视为收到首次 SHOW。
+        ObserveTray(::FindWindowW(kPrimaryTaskbarClass.data(), nullptr), runtime::StartupEvent::TrayAlreadyVisible);
         if (const auto shell = ::GetShellWindow(); OwnedHere(shell))
         {
             desktop = shell;
@@ -267,6 +336,10 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
         }
         if (receiver)
         {
+            if (sessionNotifications)
+            {
+                ::WTSUnRegisterSessionNotification(receiver);
+            }
             ::RemoveWindowSubclass(receiver, OnMessage, 1);
             ::DestroyWindow(receiver);
             receiver = nullptr;
@@ -274,14 +347,14 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
         subscribers.clear();
     }
 
-    HRESULT RefreshLayout()
+    HRESULT RefreshLayout(bool rescan = false)
     {
         auto monitors = EnumerateMonitors();
         if (monitors.empty())
         {
             return E_FAIL;
         }
-        if (aggregate.SameLayout(monitors))
+        if (!rescan && aggregate.SameLayout(monitors))
         {
             return S_FALSE;
         }
@@ -299,7 +372,7 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
     void Flush()
     {
         const auto changes = frame.Take();
-        const bool layoutChanged = changes.layout && RefreshLayout() == S_OK;
+        const bool layoutChanged = changes.layout && RefreshLayout(std::exchange(rescanWindows, false)) == S_OK;
         if (!layoutChanged)
         {
             for (const HWND hwnd : changes.windows)
@@ -309,6 +382,7 @@ struct ShellStateSource::Impl : std::enable_shared_from_this<Impl>
             }
         }
         auto diff = aggregate.Commit();
+        diff.zoomEventTicks = changes.zoomEventTicks;
         diff.taskbarCreated = std::exchange(taskbarCreated, false);
         diff.displayChanged = std::exchange(displayChanged, false) || layoutChanged;
         diff.themeChanged = std::exchange(themeChanged, false);

@@ -383,6 +383,8 @@ try
     // 3. 设置：电池允许运行、不在空闲时停止、无限执行时间、忽略重复实例
     wil::com_ptr_nothrow<ITaskSettings> settings;
     RETURN_IF_FAILED(taskDef->get_Settings(settings.put()));
+    // 登录时宿主需要及时响应桌面。4 对应普通交互进程，默认的 7 是后台优先级。
+    RETURN_IF_FAILED(settings->put_Priority(4));
     RETURN_IF_FAILED(settings->put_Enabled(VARIANT_TRUE));
     RETURN_IF_FAILED(settings->put_AllowDemandStart(VARIANT_TRUE));
     RETURN_IF_FAILED(settings->put_DisallowStartIfOnBatteries(VARIANT_FALSE));

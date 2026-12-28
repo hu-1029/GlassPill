@@ -10,6 +10,7 @@
 #include <gp/version.h>
 
 #include "about/about_page.h"
+#include "about/update_panel.h"
 #include "app_context.h"
 #include "cli.h"
 #include "diagnostics/diagnostics_page.h"
@@ -116,6 +117,19 @@ TEST(SettingsAppTest, PageRegistryOrderAndSelfTestLayoutSucceed)
     shell.RunSelfTestLayout();
 }
 
+TEST(SettingsAppTest, UpdateViewsWorkOfflineInBothLanguages)
+{
+    ConfigStore store(CreateMemoryBackend());
+    AppContext context;
+    context.configStore = &store;
+    context.interactive = false;
+    for (const auto language : {LanguagePreference::ZhCN, LanguagePreference::EnUS})
+    {
+        ASSERT_EQ(I18n::Global().LoadFromResources(nullptr, language), S_OK);
+        EXPECT_TRUE(gp::apps::settings::SelfTestUpdatePanel(context));
+    }
+}
+
 void ExpectStatusCard(const gp::ui::framework::Element& root, std::wstring_view title, std::wstring_view expected)
 {
     const auto children = root.Children();
@@ -214,6 +228,7 @@ TEST(SettingsAppTest, EvaluatesAndClearsSafeModeAndBumpsRevision)
     EXPECT_EQ(store.Get(kConsecutiveFailuresSetting), 0U);
     EXPECT_FALSE(store.Get(kForceSafeMode));
     EXPECT_EQ(store.Revision(), revBefore + 1U);
+    EXPECT_EQ(store.Get(gp::contracts::settings::general::kSafeModeExitRequest), 1U);
 
     // 校验缺失路径不拉起 UAC
     EXPECT_EQ(RunElevatedHostRegister(L"", nullptr).Error(), E_INVALIDARG);

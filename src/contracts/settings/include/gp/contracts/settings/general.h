@@ -98,6 +98,9 @@ inline constexpr base::config::Setting<EarlyAttachMode> kEarlyAttachMode = {
 /// 是否启用宿主后台自动检查更新。
 inline constexpr base::config::Setting<bool> kCheckUpdates{kSection, L"CheckUpdates", true};
 
+/// 只有设置中心明确请求退出时才递增。引擎进入安全模式时采样，避免重放历史请求。
+inline constexpr base::config::Setting<uint32_t> kSafeModeExitRequest{L"Runtime", L"SafeModeExitRequest", 0U};
+
 } // namespace general
 
 } // namespace gp::contracts::settings

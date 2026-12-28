@@ -60,10 +60,16 @@ struct PropertyAction
 
 struct ElementRule
 {
+    // 仅在所属 UI 线程成功提交属性后通知。回调随写入复制，不能借用规则或功能实例。
+    using WriteObserver = void (*)(PropertyId, const PropertyValue&) noexcept;
     std::wstring_view id;
     std::wstring_view selector;
     uint32_t minBuild = 0;
     uint32_t maxBuild = 0; // 两端均包含，零表示没有该方向的限制。
     std::span<const PropertyAction> actions;
+    WriteObserver onWritten = nullptr;
+    // 在规则锁内首次匹配某个元素时采样，不得阻塞或重入规则引擎。
+    using MatchObserver = void (*)() noexcept;
+    MatchObserver onMatched = nullptr;
 };
 } // namespace gp::engine::xaml

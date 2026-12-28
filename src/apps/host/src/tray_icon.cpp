@@ -76,16 +76,13 @@ HRESULT TrayIcon::Create(HINSTANCE instance, HWND ownerHwnd, UINT callbackMessag
     m_callbackMessage = callbackMessage;
     m_callbacks = std::move(callbacks);
 
-    (void)ReloadThemeIconHandle();
-    if (!AddIcon())
-    {
-        GP_LOG_WARN("host", "Shell_NotifyIconW(NIM_ADD) failed; will retry on TaskbarCreated");
-    }
+    m_addPending = ::FindWindowW(L"Shell_TrayWnd", nullptr) != nullptr;
     return S_OK;
 }
 
 void TrayIcon::Destroy() noexcept
 {
+    m_addPending = false;
     if (m_added && m_hwnd != nullptr)
     {
         NOTIFYICONDATAW nid = {};
@@ -113,14 +110,27 @@ void TrayIcon::Destroy() noexcept
 void TrayIcon::OnTaskbarCreated() noexcept
 {
     m_added = false;
-    (void)ReloadThemeIconHandle();
-    if (AddIcon())
+    m_addPending = true;
+}
+
+void TrayIcon::FlushPendingIcon() noexcept
+{
+    if (!m_addPending || !m_hwnd)
     {
-        GP_LOG_INFO("host", "re-added tray icon after TaskbarCreated");
+        return;
     }
-    else
+    m_addPending = false;
+    LARGE_INTEGER begin{}, loaded{}, end{};
+    ::QueryPerformanceCounter(&begin);
+    (void)ReloadThemeIconHandle();
+    ::QueryPerformanceCounter(&loaded);
+    const bool added = AddIcon();
+    ::QueryPerformanceCounter(&end);
+    GP_LOG_INFO("boot", "host={} event=TrayIconAdd qpc={} loaded={} end={} added={}", ::GetCurrentProcessId(),
+                begin.QuadPart, loaded.QuadPart, end.QuadPart, added);
+    if (!added)
     {
-        GP_LOG_WARN("host", "failed to re-add tray icon after TaskbarCreated");
+        GP_LOG_WARN("host", "Shell_NotifyIconW(NIM_ADD) failed; will retry on TaskbarCreated");
     }
 }
 
@@ -194,6 +204,8 @@ void TrayIcon::RefreshTooltip() noexcept
 
 void TrayIcon::ShowWarning(std::wstring_view title, std::wstring_view message) noexcept
 {
+    // 安全模式与冲突提示不能因延后添加而丢失。
+    FlushPendingIcon();
     if (!m_added || !m_hwnd)
     {
         return;
@@ -323,8 +335,10 @@ void TrayIcon::ShowContextMenu(POINT anchor) noexcept
         return;
     }
 
-    (void)::AppendMenuW(menu.get(), MF_STRING, kMenuOpenSettings,
-                        base::i18n::GetString("host.tray.open_settings").c_str());
+    const bool available = m_callbacks.hasUpdate && m_callbacks.hasUpdate();
+    (void)::AppendMenuW(
+        menu.get(), MF_STRING, kMenuOpenSettings,
+        base::i18n::GetString(available ? "host.tray.update_available" : "host.tray.open_settings").c_str());
     (void)::AppendMenuW(menu.get(), MF_SEPARATOR, 0U, nullptr);
     (void)::AppendMenuW(menu.get(), MF_STRING | (IsEffectsPaused() ? MF_CHECKED : MF_UNCHECKED), kMenuTogglePause,
                         base::i18n::GetString("host.tray.pause_effects").c_str());

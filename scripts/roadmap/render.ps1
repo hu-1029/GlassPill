@@ -31,7 +31,8 @@ $errors = New-Object System.Collections.Generic.List[string]
 $reHeader = '^#\s+(B\d{2})\s+(.+)$'
 # **板块目标**： -> \u677f\u5757\u76ee\u6807
 $reGoal   = '^>\s*\*\*\u677f\u5757\u76ee\u6807\*\*[\uff1a:]\s*(.+)$'
-$reStep   = '^-\s+\[([ xX])\]\s+\*\*(B\d{2}-S\d+)\*\*\s+(.+)$'
+# Yellow check means CI passed, with acceptance deferred. Count only [x] as complete.
+$reStep   = '^-\s+(\[[ xX]\]|\ud83d\udfe1\u2713)\s+\*\*(B\d{2}-S\d+)\*\*\s+(.+)$'
 # > 规模：M ｜ 建议模型：... ｜ 前置：... ｜ 产出：...
 # 规模=\u89c4\u6a21, 建议模型=\u5efa\u8bae\u6a21\u578b, 前置=\u524d\u7f6e, 产出=\u4ea7\u51fa, ｜=\uff5c, ：=\uff1a
 $reMetaModel = '^>\s*\u89c4\u6a21[\uff1a:]\s*([^\uff5c|]+)[\uff5c|]\s*\u5efa\u8bae\u6a21\u578b[\uff1a:]\s*([^\uff5c|]+)[\uff5c|]\s*\u524d\u7f6e[\uff1a:]\s*([^\uff5c|]+)[\uff5c|]\s*\u4ea7\u51fa[\uff1a:]\s*(.+)$'
@@ -76,7 +77,7 @@ foreach ($file in $boardFiles) {
                 }
                 $steps.Add([pscustomobject]$curStep)
             }
-            $isDone = ($Matches[1] -eq 'x' -or $Matches[1] -eq 'X')
+            $isDone = $Matches[1] -eq '[x]'
             $curStep = [ordered]@{
                 id          = $Matches[2].Trim()
                 title       = ($Matches[3].Trim() -replace '`', '')
@@ -90,6 +91,7 @@ foreach ($file in $boardFiles) {
                 desc        = ''
                 prompt      = ''
             }
+            if (!$isDone -and $Matches[1] -ne '[ ]') { $curStep.deferred = $true }
             $totalSteps++
             if ($isDone) { $doneSteps++ }
             $descLines.Clear()
@@ -201,7 +203,9 @@ $payload = [ordered]@{
 $json = ConvertTo-Json -InputObject $payload -Depth 10 -Compress
 $safeJson = $json.Replace('</', '<\/')
 
-$templateHtml = Read-Utf8 $templatePath
+# Embed the logo so the standalone desktop copy works outside the repository.
+$icon = [Convert]::ToBase64String($utf8NoBom.GetBytes((Read-Utf8 (Join-Path $repoRoot 'logo\glasspill.svg'))))
+$templateHtml = (Read-Utf8 $templatePath).Replace('__GLASSPILL_ICON__', $icon)
 $finalHtml = $templateHtml.Replace('__ROADMAP_JSON_PAYLOAD__', $safeJson)
 
 [System.IO.File]::WriteAllText($outputPath, $finalHtml, $utf8NoBom)

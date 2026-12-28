@@ -35,6 +35,7 @@ include(GpModule)
 option(GP_BUILD_TESTS "Build unit tests" ON)
 
 add_subdirectory(src)
+add_subdirectory(installer/wix)
 add_subdirectory(tools/smoke)
 add_subdirectory(tools/sym_probe)
 add_subdirectory(tools/xaml_dump)

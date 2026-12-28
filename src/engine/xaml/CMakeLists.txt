@@ -9,6 +9,7 @@ gp_add_library(
         src/rule_store.cpp
         src/selector.cpp
         src/tap_factory.cpp
+        src/tree_relay.cpp
         src/tree_session.cpp
         src/ui_dispatcher.cpp
         src/xaml_animation.cpp

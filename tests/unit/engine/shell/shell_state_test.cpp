@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <memory>
 #include <semaphore>
+#include <wtsapi32.h>
 
 namespace
 {
@@ -75,6 +76,33 @@ TEST(ShellFrameTest, FiftyEventsProduceOneNotificationAndUnchangedFrameIsSilent)
     EXPECT_EQ(1, notifications);
 }
 
+TEST(ShellFrameTest, ZoomPromotesPendingFrameAndCancelInvalidatesPostedWork)
+{
+    EngineThread engine;
+    ASSERT_EQ(S_OK, engine.Start());
+    std::counting_semaphore<> flushed{0};
+    const auto hwnd = reinterpret_cast<HWND>(uintptr_t{2});
+    ShellFrame frame(engine, [&] {
+        const auto pending = frame.Take();
+        EXPECT_TRUE(pending.layout);
+        EXPECT_EQ(1U, pending.windows.size());
+        EXPECT_EQ(123, pending.zoomEventTicks);
+        flushed.release();
+    });
+    ASSERT_EQ(S_OK, engine.InvokeSync(
+                        [&] {
+                            EXPECT_EQ(S_OK, frame.Queue(hwnd, 1));
+                            frame.Cancel();
+                            EXPECT_EQ(S_OK, frame.Queue(nullptr));
+                            EXPECT_EQ(S_OK, frame.Queue(hwnd, 123));
+                            EXPECT_EQ(S_FALSE, frame.Queue(hwnd, 456));
+                        },
+                        5000));
+    EXPECT_TRUE(flushed.try_acquire_for(5s));
+    EXPECT_FALSE(flushed.try_acquire_for(60ms));
+    EXPECT_EQ(S_OK, engine.Stop(5000));
+}
+
 TEST(ShellStateTest, ServiceRegistrationAndRestartOnEngineThread)
 {
     EngineThread engine;
@@ -132,6 +160,59 @@ TEST(ShellStateTest, ForwardsDisplayAndThemeBroadcastsEvenWhenWindowStateIsUncha
     };
     ASSERT_EQ(S_OK, engine.InvokeSync(setup, 5000));
     EXPECT_TRUE(received.try_acquire_for(5s));
+}
+
+TEST(ShellStateTest, RefreshesAfterResumeUnlockRemoteSessionAndHighContrast)
+{
+    EngineThread engine;
+    ShellStateSource source;
+    ShellStateSource::Subscription listener;
+    std::counting_semaphore<> display{0};
+    std::counting_semaphore<> theme{0};
+    ASSERT_EQ(S_OK, engine.Start());
+    const auto stop = gp::base::core::MakeScopeExit([&]() noexcept {
+        (void)engine.InvokeSync([&] { source.Stop(); }, 5000);
+        (void)engine.Stop(5000);
+    });
+    HWND receiver = nullptr;
+    ASSERT_EQ(S_OK, engine.InvokeSync(
+                        [&] {
+                            ASSERT_EQ(S_OK, source.Start(engine));
+                            listener = source.Subscribe([&](const ShellState&, const ShellStateDiff& diff) {
+                                if (diff.displayChanged)
+                                {
+                                    display.release();
+                                }
+                                if (diff.themeChanged)
+                                {
+                                    theme.release();
+                                }
+                            });
+                            ::EnumThreadWindows(
+                                ::GetCurrentThreadId(),
+                                [](HWND hwnd, LPARAM target) noexcept -> BOOL {
+                                    wchar_t name[32]{};
+                                    if (::GetClassNameW(hwnd, name, 32) && ::lstrcmpiW(name, L"STATIC") == 0)
+                                    {
+                                        *reinterpret_cast<HWND*>(target) = hwnd;
+                                        return FALSE;
+                                    }
+                                    return TRUE;
+                                },
+                                reinterpret_cast<LPARAM>(&receiver));
+                        },
+                        5000));
+    ASSERT_NE(nullptr, receiver);
+    ASSERT_TRUE(::PostMessageW(receiver, WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC, 0));
+    EXPECT_TRUE(display.try_acquire_for(5s));
+    for (const auto change : {WTS_SESSION_UNLOCK, WTS_REMOTE_CONNECT, WTS_REMOTE_DISCONNECT, WTS_CONSOLE_CONNECT})
+    {
+        ASSERT_TRUE(::PostMessageW(receiver, WM_WTSSESSION_CHANGE, change, 0));
+        EXPECT_TRUE(display.try_acquire_for(5s));
+    }
+    ASSERT_EQ(S_OK,
+              engine.InvokeSync([&] { ::SendMessageW(receiver, WM_SETTINGCHANGE, SPI_SETHIGHCONTRAST, 0); }, 5000));
+    EXPECT_TRUE(theme.try_acquire_for(5s));
 }
 
 TEST(ShellStateTest, LateXamlChildNotifiesEvenWithoutMonitorChanges)

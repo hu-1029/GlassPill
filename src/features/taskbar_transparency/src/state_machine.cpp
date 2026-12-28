@@ -95,6 +95,17 @@ std::vector<AppearanceChange> TransparencyStateMachine::OnShellStateChanged(cons
 {
     m_primaryMonitor = primaryMonitor;
 
+    // 常规最大化和还原不改变显示器顺序，直接更新原有轨道，避免每次重建临时容器。
+    if (std::ranges::equal(m_monitors, shellState.monitors, std::ranges::equal_to{}, &MonitorEntry::monitor,
+                           &MonitorShellState::monitor))
+    {
+        for (size_t i = 0; i < m_monitors.size(); ++i)
+        {
+            m_monitors[i].shellState = shellState.monitors[i];
+        }
+        return Evaluate();
+    }
+
     std::vector<MonitorEntry> nextMonitors;
     nextMonitors.reserve(shellState.monitors.size());
 

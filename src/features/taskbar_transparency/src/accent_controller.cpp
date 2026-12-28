@@ -6,6 +6,8 @@
 #include <gp/engine/hook/call_guard.h>
 #include <gp/engine/hook/hook_registry.h>
 #include <gp/engine/hook/reentrancy.h>
+#include <gp/engine/runtime/startup_timing.h>
+#include <gp/engine/runtime/unload_scope.h>
 #include <gp/engine/shell/taskbar_locator.h>
 
 #include "rules/dwm_rules.h"
@@ -205,8 +207,14 @@ bool IsTaskbar(HWND hwnd, bool includeSecondary) noexcept
            (includeSecondary && engine::shell::kSecondaryTaskbarClass == name);
 }
 
-HRESULT SetRegion(HWND hwnd, std::span<const RECT> rects, uint32_t radius) noexcept
+HRESULT SetRegion(HWND hwnd, std::span<const RECT> rects, uint32_t radius, bool alreadyFullWidth = false) noexcept
 {
+    // 全宽切换材质时避免重复清空区域引起窗口位置消息和重绘。退出胶囊仍无条件撤销裁剪。
+    RECT existing{};
+    if (alreadyFullWidth && rects.empty() && ::GetWindowRgnBox(hwnd, &existing) == ERROR)
+    {
+        return S_OK;
+    }
     Region combined;
     if (!rects.empty())
     {
@@ -303,13 +311,14 @@ void Restore(size_t index, const engine::runtime::FeatureContext& context) noexc
         return;
     }
     const auto& saved = g_windows[index];
-    const auto region = SetRegion(hwnd, {}, 0);
+    const auto region = SetRegion(hwnd, {}, 0, saved.shape == TaskbarShape::FullWidth);
     const auto accent = dwm::SetAccentPolicy(hwnd, {});
     const auto host = SetHostBackdrop(hwnd, saved.host);
     const auto backdrop = dwm::SetSystemBackdrop(hwnd, saved.backdrop);
     const auto refresh = ::PostMessageW(hwnd, WM_DWMCOMPOSITIONCHANGED, 0, 0);
     if (FAILED(region) || FAILED(accent) || FAILED(host) || FAILED(backdrop) || !refresh)
     {
+        engine::runtime::UnloadScope::Fail(E_FAIL);
         context.LogWarn("taskbar restore incomplete: hwnd={} region={} accent={} host={} backdrop={} refresh={}",
                         static_cast<void*>(hwnd), region, accent, host, backdrop, refresh);
     }
@@ -330,9 +339,16 @@ AccentHookStats AccentController::Stats() noexcept
 
 HRESULT AccentController::Start(engine::runtime::FeatureContext& context) noexcept
 {
+    const auto hr = StartEffects(context, LoadSettings(context.Config()));
+    return FAILED(hr) ? hr : EnableProtection();
+}
+
+HRESULT AccentController::StartEffects(engine::runtime::FeatureContext& context,
+                                       const TransparencySettings& settings) noexcept
+{
     if (IsStarted())
     {
-        return m_hooksInstalled ? S_OK : S_FALSE;
+        return S_OK;
     }
     if (g_inUse.test_and_set())
     {
@@ -342,9 +358,37 @@ HRESULT AccentController::Start(engine::runtime::FeatureContext& context) noexce
     m_hooksInstalled = false;
     m_degradedHr = S_OK;
 
+    m_context = &context;
+    g_active = this;
+    // 先监听再枚举，覆盖启动间隙新建及同一显示器上单独销毁、重建的任务栏。
+    m_events = ::SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, nullptr, OnWindowEvent,
+                                 ::GetCurrentProcessId(), 0, WINEVENT_OUTOFCONTEXT);
+    if (!m_events)
+    {
+        const auto error = base::core::HResultFromLastError();
+        Stop();
+        return error;
+    }
+    OnSettingsChanged(settings);
+    return S_OK;
+}
+
+HRESULT AccentController::EnableProtection() noexcept
+{
+    if (!m_context)
+    {
+        return E_NOT_VALID_STATE;
+    }
+    if (m_hooksInstalled || FAILED(m_degradedHr))
+    {
+        return m_hooksInstalled ? S_OK : S_FALSE;
+    }
+    auto& context = *m_context;
     if (auto* registry = context.Services().Get<hook::HookRegistry>(); registry != nullptr)
     {
+        engine::runtime::MarkStartup(engine::runtime::StartupEvent::DwmInstallBegin);
         const HRESULT installHr = Install(context, *registry, m_view);
+        engine::runtime::MarkStartup(engine::runtime::StartupEvent::DwmInstallEnd);
         if (SUCCEEDED(installHr))
         {
             m_hooksInstalled = true;
@@ -366,18 +410,6 @@ HRESULT AccentController::Start(engine::runtime::FeatureContext& context) noexce
                         static_cast<DWORD>(m_degradedHr));
     }
 
-    m_context = &context;
-    g_active = this;
-    // 先监听再枚举，覆盖启动间隙新建及同一显示器上单独销毁、重建的任务栏。
-    m_events = ::SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, nullptr, OnWindowEvent,
-                                 ::GetCurrentProcessId(), 0, WINEVENT_OUTOFCONTEXT);
-    if (!m_events)
-    {
-        const auto error = base::core::HResultFromLastError();
-        Stop();
-        return error;
-    }
-    OnSettingsChanged(LoadSettings(context.Config()));
     if (!m_hooksInstalled)
     {
         context.ReportStatus(engine::runtime::FeatureStatus::Degraded, m_degradedHr);
@@ -404,6 +436,7 @@ void AccentController::Stop() noexcept
         const auto hr = registry ? registry->UninstallGroup(kGroup) : E_NOINTERFACE;
         if (FAILED(hr))
         {
+            engine::runtime::UnloadScope::Fail(hr);
             m_context->LogWarn("DWM hook removal failed: 0x{:08X}", static_cast<DWORD>(hr));
             // 拆卸失败时 IAT 仍可能指向本模块，保留其宿主引用，撤掉全部策略后只透传。
             (void)m_view.release();
@@ -483,12 +516,14 @@ void AccentController::OnSettingsChanged(const TransparencySettings& settings) n
                         std::span<const RECT>(saved.rects).first(count));
         }
     }
+    engine::runtime::MarkStartup(engine::runtime::StartupEvent::WindowScanBegin);
     ::EnumWindows(
         [](HWND hwnd, LPARAM param) noexcept -> BOOL {
             reinterpret_cast<AccentController*>(param)->Discover(hwnd);
             return TRUE;
         },
         reinterpret_cast<LPARAM>(this));
+    engine::runtime::MarkStartup(engine::runtime::StartupEvent::WindowScanEnd);
 }
 
 HRESULT AccentController::UpdateRegion(HWND hwnd, std::span<const RECT> rects, uint32_t radius) noexcept
@@ -546,6 +581,7 @@ HRESULT AccentController::Apply(HWND hwnd, TaskbarShape effectiveShape, dwm::Win
     }
     const auto target = MakeTarget(effectiveShape, effect);
     auto& saved = g_windows[index];
+    const bool alreadyFullWidth = saved.shape == TaskbarShape::FullWidth && effectiveShape == TaskbarShape::FullWidth;
     saved.shape = effectiveShape;
     saved.count = target.capsule ? std::min(activeCapsuleRects.size(), saved.rects.size()) : 0U;
     std::copy_n(activeCapsuleRects.begin(), saved.count, saved.rects.begin());
@@ -555,8 +591,8 @@ HRESULT AccentController::Apply(HWND hwnd, TaskbarShape effectiveShape, dwm::Win
     const auto backdrop = dwm::SetSystemBackdrop(hwnd, DWMSBT_NONE);
     const auto host = SetHostBackdrop(hwnd, target.capsule ? TRUE : FALSE);
     const auto accent = dwm::SetAccentPolicy(hwnd, target.Policy());
-    const auto region =
-        SetRegion(hwnd, std::span<const RECT>(saved.rects).first(saved.count), m_settings.capsule.cornerRadius);
+    const auto region = SetRegion(hwnd, std::span<const RECT>(saved.rects).first(saved.count),
+                                  m_settings.capsule.cornerRadius, alreadyFullWidth);
     if (first)
     {
         m_context->LogInfo("first DWM apply: hwnd={} shape={} region={} accent={} host={} backdrop={}",

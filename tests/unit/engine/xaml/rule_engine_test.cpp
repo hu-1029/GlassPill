@@ -49,6 +49,29 @@ TEST(EarlyRulesTest, AddWritesOnOwningThreadBeforeReturningAndPreservesOriginal)
     session->Close();
 }
 
+TEST(EarlyRulesTest, LateParentDoesNotWriteChildOnTheWrongThread)
+{
+    gp::engine::runtime::EngineThread engine;
+    auto tree = std::make_shared<detail::TreeState>();
+    auto session = std::make_shared<detail::TreeSession>(engine, tree, true);
+    FakeWriter writer;
+    writer.defer = true;
+    RuleStore store(tree->mirror, 26300, writer);
+    tree->stores.push_back(&store);
+    const PropertyAction actions[]{{Id::Opacity, 0.0}};
+    const ElementRule rules[]{{L"fill", L"Grid > Rectangle#BackgroundFill", 0, 0, actions}};
+    ASSERT_EQ(S_OK, store.Apply("test", rules));
+    const auto ui = ::GetCurrentThreadId();
+    ASSERT_EQ(S_OK, session->Post(TreeChange::Kind::Add, {2, L"Rectangle", L"BackgroundFill", 1, {}, ui + 1}, {}));
+    ASSERT_EQ(S_OK, session->Post(TreeChange::Kind::Add, {1, L"Grid", L"", 0, {}, ui}, {}));
+    EXPECT_EQ(0, writer.writes);
+    ASSERT_EQ(1U, writer.queue.size());
+    writer.queue.front()();
+    EXPECT_EQ(0.0, writer.Number(2, Id::Opacity));
+    tree->stores.clear();
+    session->Close();
+}
+
 class RuleEngineTest : public testing::Test
 {
   protected:
@@ -68,6 +91,37 @@ class RuleEngineTest : public testing::Test
         store.OnChange({TreeChange::Kind::Add, handle});
     }
 };
+
+TEST_F(RuleEngineTest, WriteObserverRunsAfterUiWriteAndSkipsDiscardedTargets)
+{
+    static int matched;
+    static int completed;
+    matched = 0;
+    completed = 0;
+    writer.defer = true;
+    const PropertyAction actions[]{{Id::Opacity, 0.0}};
+    const ElementRule rules[]{{L"fill", L"Border", 0, 0, actions,
+                               [](Id id, const PropertyValue& value) noexcept {
+                                   if (id == Id::Opacity && std::get<double>(value) == 0.0)
+                                   {
+                                       ++completed;
+                                   }
+                               },
+                               []() noexcept { ++matched; }}};
+    ASSERT_EQ(S_OK, store.Apply("test", rules));
+    Add(3, 1, L"Border");
+    store.OnChange({TreeChange::Kind::Add, 3});
+    EXPECT_EQ(2, matched);
+    ASSERT_EQ(2U, writer.queue.size());
+    EXPECT_EQ(0, completed);
+    ASSERT_EQ(S_OK, tree.OnRemove(3));
+    store.OnChange({TreeChange::Kind::Remove, 3});
+    writer.queue[1]();
+    EXPECT_EQ(0, completed);
+    writer.queue[0]();
+    EXPECT_EQ(1, completed);
+    EXPECT_EQ(0.0, writer.Number(2, Id::Opacity));
+}
 
 TEST_F(RuleEngineTest, PerElementUpdatesRestoreOmittedPropertiesWithoutWritingOtherHits)
 {

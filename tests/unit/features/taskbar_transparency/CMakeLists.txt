@@ -1,8 +1,11 @@
+find_package(nlohmann_json CONFIG REQUIRED)
+
 gp_add_test(
     NAME feature_taskbar_transparency
     SOURCES
         accent_controller_test.cpp
         feature_test.cpp
+        real_rules_test.cpp
         lifecycle_degradation_test.cpp
         settings_model_test.cpp
         state_machine_test.cpp
@@ -20,6 +23,7 @@ gp_add_test(
         gp::engine_runtime
         gp::engine_shell
         gp::engine_xaml
+        nlohmann_json::nlohmann_json
         dwmapi
         gdi32
         user32
@@ -35,3 +39,6 @@ target_include_directories(gp_test_feature_taskbar_transparency PRIVATE
     "${PROJECT_SOURCE_DIR}/src/features/taskbar_transparency"
     "${PROJECT_SOURCE_DIR}/src/features/taskbar_transparency/src"
 )
+
+target_compile_definitions(gp_test_feature_taskbar_transparency PRIVATE
+    GP_REAL_XAML_FIXTURES="${PROJECT_SOURCE_DIR}/tests/fixtures/xaml")

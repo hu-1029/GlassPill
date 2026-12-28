@@ -38,6 +38,26 @@ CliOptions ParseHostCommandLine(int argc, const wchar_t* const* argv) noexcept
         {
             options.action = HostCommandAction::Unregister;
         }
+        else if (gp::base::core::EqualsIgnoreCase(arg, L"prepare-upgrade"))
+        {
+            options.action = HostCommandAction::PrepareUpgrade;
+        }
+        else if (gp::base::core::EqualsIgnoreCase(arg, L"prepare-uninstall"))
+        {
+            options.action = HostCommandAction::PrepareUninstall;
+        }
+        else if (gp::base::core::EqualsIgnoreCase(arg, L"finish-uninstall"))
+        {
+            options.action = HostCommandAction::FinishUninstall;
+        }
+        else if (gp::base::core::EqualsIgnoreCase(arg, L"defer-cleanup"))
+        {
+            options.deferCleanup = true;
+        }
+        else if (gp::base::core::EqualsIgnoreCase(arg, L"purge-user-data"))
+        {
+            options.purgeUserData = true;
+        }
         else if (gp::base::core::EqualsIgnoreCase(arg, L"inject"))
         {
             options.action = HostCommandAction::Inject;
@@ -53,6 +73,14 @@ CliOptions ParseHostCommandLine(int argc, const wchar_t* const* argv) noexcept
         else if (gp::base::core::EqualsIgnoreCase(arg, L"autostart"))
         {
             options.autostart = true;
+        }
+        else if (gp::base::core::EqualsIgnoreCase(arg, L"postinstall"))
+        {
+            options.postInstall = true;
+        }
+        else if (gp::base::core::EqualsIgnoreCase(arg, L"postupgrade"))
+        {
+            options.postUpgrade = true;
         }
     }
 
@@ -79,7 +107,8 @@ HostMessageCommand MapCliToForwardCommand(const CliOptions& options) noexcept
     case HostCommandAction::EnterSafeMode:
         return HostMessageCommand::EnterSafeMode;
     case HostCommandAction::RunNormal:
-        return options.autostart ? HostMessageCommand::None : HostMessageCommand::OpenSettings;
+        return (options.autostart || options.postInstall || options.postUpgrade) ? HostMessageCommand::None
+                                                                                 : HostMessageCommand::OpenSettings;
     default:
         return HostMessageCommand::None;
     }

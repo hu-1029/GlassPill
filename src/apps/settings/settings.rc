@@ -1,0 +1,4 @@
+#pragma code_page(65001)
+#include "src/resource.h"
+
+IDI_APP ICON "tray_light.ico"

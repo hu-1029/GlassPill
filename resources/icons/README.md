@@ -1,8 +1,10 @@
 # GlassPill 图标资源
 
-> **注意：当前目录下的 `.ico` 文件均为简单占位图标，待正式视觉设计完成后替换（待设计替换）。**
-
-| 文件名 | 用途 | 适用任务栏主题 |
+| 文件名 | 来源 | 用途 |
 |---|---|---|
-| `tray_light.ico` | 浅色托盘图标（高对比亮色胶囊） | 深色任务栏（`SystemUsesLightTheme == 0`） |
-| `tray_dark.ico` | 深色托盘图标（高对比深色胶囊） | 浅色任务栏（`SystemUsesLightTheme == 1`） |
+| `tray_light.ico` | [白底方标](../../logo/glasspill.svg) | 宿主与设置中心的应用图标、设置窗口、深色任务栏 |
+| `tray_dark.ico` | [横版 Logo](../../logo/glasspill-horizontal.svg) 左侧的透明底图形 | 浅色任务栏 |
+
+两个 ICO 均包含 16、20、24、28、32、40、48、64、96、128、256 px 的透明 PNG。常规构建直接使用已提交的 ICO，无需 Node.js。
+
+更换原稿时，在可加载 `sharp`（本次使用 0.35.5）的 Node.js 环境中运行 `node scripts/build-icons.cjs`。脚本按原稿左侧 256 × 256 的画布取图，先以四倍分辨率渲染，再缩小到各目标尺寸。更新方标后还需运行 `scripts/roadmap/render.ps1` 刷新独立版路线图。

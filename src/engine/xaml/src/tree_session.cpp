@@ -1,6 +1,8 @@
 #include "tree_session.h"
 
+#include <gp/engine/runtime/unload_scope.h>
 #include <gp/engine/safety/guarded_call.h>
+#include <gp/engine/xaml/tap_factory.h>
 
 #include "rule_store.h"
 
@@ -8,6 +10,48 @@
 
 #include <algorithm>
 #include <utility>
+
+namespace gp::engine::xaml
+{
+std::shared_ptr<ExternalConnection> MakeExternalConnection()
+{
+    return std::make_shared<ExternalConnection>();
+}
+
+HRESULT ExternalConnection::Publish(const std::shared_ptr<detail::TreeSession>& session)
+{
+    Ready ready;
+    {
+        const std::lock_guard lock(m_mutex);
+        if (std::exchange(m_published, true))
+        {
+            return E_UNEXPECTED;
+        }
+        m_session = session;
+        ready = std::move(m_ready);
+    }
+    return ready ? ready(session) : S_OK;
+}
+
+HRESULT ExternalConnection::Subscribe(Ready ready)
+{
+    std::shared_ptr<detail::TreeSession> session;
+    {
+        const std::lock_guard lock(m_mutex);
+        if (std::exchange(m_subscribed, true))
+        {
+            return S_FALSE;
+        }
+        if (!m_published)
+        {
+            m_ready = std::move(ready);
+            return S_OK;
+        }
+        session = m_session.lock();
+    }
+    return session && !session->Closed() ? ready(session) : S_FALSE;
+}
+} // namespace gp::engine::xaml
 
 namespace gp::engine::xaml::detail
 {
@@ -34,8 +78,8 @@ HRESULT PublishSession(const std::shared_ptr<TreeSession>& session) noexcept
     return S_OK;
 }
 
-TreeSession::TreeSession(runtime::EngineThread& engine, std::shared_ptr<TreeState> tree, bool early)
-    : m_engine(engine), m_early(early), m_tree(std::move(tree))
+TreeSession::TreeSession(runtime::EngineThread& engine, std::shared_ptr<TreeState> tree, bool early, bool deferReplay)
+    : m_engine(engine), m_early(early), m_deferReplay(deferReplay), m_tree(std::move(tree))
 {
     m_readyEvent.reset(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
 }
@@ -48,7 +92,43 @@ HRESULT TreeSession::Bind(const std::shared_ptr<Site>& site) noexcept
         return S_FALSE;
     }
     m_site = site;
+    m_listening = true;
     return S_OK;
+}
+
+void TreeSession::TrackListener() noexcept
+{
+    if (!runtime::UnloadScope::Active())
+    {
+        return;
+    }
+    const std::lock_guard guard(m_tree->mutex);
+    if (!m_listening)
+    {
+        runtime::UnloadScope::Fail(m_listenerResult);
+        return;
+    }
+    // 与 ListenerExited 共用锁，仅显式卸载等待。不能在 STA 上同步等待 COM 回调。
+    const auto hr = safety::GuardedCall("xaml.track_listener", [&] {
+        m_onExit = [this] { THROW_IF_FAILED(m_listenerResult); };
+        runtime::UnloadScope::Track(m_onExit);
+    });
+    runtime::UnloadScope::Fail(hr);
+}
+
+void TreeSession::ListenerExited(HRESULT result) noexcept
+{
+    std::function<void()> done;
+    {
+        const std::lock_guard guard(m_tree->mutex);
+        m_listenerResult = result;
+        m_listening = false;
+        done = std::move(m_onExit);
+    }
+    if (done)
+    {
+        (void)safety::GuardedCall("xaml.listener_exit", done);
+    }
 }
 
 std::shared_ptr<Site> TreeSession::GetSite() const noexcept
@@ -59,6 +139,27 @@ std::shared_ptr<Site> TreeSession::GetSite() const noexcept
 
 void TreeSession::MarkAdvised(HRESULT result) noexcept
 {
+    std::vector<std::function<void()>> replay;
+    {
+        const std::lock_guard guard(m_tree->mutex);
+        if (std::exchange(m_deferReplay, false))
+        {
+            replay.swap(m_replay);
+            // 已运行的桌面可能有多个 XAML 根。等诊断端完成枚举再投递首批变更，
+            // 避免回放中修改正在遍历的依赖对象。与后续增量共用同一把投递锁。
+            if (SUCCEEDED(result) && !Closed() && !replay.empty())
+            {
+                result = safety::GuardedCall("xaml.replay", [&] {
+                    return m_engine.Post([batch = std::move(replay)] {
+                        for (const auto& apply : batch)
+                        {
+                            (void)safety::GuardedCall("xaml.replay.apply", apply);
+                        }
+                    });
+                });
+            }
+        }
+    }
     HRESULT expected = E_PENDING;
     m_readyResult.compare_exchange_strong(expected, result);
     if (m_readyEvent)
@@ -97,6 +198,7 @@ void TreeSession::Close() noexcept
         }
         site = std::move(m_site);
         m_tree->mirror.Clear();
+        m_upgrade = runtime::UnloadScope::ForUpgrade();
         m_closed.store(true);
     }
     MarkAdvised(E_ABORT);
@@ -121,12 +223,18 @@ try
     {
         return S_FALSE;
     }
-    return m_engine.Post([weak = weak_from_this(), kind, node = std::move(node), index]() mutable {
+    auto apply = [weak = weak_from_this(), kind, node = std::move(node), index]() mutable {
         if (const auto self = weak.lock())
         {
             self->Apply(kind, std::move(node), index);
         }
-    });
+    };
+    if (m_deferReplay)
+    {
+        m_replay.emplace_back(std::move(apply));
+        return S_OK;
+    }
+    return m_engine.Post(std::move(apply));
 }
 CATCH_RETURN()
 

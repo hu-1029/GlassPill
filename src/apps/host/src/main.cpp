@@ -1,6 +1,7 @@
 #include <gp/base/config/backend.h>
 #include <gp/base/config/config_store.h>
 #include <gp/base/core/scope.h>
+#include <gp/base/core/strings.h>
 #include <gp/base/core/win32.h>
 #include <gp/base/ipc/named_objects.h>
 #include <gp/base/log/log.h>
@@ -11,9 +12,12 @@
 #include <gp/contracts/ids/ids.h>
 #include <gp/contracts/ipc/shared_state.h>
 #include <gp/contracts/settings/general.h>
+#include <gp/services/autostart/autostart.h>
 #include <gp/services/injector/injector.h>
+#include <gp/services/registration/lifecycle.h>
 #include <gp/services/registration/registration.h>
 #include <gp/services/symbol_resolver/request_processor.h>
+#include <gp/services/updater/client.h>
 #include <gp/version.h>
 
 #include "cli.h"
@@ -135,6 +139,68 @@ int RunElevatedSelf(std::wstring_view flag) noexcept
     return static_cast<int>(exitCode);
 }
 
+HRESULT StopWindowOwner(HWND window, UINT message, WPARAM command, std::wstring_view expectedPath = {}) noexcept
+{
+    if (!window)
+    {
+        return S_FALSE;
+    }
+    DWORD pid = 0;
+    if (!::GetWindowThreadProcessId(window, &pid))
+    {
+        return E_FAIL;
+    }
+    wil::unique_handle process(::OpenProcess(SYNCHRONIZE, FALSE, pid));
+    if (!process)
+    {
+        return E_FAIL;
+    }
+    if (!expectedPath.empty())
+    {
+        const auto path = gp::base::os::GetProcessImagePath(pid);
+        if (!path || !gp::base::core::EqualsIgnoreCase(path.Value(), expectedPath))
+        {
+            return E_ACCESSDENIED;
+        }
+    }
+    if (!message || !::PostMessageW(window, message, command, 0))
+    {
+        return E_FAIL;
+    }
+    return ::WaitForSingleObject(process.get(), 5000) == WAIT_OBJECT_0 ? S_OK : HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+}
+
+HRESULT StopResidentHost(std::wstring_view expectedPath = {}) noexcept
+{
+    return StopWindowOwner(MessageWindow::FindExisting(), MessageWindow::RegisterHostCommandMessage(),
+                           static_cast<WPARAM>(HostMessageCommand::Quit), expectedPath);
+}
+
+// 由新包内嵌的宿主执行，旧版本无需认识新参数。升级只停用旧引擎，保留用户设置和登录任务。
+HRESULT PrepareMaintenance(bool upgrade) noexcept
+{
+    namespace os = gp::base::os;
+    namespace ids = gp::contracts::ids;
+    const auto root = os::GetKnownFolder(FOLDERID_ProgramFilesX64);
+    if (!root)
+    {
+        return root.Error();
+    }
+    const auto settings = os::JoinPath(root.Value(), L"GlassPill", ids::kSettingsExeName);
+    const auto host = os::JoinPath(root.Value(), L"GlassPill", ids::kHostExeName);
+    if (settings.empty() || host.empty())
+    {
+        return E_OUTOFMEMORY;
+    }
+    HRESULT hr = StopWindowOwner(::FindWindowW(ids::kSettingsWindowClass, nullptr), WM_CLOSE, 0, settings);
+    if (SUCCEEDED(hr))
+    {
+        hr = StopResidentHost(host);
+    }
+    // 常驻宿主退出后才写命令，避免其最后一次发布覆盖卸载请求。用户已退出时也要通知引擎。
+    return FAILED(hr) ? hr : gp::apps::host::StopAndUnloadEngine({}, {}, 5000, upgrade);
+}
+
 int HandleRegistrationCommand(bool isRegister) noexcept
 {
     const auto elevatedRes = gp::base::os::IsProcessElevated(::GetCurrentProcess());
@@ -146,7 +212,12 @@ int HandleRegistrationCommand(bool isRegister) noexcept
     if (!isRegister)
     {
         const HRESULT hr = gp::services::registration::UnregisterLoader();
-        return SUCCEEDED(hr) ? 0 : 1;
+        // 先撤销加载点和宿主兜底，避免与常驻宿主并发写命令或在下一轮启动重新接管。
+        if (FAILED(hr) || FAILED(StopResidentHost()))
+        {
+            return 1;
+        }
+        return SUCCEEDED(gp::apps::host::UnloadCurrentEngine()) ? 0 : 1;
     }
 
     const auto dirRes = gp::base::os::GetModuleDirectory(nullptr);
@@ -155,7 +226,7 @@ int HandleRegistrationCommand(bool isRegister) noexcept
         return 1;
     }
 
-    const std::wstring loaderPath = gp::base::os::JoinPath(dirRes.Value(), gp::contracts::ids::kLoaderDllName);
+    const auto loaderPath = gp::services::registration::ResolveLoaderPath(dirRes.Value());
     const HRESULT hr = gp::services::registration::RegisterLoader(loaderPath);
     return SUCCEEDED(hr) ? 0 : 1;
 }
@@ -177,7 +248,7 @@ HRESULT ExecuteFallbackInject() noexcept
     }
 
     gp::services::injector::InjectOptions options;
-    options.loaderPath = gp::base::os::JoinPath(dirRes.Value(), gp::contracts::ids::kLoaderDllName);
+    options.loaderPath = gp::services::registration::ResolveLoaderPath(dirRes.Value());
     return gp::services::injector::InjectLoader(pidRes.Value(), options);
 }
 
@@ -230,6 +301,10 @@ void ForwardCommandToExistingInstance(HostMessageCommand command) noexcept
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 {
+    LARGE_INTEGER entry{};
+    ::QueryPerformanceCounter(&entry);
+    FILETIME entryUtc{};
+    ::GetSystemTimePreciseAsFileTime(&entryUtc);
     int argc = 0;
     LPWSTR* argv = ::CommandLineToArgvW(::GetCommandLineW(), &argc);
     GP_SCOPE_EXIT
@@ -241,6 +316,37 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     };
 
     const CliOptions cli = ParseHostCommandLine(argc, argv);
+    if (cli.action == HostCommandAction::PrepareUpgrade || cli.action == HostCommandAction::PrepareUninstall)
+    {
+        const HRESULT hr = PrepareMaintenance(cli.action == HostCommandAction::PrepareUpgrade);
+        // MSI 把不可逆的用户清理留到提交后，避免取消或回滚误删登录任务。
+        if (cli.action == HostCommandAction::PrepareUninstall && !cli.deferCleanup)
+        {
+            return SUCCEEDED(gp::services::autostart::DisableAutostart()) && SUCCEEDED(hr) ? 0 : 1;
+        }
+        return SUCCEEDED(hr) ? 0 : 1;
+    }
+    if (cli.action == HostCommandAction::FinishUninstall)
+    {
+        const auto task = gp::services::autostart::DisableAutostart();
+        const auto local = gp::base::os::GetKnownFolder(FOLDERID_LocalAppData);
+        const auto data =
+            local ? gp::services::registration::CleanupUserData(local.Value(), HKEY_CURRENT_USER, cli.purgeUserData)
+                  : local.Error();
+        return SUCCEEDED(task) && SUCCEEDED(data) ? 0 : 1;
+    }
+
+    // 后台部署或从已提权的终端安装时，不为服务账户建任务，也不常驻高权限宿主。
+    if (cli.postInstall || cli.postUpgrade)
+    {
+        DWORD session = 0;
+        const auto elevated = gp::base::os::IsProcessElevated(::GetCurrentProcess());
+        if (elevated.Failed() || elevated.Value() || !::ProcessIdToSessionId(::GetCurrentProcessId(), &session) ||
+            session == 0)
+        {
+            return 0;
+        }
+    }
 
     // /quit 优先处理：无需系统版本检查或弹窗，若无已运行实例则立即以退出码 0 正常退出。
     if (cli.action == HostCommandAction::Quit)
@@ -254,7 +360,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         return HandleRegistrationCommand(cli.action == HostCommandAction::Register);
     }
 
-    const gp::base::config::ConfigStore store(
+    gp::base::config::ConfigStore store(
         gp::base::config::CreateRegistryBackend(HKEY_CURRENT_USER, gp::contracts::ids::kRegistryRoot));
     const auto readLanguage = [&store] {
         const auto language = store.Get(gp::contracts::settings::general::kLanguage);
@@ -282,6 +388,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         gp::base::log::ShutdownLogging();
     };
 
+    // 在单实例检查前完成设置，即便用户已经手动启动了宿主。
+    if (cli.postInstall && cli.action == HostCommandAction::RunNormal)
+    {
+        const auto path = gp::base::os::GetModulePath(nullptr);
+        const HRESULT hr = path.Failed() ? path.Error() : gp::services::autostart::EnableAutostart({path.Value()});
+        if (FAILED(hr))
+        {
+            GP_LOG_WARN("host", "failed to enable autostart after install: 0x{:08X}", static_cast<DWORD>(hr));
+        }
+    }
+
     bool alreadyRunning = false;
     auto singletonRes = gp::base::ipc::NamedMutex::Create(gp::contracts::ids::kHostSingletonMutex, &alreadyRunning);
     if (singletonRes.Failed())
@@ -307,6 +424,21 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         return SUCCEEDED(SendHostCommand(gp::contracts::ipc::HostCommand::EnterSafeMode, {}, {}, false)) ? 0 : 1;
     }
 
+    LARGE_INTEGER frequency{};
+    ::QueryPerformanceFrequency(&frequency);
+    FILETIME created{}, exited{}, kernel{}, user{};
+    const auto ticks = [](FILETIME t) { return (static_cast<ULONGLONG>(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
+    const auto createdUtc =
+        ::GetProcessTimes(::GetCurrentProcess(), &created, &exited, &kernel, &user) ? ticks(created) : 0;
+    GP_LOG_INFO("boot", "host={} event=HostEntry qpc={} hz={} autostart={} createdUtc100ns={} entryUtc100ns={}",
+                ::GetCurrentProcessId(), entry.QuadPart, frequency.QuadPart, cli.autostart, createdUtc,
+                ticks(entryUtc));
+
+    if (const auto dir = gp::base::os::GetModuleDirectory(nullptr); dir)
+    {
+        (void)gp::services::registration::CleanupRetiredLoaders(dir.Value());
+    }
+
     HostEventLoop eventLoop;
     MessageWindow messageWindow;
     TrayIcon trayIcon;
@@ -330,7 +462,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     MessageWindowCallbacks windowCallbacks;
     windowCallbacks.onTaskbarCreated = [&] {
         trayIcon.OnTaskbarCreated();
-        supervisor.OnTaskbarCreated();
+        supervisor.OnTaskbarCreated(true);
     };
     windowCallbacks.onThemeChanged = [&trayIcon] { trayIcon.RefreshThemeIcon(); };
     windowCallbacks.onTrayCallback = [&trayIcon](WPARAM wParam, LPARAM lParam) {
@@ -360,7 +492,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         }
     };
 
+    LARGE_INTEGER windowsReady{}, iconReady{}, symbolsReady{}, monitorReady{};
     const HRESULT windowHr = messageWindow.Create(instance, std::move(windowCallbacks));
+    ::QueryPerformanceCounter(&windowsReady);
     if (FAILED(windowHr))
     {
         GP_LOG_ERROR("host", "failed to create host message windows: 0x{:08X}", static_cast<DWORD>(windowHr));
@@ -369,6 +503,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 
     TrayIconCallbacks trayCallbacks;
     trayCallbacks.onBeforeMenu = refreshLanguage;
+    trayCallbacks.hasUpdate = [&store] { return gp::services::updater::HasUpdateHint(store); };
     trayCallbacks.onOpenSettings = [&messageWindow] { LaunchSettingsApp(messageWindow.BroadcastHwnd()); };
     trayCallbacks.onTogglePause = [](bool paused) {
         const auto cmd = paused ? gp::contracts::ipc::HostCommand::StopAllFeatures
@@ -385,6 +520,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 
     const HRESULT trayHr = trayIcon.Create(instance, messageWindow.BroadcastHwnd(), MessageWindow::kTrayCallbackMessage,
                                            std::move(trayCallbacks));
+    ::QueryPerformanceCounter(&iconReady);
     if (FAILED(trayHr))
     {
         GP_LOG_ERROR("host", "failed to initialize tray icon: 0x{:08X}", static_cast<DWORD>(trayHr));
@@ -392,18 +528,29 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     }
 
     StartSymbolResolver(symbolResolver);
+    ::QueryPerformanceCounter(&symbolsReady);
 
     const HRESULT supervisorHr = supervisor.Start();
+    ::QueryPerformanceCounter(&monitorReady);
+    GP_LOG_INFO(
+        "boot", "host={} event=HostReady qpc={} windows={} icon={} symbols={} priorityClass={} threadPriority={}",
+        ::GetCurrentProcessId(), monitorReady.QuadPart, windowsReady.QuadPart, iconReady.QuadPart,
+        symbolsReady.QuadPart, ::GetPriorityClass(::GetCurrentProcess()), ::GetThreadPriority(::GetCurrentThread()));
     if (FAILED(supervisorHr))
     {
         GP_LOG_WARN("host", "engine supervision unavailable: 0x{:08X}", static_cast<DWORD>(supervisorHr));
         trayIcon.SetTooltipKey("host.tooltip.disconnected");
+        trayIcon.FlushPendingIcon();
     }
 
     // 启动初始化完成后执行一次工作集修剪，回收一次性初始化页（无定时轮询）。
     (void)::SetProcessWorkingSetSize(::GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
 
     GP_LOG_INFO("host", "GlassPill host started (version={}, autostart={})", GP_VERSION_STRING, cli.autostart);
+    gp::services::updater::BackgroundChecks updates;
+    const HRESULT updateHr = updates.Start(store);
+    if (FAILED(updateHr))
+        GP_LOG_WARN("host", "failed to schedule update check: 0x{:08X}", static_cast<DWORD>(updateHr));
     const int exitCode = eventLoop.Run();
     symbolResolver.Stop();
     trayIcon.Destroy();

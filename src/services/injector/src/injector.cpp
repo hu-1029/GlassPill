@@ -11,7 +11,7 @@
 #include <wil/resource.h>
 #include <wil/result.h>
 
-#include <atomic>
+#include <array>
 #include <cstdint>
 #include <format>
 #include <string>
@@ -24,26 +24,6 @@ namespace gp::services::injector
 
 namespace
 {
-
-uint64_t NextUniqueTimestamp() noexcept
-{
-    static std::atomic<uint64_t> lastTimestamp{0ULL};
-    FILETIME fileTime = {};
-    ::GetSystemTimeAsFileTime(&fileTime);
-    const uint64_t current =
-        (static_cast<uint64_t>(fileTime.dwHighDateTime) << 32U) | static_cast<uint64_t>(fileTime.dwLowDateTime);
-
-    // 同一时钟刻度内发生连续重试或并发调用时强制单调递增，避免诊断连接名冲突。
-    uint64_t observed = lastTimestamp.load(std::memory_order_relaxed);
-    while (true)
-    {
-        const uint64_t next = (current > observed) ? current : (observed + 1ULL);
-        if (lastTimestamp.compare_exchange_weak(observed, next, std::memory_order_relaxed))
-        {
-            return next;
-        }
-    }
-}
 
 constexpr bool IsXamlNotReadyError(HRESULT hr) noexcept
 {
@@ -197,9 +177,17 @@ try
 
     for (uint32_t retry = 0U;; ++retry)
     {
-        const std::wstring connectionName = std::format(L"GlassPill.Inject.{}", NextUniqueTimestamp());
-        const HRESULT hr = initialize(connectionName.c_str(), explorerPid, L"", loaderFullPath.c_str(),
-                                      gp::contracts::ids::CLSID_GlassXamlTap, nullptr);
+        // B11 实测：连接目标发布的诊断端点，不能生成客户端唯一名称。
+        HRESULT hr = HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+        for (const auto* endpoint : {L"VisualDiagConnection1", L"VisualDiagConnection2", L"VisualDiagConnection3"})
+        {
+            hr = initialize(endpoint, explorerPid, L"", loaderFullPath.c_str(), gp::contracts::ids::CLSID_GlassXamlTap,
+                            nullptr);
+            if (hr != HRESULT_FROM_WIN32(ERROR_NOT_FOUND))
+            {
+                break;
+            }
+        }
         if (SUCCEEDED(hr))
         {
             GP_LOG_INFO("injector", "injected loader into explorer pid={} on attempt {} ('{}')", explorerPid,

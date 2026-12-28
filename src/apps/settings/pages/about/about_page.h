@@ -1,6 +1,6 @@
 #pragma once
 
-// 关于页：版本号、提交哈希、开源组件许可清单及官网/反馈占位链接。
+// 关于页：版本号、软件更新、提交哈希、开源组件许可清单及官网/反馈占位链接。
 
 #include <gp/ui/framework/controls/info_bar.h>
 
