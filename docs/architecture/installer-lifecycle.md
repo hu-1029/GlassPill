@@ -20,7 +20,7 @@ MSI 以计算机为单位安装在 `ProgramFiles64Folder\GlassPill`。x64 和 AR
 4. `InstallInitialize` 后，`RemoveExistingProducts` 自动卸载旧产品。嵌套卸载带有 `UPGRADINGPRODUCTCODE`，跳过独立卸载的清理步骤，保留登录任务、设置、缓存和日志。
 5. 对仍存在且需要替换的 DLL，在 `RemoveDuplicateFiles` 前先登记 `RestoreLoader`，再由提权的 `StageLoader` 改名为同目录的 `GlassLoader.pending.{GUID}.dll`。每次事务使用独立 GUID。提权动作验证目标目录，仅从系统的 64 位程序目录推导路径，拒绝重解析点。旧文件名只接受固定名或四段数字版本名。
 6. `InstallFiles` 放入新版文件。MSI 更新注册和快捷方式，提交时由 `RetireLoader` 处理旧映像。成功后以 `/postupgrade` 启动新宿主，保留原有自启选择。
-7. 旧映像已固定在 Explorer 里。磁盘改名不会改变加载器记录的模块路径。新宿主使用自身版本对应的独立 DLL，设置页使用相同路径核对 COM 注册。便携包缺少该版本文件时沿用固定名。交接有效时，新引擎接管原订阅并从各 UI 队列获取当前树，避免让系统再次遍历桌面所有 XAML 根节点。首次接入、旧版不支持交接或已超时的情况仍需向系统订阅。验收须核对 Explorer 的 PID 和启动时间、引擎版本、透明功能状态及实际背景写入日志。
+7. 旧映像已固定在 Explorer 里。磁盘改名不会改变加载器记录的模块路径。新宿主使用自身版本对应的独立 DLL，设置页和诊断包按同一规则核对 COM 注册。无版本号的文件名仅供内部测试和旧版本迁移使用。交接有效时，新引擎接管原订阅并从各 UI 队列获取当前树，避免让系统再次遍历桌面所有 XAML 根节点。首次接入、旧版不支持交接或已超时的情况仍需向系统订阅。验收须核对 Explorer 的 PID 和启动时间、引擎版本、透明功能状态及实际背景写入日志。
 
 ## 回滚
 

@@ -3,6 +3,7 @@
 #include <gp/base/os/process.h>
 #include <gp/base/os/registry.h>
 #include <gp/contracts/ids/ids.h>
+#include <gp/services/registration/lifecycle.h>
 #include <gp/services/registration/registration.h>
 
 #include <string>
@@ -279,6 +280,11 @@ gp::Result<RegistrationStatus> QueryRegistration(std::wstring_view expectedDllPa
     {
         return gp::Fail(E_OUTOFMEMORY);
     }
+}
+
+gp::Result<RegistrationStatus> QueryLoaderRegistration(std::wstring_view directory, const RegistryRoot& root) noexcept
+{
+    return QueryRegistration(ResolveLoaderPath(directory), root);
 }
 
 HRESULT RegisterLoader(std::wstring_view dllPath, const RegistryRoot& root) noexcept

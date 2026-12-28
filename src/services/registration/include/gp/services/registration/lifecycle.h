@@ -7,7 +7,7 @@
 
 namespace gp::services::registration
 {
-/// MSI 使用与宿主相同的四段版本，便携包继续使用无版本文件名。
+/// MSI 使用与宿主相同的四段版本。保留无版本文件名供内部测试和旧版迁移使用。
 [[nodiscard]] std::wstring ResolveLoaderPath(std::wstring_view directory) noexcept;
 
 /// 维护阶段只允许固定文件名或四段数字版本，拒绝路径和退役备份。

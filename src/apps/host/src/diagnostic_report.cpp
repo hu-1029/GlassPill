@@ -160,8 +160,7 @@ Json System()
     const auto directory = base::os::GetModuleDirectory(nullptr);
     if (directory)
     {
-        const auto reg =
-            services::registration::QueryRegistration(base::os::JoinPath(directory.Value(), ids::kLoaderDllName));
+        const auto reg = services::registration::QueryLoaderRegistration(directory.Value());
         result["registrationResult"] = reg.Error();
         if (reg)
         {

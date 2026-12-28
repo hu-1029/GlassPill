@@ -45,6 +45,10 @@ inline constexpr wchar_t kAutoStartValueName[] = L"AutoStart";
 [[nodiscard]] gp::Result<RegistrationStatus> QueryRegistration(std::wstring_view expectedDllPath,
                                                                const RegistryRoot& root = {}) noexcept;
 
+/// 按应用目录解析当前版本的加载器，供设置中心和诊断报告核对同一注册路径。
+[[nodiscard]] gp::Result<RegistrationStatus> QueryLoaderRegistration(std::wstring_view directory,
+                                                                     const RegistryRoot& root = {}) noexcept;
+
 /// 在指定注册表根下（默认 HKLM，64 位原生视图）注册早期加载器的 COM CLSID 与 ShellServiceObjects 项（幂等）。
 /// 写入目标为系统级根键（如 HKLM）时要求当前进程已管理员提权，否则直接返回 E_ACCESSDENIED。
 /// 失败行为：dllPath 为空或 root.rootKey 为空返回 E_INVALIDARG；权限不足返回 E_ACCESSDENIED；

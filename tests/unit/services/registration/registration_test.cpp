@@ -159,6 +159,36 @@ TEST(LoaderLifecycleTest, LoadedImageCanBeRenamedReplacedAndRetiredAfterRelease)
     EXPECT_TRUE(fs::exists(dir / "GlassLoader.pending.134100001234567891.dll"));
 }
 
+TEST_F(RegistrationTest, DiagnosticsAndSettingsMatchOnlyCurrentMsiLoader)
+{
+    namespace fs = std::filesystem;
+    using gp::services::registration::QueryLoaderRegistration;
+    const auto dir = fs::temp_directory_path() / m_guidName;
+    ASSERT_TRUE(fs::create_directory(dir));
+    GP_SCOPE_EXIT
+    {
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+    };
+    const auto active = dir / (L"GlassLoader." GP_VERSION_WSTRING L".dll");
+    const auto previous = dir / L"GlassLoader.0.0.0.0.dll";
+    // 旧文件尚在时也必须以当前 MSI 的运行副本为准。
+    ASSERT_TRUE(std::ofstream(active).good());
+    ASSERT_TRUE(std::ofstream(previous).good());
+    ASSERT_TRUE(std::ofstream(dir / L"GlassLoader.dll").good());
+    const auto missing = QueryLoaderRegistration(dir.native(), Root());
+    ASSERT_TRUE(missing.Ok());
+    EXPECT_FALSE(missing.Value().pathMatches);
+    ASSERT_EQ(S_OK, RegisterLoader(previous.native(), Root()));
+    const auto stale = QueryLoaderRegistration(dir.native(), Root());
+    ASSERT_TRUE(stale.Ok());
+    EXPECT_FALSE(stale.Value().pathMatches);
+    ASSERT_EQ(S_OK, RegisterLoader(active.native(), Root()));
+    const auto current = QueryLoaderRegistration(dir.native(), Root());
+    ASSERT_TRUE(current.Ok());
+    EXPECT_TRUE(current.Value().pathMatches);
+}
+
 TEST_F(RegistrationTest, DefaultRemovalPreservesLogsAndSettingsAndPurgeOnlyDeletesProductData)
 {
     namespace fs = std::filesystem;
