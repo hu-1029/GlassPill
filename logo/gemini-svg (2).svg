@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 256" width="740" height="256" role="img" aria-labelledby="title-lockup-aligned">
+  <title id="title-lockup-aligned">GlassPill 横版组合 Logo（与单独主标完全对齐）</title>
+  <defs>
+    
+    <linearGradient id="lk-ring-fill" x1="44" y1="42" x2="208" y2="218" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="28%" stop-color="#06B6D4" />
+      <stop offset="68%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#0EA5E9" />
+    </linearGradient>
+
+    
+    <clipPath id="lk-ring-clip">
+      <path d="M 187.64 64.36 A 90 90 0 1 0 214 128 H 173 A 49 49 0 1 1 158.65 93.35 Z" />
+    </clipPath>
+    <linearGradient id="lk-cast-shadow" x1="169" y1="143" x2="169" y2="160" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A" stop-opacity="0.38" />
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0" />
+    </linearGradient>
+
+    
+    <clipPath id="lk-pill-clip">
+      <rect x="116" y="109" width="106" height="38" rx="19" />
+    </clipPath>
+    <linearGradient id="lk-pill-body" x1="116" y1="109" x2="222" y2="147" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0F2FE" stop-opacity="0.80" />
+      <stop offset="48%" stop-color="#67E8F9" stop-opacity="0.58" />
+      <stop offset="100%" stop-color="#0EA5E9" stop-opacity="0.64" />
+    </linearGradient>
+    <linearGradient id="lk-sheen" x1="169" y1="109" x2="169" y2="147" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.60" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.08" />
+    </linearGradient>
+    <linearGradient id="lk-pill-rim" x1="116" y1="109" x2="222" y2="147" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7DD3FC" stop-opacity="0.95" />
+      <stop offset="50%" stop-color="#0EA5E9" stop-opacity="0.78" />
+      <stop offset="100%" stop-color="#0284C7" stop-opacity="0.72" />
+    </linearGradient>
+    <linearGradient id="lk-pill-inner" x1="169" y1="110" x2="169" y2="146" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.96" />
+      <stop offset="40%" stop-color="#FFFFFF" stop-opacity="0.08" />
+      <stop offset="76%" stop-color="#67E8F9" stop-opacity="0" />
+      <stop offset="100%" stop-color="#ECFEFF" stop-opacity="0.72" />
+    </linearGradient>
+
+    
+    <filter id="lk-caustic-glow" filterUnits="userSpaceOnUse" x="-24" y="-24" width="304" height="304">
+      <feGaussianBlur stdDeviation="11" />
+    </filter>
+    <filter id="lk-pill-glow" filterUnits="userSpaceOnUse" x="-24" y="-24" width="304" height="304">
+      <feGaussianBlur stdDeviation="6" />
+    </filter>
+  </defs>
+
+  
+  <g transform="translate(-4, 0)">
+    
+    <path fill="url(#lk-ring-fill)" opacity="0.34" filter="url(#lk-caustic-glow)" transform="translate(0, 6)" d="M 187.64 64.36 A 90 90 0 1 0 214 128 H 173 A 49 49 0 1 1 158.65 93.35 Z" />
+
+    
+    <path fill="url(#lk-ring-fill)" d="M 187.64 64.36 A 90 90 0 1 0 214 128 H 173 A 49 49 0 1 1 158.65 93.35 Z" />
+
+    
+    <g clip-path="url(#lk-ring-clip)">
+      <rect x="116" y="118" width="106" height="40" rx="20" fill="url(#lk-cast-shadow)" />
+      <rect x="116" y="112" width="106" height="38" rx="19" fill="#0F172A" fill-opacity="0.16" />
+    </g>
+
+    
+    <rect x="116" y="112" width="106" height="38" rx="19" fill="#0EA5E9" fill-opacity="0.24" filter="url(#lk-pill-glow)" />
+    <g clip-path="url(#lk-pill-clip)">
+      <rect x="116" y="109" width="106" height="38" rx="19" fill="url(#lk-pill-body)" />
+      <polygon points="176,109 194,109 156,147 138,147" fill="url(#lk-sheen)" />
+      <polygon points="200,109 206,109 168,147 162,147" fill="url(#lk-sheen)" opacity="0.72" />
+      <rect x="118.7" y="111.7" width="100.6" height="32.6" rx="16.3" fill="none" stroke="url(#lk-pill-inner)" stroke-width="1.8" />
+    </g>
+    <rect x="116.9" y="109.9" width="104.2" height="36.2" rx="18.1" fill="none" stroke="url(#lk-pill-rim)" stroke-width="1.8" />
+  </g>
+
+  
+  <text x="248" y="164" font-family="&#39;Segoe UI Variable Display&#39;, &#39;Segoe UI&#39;, &#39;Inter&#39;, system-ui, sans-serif" font-size="108" letter-spacing="-2.5">
+    <tspan font-weight="700" fill="#0F172A">Glass</tspan><tspan font-weight="600" fill="#0EA5E9">Pill</tspan>
+  </text>
+</svg>
