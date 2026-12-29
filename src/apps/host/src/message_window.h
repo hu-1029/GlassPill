@@ -21,6 +21,7 @@ struct MessageWindowCallbacks
     std::function<void(WPARAM, LPARAM)> onTrayCallback;
     std::function<void()> onSessionEnd;
     std::function<void()> onDiagnosticsReady;
+    std::function<void()> onDisplaysChanged;
 };
 
 /// 宿主隐藏窗口组：

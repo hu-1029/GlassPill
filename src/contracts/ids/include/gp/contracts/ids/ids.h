@@ -80,6 +80,7 @@ inline constexpr GUID CLSID_GlassXamlTap = {
 
 /// 宿主与引擎共享状态内存映射名称（冻结，禁止修改）。
 inline constexpr wchar_t kSharedStateName[] = L"Local\\GlassPill.SharedState.v1";
+inline constexpr wchar_t kDisplaySnapshotName[] = L"Local\\GlassPill.Displays.v1";
 
 /// 命名事件：宿主 -> 引擎，通知有新命令待处理（冻结，禁止修改）。
 inline constexpr wchar_t kEngineCommandEvent[] = L"Local\\GlassPill.EngineCommand.Event.v1";

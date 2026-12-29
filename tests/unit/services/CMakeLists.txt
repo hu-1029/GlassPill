@@ -1,5 +1,6 @@
 add_subdirectory(autostart)
 add_subdirectory(catalog)
+add_subdirectory(displays)
 add_subdirectory(injector)
 add_subdirectory(profile)
 add_subdirectory(registration)

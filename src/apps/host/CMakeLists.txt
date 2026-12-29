@@ -33,6 +33,7 @@ gp_add_executable(
         gp::contracts_ipc
         gp::contracts_settings
         gp::services_autostart
+        gp::services_displays
         gp::services_injector
         gp::services_registration
         gp::services_symbol_resolver

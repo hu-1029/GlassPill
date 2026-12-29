@@ -11,6 +11,7 @@ gp_add_library(
         src/taskbar_locator.cpp
     PUBLIC_DEPS
         gp::base_core
+        gp::contracts_ipc
     PRIVATE_DEPS
         gp::base_os
         gp::engine_runtime

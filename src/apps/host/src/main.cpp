@@ -13,6 +13,7 @@
 #include <gp/contracts/ipc/shared_state.h>
 #include <gp/contracts/settings/general.h>
 #include <gp/services/autostart/autostart.h>
+#include <gp/services/displays/displays.h>
 #include <gp/services/injector/injector.h>
 #include <gp/services/registration/lifecycle.h>
 #include <gp/services/registration/registration.h>
@@ -445,6 +446,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     }
 
     HostEventLoop eventLoop;
+    gp::services::displays::Publisher displays;
     MessageWindow messageWindow;
     TrayIcon trayIcon;
     gp::services::symbol_resolver::RequestProcessor symbolResolver;
@@ -469,6 +471,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         diagnostics.Start(messageWindow.BroadcastHwnd());
     };
     MessageWindowCallbacks windowCallbacks;
+    windowCallbacks.onDisplaysChanged = [&] { displays.Refresh(); };
     windowCallbacks.onDiagnosticsReady = [&] { diagnostics.Complete(messageWindow.BroadcastHwnd()); };
     windowCallbacks.onTaskbarCreated = [&] {
         trayIcon.OnTaskbarCreated();
@@ -537,6 +540,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         return 1;
     }
 
+    const auto displayHr = displays.Start(createdUtc);
+    if (FAILED(displayHr))
+        GP_LOG_WARN("host", "display publication unavailable: 0x{:08X}", static_cast<DWORD>(displayHr));
     StartSymbolResolver(symbolResolver);
     ::QueryPerformanceCounter(&symbolsReady);
 
@@ -562,6 +568,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     if (FAILED(updateHr))
         GP_LOG_WARN("host", "failed to schedule update check: 0x{:08X}", static_cast<DWORD>(updateHr));
     const int exitCode = eventLoop.Run();
+    displays.Stop();
     symbolResolver.Stop();
     trayIcon.Destroy();
     messageWindow.Destroy();

@@ -5,6 +5,7 @@ gp_add_test(
     SOURCES
         ipc_test.cpp
         catalog_test.cpp
+        display_snapshot_test.cpp
         profile_protocol_test.cpp
     DEPS
         gp::contracts_ipc

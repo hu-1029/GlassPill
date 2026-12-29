@@ -115,6 +115,7 @@ flowchart TD
 | `services/registration` | 注册和反注册早期加载器（COM 加 ShellServiceObjects）、检测注册状态 | 安装包、宿主、设置中心 |
 | `services/symbol_resolver` | 响应引擎的符号请求：从微软符号服务器下载 PDB（WinHTTP）、用 dbghelp 解析出偏移、写入偏移缓存 | 宿主、`tools/sym_probe` |
 | `services/injector` | 兜底注入（`InitializeXamlDiagnosticsEx`）、查找任务栏所属的 explorer 进程 | 宿主 |
+| `services/displays` | 读取活动路径，统一屏幕键、物理边界、工作区、DPI 与刷新率；只依赖 contracts 和 base | 宿主发布 DisplaySnapshot，engine/shell 仅从契约读取 |
 | `services/autostart` | 宿主开机自启（用户级计划任务） | 宿主、设置中心 |
 | `services/updater` | （以后）检查更新、下载、校验签名、替换文件 | 宿主 |
 | `services/licensing` | （以后）授权、激活、试用期 | 宿主、设置中心 |
@@ -161,7 +162,7 @@ features/<名称>/
 | 模块 | 职责 | 可依赖 |
 |---|---|---|
 | `base/math` | B00-S6 插值、颜色与几何，只处理数值 | 纯计算标准头与模块自身，不引入系统界面 |
-| `services/profile`、`services/displays`、`services/activity`、`services/session`、`services/catalog` | 配置事务、显示拓扑、活动策略、桌面会话、应用目录 | 各自只连 contracts 和 base |
+| `services/profile`、`services/activity`、`services/session`、`services/catalog` | 配置事务、活动策略、桌面会话、应用目录 | 各自只连 contracts 和 base |
 | `services/desktop_icons`、`services/dock`、`services/zones`、`services/widgets`、`services/wallpaper`、`services/themes` | 图标、程序坞、分区、组件、壁纸、主题的数据与业务 | 各自只连 contracts 和 base，不互引，不取得网络库所有权 |
 | `ui/desktop` | 只消费视图值，设备与绘制留在框架 | ui/framework 和 base |
 | `apps/desktop` | 按需组装服务与视图，运行消息循环 | ui/desktop、ui/framework、services、contracts 和 base |

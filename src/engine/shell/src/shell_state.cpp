@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <array>
 #include <commctrl.h>
+#include <dwmapi.h>
 #include <iterator>
 #include <string_view>
 #include <utility>
@@ -91,7 +92,9 @@ detail::WindowSnapshot ReadWindow(HWND hwnd) noexcept
     }
     window.monitor = ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
     window.zoomed = ::IsZoomed(hwnd) != FALSE;
-    (void)::GetWindowRect(hwnd, &window.rect);
+    // 可见边界已经是物理坐标，不能再按窗口 DPI 缩放或把隐形拖动边框当作覆盖区域。
+    if (FAILED(::DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &window.rect, sizeof(window.rect))))
+        (void)::GetWindowRect(hwnd, &window.rect);
     return window;
 }
 

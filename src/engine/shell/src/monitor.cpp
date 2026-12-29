@@ -1,3 +1,4 @@
+#include <gp/contracts/ids/ids.h>
 #include <gp/engine/shell/monitor.h>
 
 #include <shellscalingapi.h>
@@ -7,37 +8,70 @@ namespace gp::engine::shell
 
 namespace
 {
+using namespace contracts::ipc;
+
+HRESULT ReadPublished(DisplaySnapshot& snapshot) noexcept
+{
+    auto section = DisplaySection::OpenExisting(contracts::ids::kDisplaySnapshotName, kDisplayMagic, kDisplayVersion);
+    if (!section)
+        return section.Error();
+    if (!section.Value().Get()->TryRead(snapshot))
+        return kDisplayStale;
+    return ValidateDisplays(snapshot);
+}
+
+const DisplayTarget* Match(const DisplaySnapshot& snapshot, const MONITORINFOEXW& info) noexcept
+{
+    const auto rect = [](RECT r) { return DisplayRect{r.left, r.top, r.right, r.bottom}; };
+    for (uint32_t i = 0; i < snapshot.count; ++i)
+    {
+        const auto& t = snapshot.targets[i];
+        if (!_wcsicmp(info.szDevice, t.source) && t.bounds == rect(info.rcMonitor) && t.work == rect(info.rcWork) &&
+            t.primary == (info.dwFlags & MONITORINFOF_PRIMARY))
+            return &t;
+    }
+    return nullptr;
+}
+
+struct Enumeration
+{
+    std::vector<MonitorInfo> monitors;
+    DisplaySnapshot snapshot;
+    bool published = false;
+};
 
 BOOL CALLBACK EnumMonitorsProc(HMONITOR hMonitor, HDC /*hdc*/, LPRECT /*clipRect*/, LPARAM lParam) noexcept
 {
-    auto* monitors = reinterpret_cast<std::vector<MonitorInfo>*>(lParam);
-    if (monitors == nullptr || hMonitor == nullptr)
+    auto* ctx = reinterpret_cast<Enumeration*>(lParam);
+    if (ctx == nullptr || hMonitor == nullptr)
     {
         return TRUE;
     }
 
-    MONITORINFO mi{};
+    MONITORINFOEXW mi{};
     mi.cbSize = sizeof(mi);
     if (::GetMonitorInfoW(hMonitor, &mi) == FALSE)
     {
         return TRUE;
     }
 
-    UINT dpiX = USER_DEFAULT_SCREEN_DPI;
+    const auto* target = ctx->published ? Match(ctx->snapshot, mi) : nullptr;
+    UINT dpiX = target ? target->dpi : USER_DEFAULT_SCREEN_DPI;
     UINT dpiY = USER_DEFAULT_SCREEN_DPI;
-    if (FAILED(::GetDpiForMonitor(hMonitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY)) || dpiX == 0U)
+    if (!target && (FAILED(::GetDpiForMonitor(hMonitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY)) || dpiX == 0U))
     {
         dpiX = USER_DEFAULT_SCREEN_DPI;
     }
 
     try
     {
-        monitors->push_back(MonitorInfo{
+        ctx->monitors.push_back(MonitorInfo{
             hMonitor,
             mi.rcMonitor,
             mi.rcWork,
             dpiX,
             (mi.dwFlags & MONITORINFOF_PRIMARY) != 0U,
+            target ? ctx->snapshot.epoch : DisplayEpoch{},
         });
     }
     catch (...)
@@ -52,9 +86,26 @@ BOOL CALLBACK EnumMonitorsProc(HMONITOR hMonitor, HDC /*hdc*/, LPRECT /*clipRect
 
 std::vector<MonitorInfo> EnumerateMonitors() noexcept
 {
-    std::vector<MonitorInfo> monitors;
-    (void)::EnumDisplayMonitors(nullptr, nullptr, &EnumMonitorsProc, reinterpret_cast<LPARAM>(&monitors));
-    return monitors;
+    Enumeration ctx{};
+    ctx.published = ReadPublished(ctx.snapshot) == S_OK;
+    (void)::EnumDisplayMonitors(nullptr, nullptr, &EnumMonitorsProc, reinterpret_cast<LPARAM>(&ctx));
+    return std::move(ctx.monitors);
+}
+
+gp::Result<DisplayBinding> ResolveBinding(const MonitorInfo& pending) noexcept
+{
+    DisplaySnapshot snapshot{};
+    if (!pending.epoch.generation || ReadPublished(snapshot) != S_OK || pending.epoch != snapshot.epoch)
+        return gp::Fail(kDisplayStale);
+    MONITORINFOEXW info{};
+    info.cbSize = sizeof(info);
+    if (!pending.handle || !GetMonitorInfoW(pending.handle, &info))
+        return gp::Fail(kDisplayStale);
+    const auto* target = Match(snapshot, info);
+    if (!target || pending.dpi != target->dpi || !EqualRect(&pending.rect, &info.rcMonitor) ||
+        !EqualRect(&pending.work, &info.rcWork))
+        return gp::Fail(kDisplayStale);
+    return DisplayBinding{target->key, target->key == 0};
 }
 
 MonitorInfo* FindMonitor(std::vector<MonitorInfo>& monitors, HMONITOR handle) noexcept

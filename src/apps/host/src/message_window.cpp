@@ -5,6 +5,7 @@
 #include <gp/base/log/log.h>
 #include <gp/contracts/ids/ids.h>
 
+#include <dbt.h>
 #include <utility>
 
 namespace gp::apps::host
@@ -195,6 +196,12 @@ LRESULT MessageWindow::HandleMessage(HWND hwnd, UINT message, WPARAM wParam, LPA
             }
             return 0;
         }
+
+        if (hwnd == m_broadcastHwnd && m_callbacks.onDisplaysChanged &&
+            (message == WM_DISPLAYCHANGE || message == WM_DPICHANGED || message == WM_SETTINGCHANGE ||
+             (message == WM_DEVICECHANGE && wParam == DBT_DEVNODES_CHANGED) ||
+             (message == WM_POWERBROADCAST && (wParam == PBT_APMRESUMEAUTOMATIC || wParam == PBT_APMRESUMESUSPEND))))
+            m_callbacks.onDisplaysChanged();
 
         if (message == WM_SETTINGCHANGE)
         {

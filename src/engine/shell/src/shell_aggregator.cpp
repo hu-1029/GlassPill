@@ -110,8 +110,8 @@ bool ShellAggregator::SameLayout(const std::vector<MonitorInfo>& monitors) const
     for (const auto& monitor : monitors)
     {
         const auto* old = FindMonitor(m_layout, monitor.handle);
-        if (!old || old->dpi != monitor.dpi || old->primary != monitor.primary || !sameRect(old->rect, monitor.rect) ||
-            !sameRect(old->work, monitor.work))
+        if (!old || old->epoch != monitor.epoch || old->dpi != monitor.dpi || old->primary != monitor.primary ||
+            !sameRect(old->rect, monitor.rect) || !sameRect(old->work, monitor.work))
         {
             return false;
         }

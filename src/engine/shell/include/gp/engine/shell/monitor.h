@@ -3,6 +3,7 @@
 // 显示器拓扑与 DPI 查询接口（零轮询，仅提供按需快照查询）。
 
 #include <gp/base/core/win32.h>
+#include <gp/contracts/ipc/display_snapshot.h>
 
 #include <vector>
 
@@ -17,7 +18,17 @@ struct MonitorInfo
     RECT work{};
     UINT dpi = 96U;
     bool primary = false;
+    contracts::ipc::DisplayEpoch epoch{};
 };
+
+struct DisplayBinding
+{
+    uint64_t key = 0;
+    bool needsRebind = false;
+};
+
+// 在应用异步结果前重新读取当前发布，过期必须丢弃；找不到原屏只使用全局设置。
+[[nodiscard]] gp::Result<DisplayBinding> ResolveBinding(const MonitorInfo& pending) noexcept;
 
 /// 枚举当前系统全部活动显示器及其工作区与有效 DPI。
 /// 失败行为：系统枚举失败或内存不足时返回已收集到的结果（可能为空）；永不抛异常。
