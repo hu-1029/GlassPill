@@ -1,5 +1,6 @@
 add_subdirectory(autostart)
 add_subdirectory(injector)
+add_subdirectory(profile)
 add_subdirectory(registration)
 add_subdirectory(symbol_resolver)
 add_subdirectory(updater)

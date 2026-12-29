@@ -5,6 +5,7 @@ gp_add_test(
     SOURCES
         config_store_test.cpp
         migration_test.cpp
+        private_file_test.cpp
         watcher_test.cpp
     DEPS
         gp::base_config

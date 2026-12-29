@@ -10,6 +10,7 @@ gp_add_library(
         src/backend.cpp
         src/config_store.cpp
         src/migration.cpp
+        src/private_file.cpp
         src/watcher.cpp
     PUBLIC_DEPS
         gp::base_core
@@ -18,4 +19,5 @@ gp_add_library(
         gp::base_os
         WIL::WIL
         advapi32
+        crypt32
 )
