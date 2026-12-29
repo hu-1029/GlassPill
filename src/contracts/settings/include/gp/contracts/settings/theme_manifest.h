@@ -65,13 +65,14 @@ try
     if (manifest.entries.size() > base::config::kRecordLimit || manifest.assets.size() > base::config::kAssetLimit)
         return gp::Fail(base::config::kPackageTooLarge);
     base::config::DataPackage package;
-    if (manifest.author.size() > 256 || manifest.license.size() > 4096)
+    if (manifest.author.size() > base::config::kPackageLabelLimit ||
+        manifest.license.size() > base::config::kPackageLicenseLimit)
         return gp::Fail(kInvalidProfile);
     package.author = manifest.author;
     package.license = manifest.license;
     for (const auto& entry : manifest.entries)
     {
-        if (entry.font.size() > 256)
+        if (entry.font.size() > base::config::kPackageLabelLimit)
             return gp::Fail(kInvalidProfile);
         auto body = SerializeProfile(entry.profile);
         GP_RETURN_IF_FAILED_RESULT(body);
@@ -90,7 +91,7 @@ try
     size_t remaining = base::config::kPayloadLimit;
     for (const auto& asset : manifest.assets)
     {
-        if (asset.rgba.size() > remaining || asset.path.size() > 160)
+        if (asset.rgba.size() > remaining || asset.path.size() > base::config::kPackagePathLimit)
             return gp::Fail(base::config::kPackageTooLarge);
         remaining -= asset.rgba.size();
         package.assets.push_back(asset);
@@ -158,6 +159,8 @@ struct ThemeModule
     std::map<uint32_t, ThemeField> fields;
     std::vector<std::string> fonts;
     std::vector<ProfileResource> images;
+    // 可替代的服务编号及本模块为此必须验证的能力。只提供候选，不跨模块复制字段。
+    std::map<uint32_t, uint64_t> alternativesFor;
 };
 
 struct ThemeDifference
@@ -170,6 +173,7 @@ struct ThemeDifference
     ProfileAssessment assessment;
     // 候选取自可用目标、本地资源或本次验证成功的能力，必须另行选择。
     std::vector<uint64_t> displays;
+    std::vector<ProfileTarget> substituteServices;
     std::string substituteFont;
     std::vector<ProfileResource> substituteImages;
     uint64_t substitutes = 0;
@@ -217,6 +221,25 @@ inline HRESULT Compare(const ThemeEntry& entry, std::span<const ThemeModule> mod
     diff.missingDisplay = !active && !diff.displays.empty();
     if (!diff.missingDisplay)
         diff.displays.clear();
+    if (diff.missingService)
+    {
+        for (const auto& module : modules)
+        {
+            const auto it = module.alternativesFor.find(p.module);
+            if (!module.available || module.target.display != p.display || it == module.alternativesFor.end() ||
+                !it->second)
+                continue;
+            ProfileV2 candidate;
+            candidate.module = module.target.module;
+            candidate.display = p.display;
+            candidate.capabilities.required = it->second;
+            const auto checked = AssessProfile(candidate, module.target, module.known, probes);
+            if (!checked)
+                return checked.Error();
+            if (!checked.Value().missingRequired)
+                diff.substituteServices.push_back(module.target);
+        }
+    }
 
     diff.missingFont =
         !entry.font.empty() && (!active || std::ranges::find(active->fonts, entry.font) == active->fonts.end());

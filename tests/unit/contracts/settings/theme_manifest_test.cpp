@@ -88,6 +88,26 @@ TEST(ThemeManifestTest, ReportEachLocalDifferenceAndSkipUnavailableEntries)
         EXPECT_TRUE(diff.selectedFields.empty());
 }
 
+TEST(ThemeManifestTest, ServiceSubstitutionRequiresCurrentLocalEvidenceAndNeverSelectsFields)
+{
+    auto m = Sample();
+    m.entries.front().profile.module = 2;
+    const auto wire = SerializeTheme(m).Value();
+    ThemeModule modules[]{Taskbar(), Taskbar()};
+    modules[1].target.module = 2;
+    modules[1].available = false;
+    modules[0].alternativesFor[2] = 1;
+    CapabilityProbe probes[]{{modules[0].target, 1, ProbeOutcome::Verified, 73, 0}};
+    const auto preview = PreviewTheme(wire, modules, probes);
+    ASSERT_TRUE(preview);
+    const auto& diff = preview.Value().differences.front();
+    EXPECT_TRUE(diff.missingService);
+    EXPECT_TRUE(diff.selectedFields.empty());
+    EXPECT_EQ(diff.substituteServices, std::vector<ProfileTarget>{modules[0].target});
+    ++probes[0].target.adapterVersion;
+    EXPECT_TRUE(PreviewTheme(wire, modules, probes).Value().differences.front().substituteServices.empty());
+}
+
 TEST(ThemeManifestTest, OnlyCurrentVerifiedStaticAlternativeMayBePreviewed)
 {
     auto m = Sample();

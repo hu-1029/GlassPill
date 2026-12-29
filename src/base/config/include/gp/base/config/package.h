@@ -18,6 +18,9 @@ inline constexpr uint32_t kPayloadLimit = 8U << 20;
 inline constexpr uint32_t kImageLimit = 4U << 20;
 inline constexpr uint32_t kRecordLimit = 64;
 inline constexpr uint32_t kAssetLimit = 128;
+inline constexpr uint32_t kPackageLabelLimit = 256;
+inline constexpr uint32_t kPackageLicenseLimit = 4096;
+inline constexpr uint32_t kPackagePathLimit = 160;
 inline constexpr HRESULT kBadPackage = HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
 inline constexpr HRESULT kPackageTooLarge = HRESULT_FROM_WIN32(ERROR_FILE_TOO_LARGE);
 

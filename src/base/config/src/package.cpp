@@ -13,9 +13,6 @@ namespace
 {
 constexpr uint32_t kMagic = 0x4B505047; // GPPK
 constexpr uint32_t kBodyLimit = 65536;
-constexpr uint32_t kLabelLimit = 256;
-constexpr uint32_t kLicenseLimit = 4096;
-constexpr uint32_t kPathLimit = 160;
 
 bool Label(std::string_view value)
 {
@@ -153,8 +150,8 @@ try
 {
     if (package.records.size() > kRecordLimit || package.assets.size() > kAssetLimit)
         return gp::Fail(kPackageTooLarge);
-    if (package.records.empty() || package.author.size() > kLabelLimit || package.license.size() > kLicenseLimit ||
-        !Label(package.author) || !Label(package.license))
+    if (package.records.empty() || package.author.size() > kPackageLabelLimit ||
+        package.license.size() > kPackageLicenseLimit || !Label(package.author) || !Label(package.license))
         return gp::Fail(kBadPackage);
     Writer writer;
     writer.Number(kMagic);
@@ -166,7 +163,8 @@ try
     Budget budget;
     for (const auto& record : package.records)
     {
-        if (record.font.size() > kLabelLimit || (!record.font.empty() && !Label(record.font)) || record.body.empty())
+        if (record.font.size() > kPackageLabelLimit || (!record.font.empty() && !Label(record.font)) ||
+            record.body.empty())
             return gp::Fail(kBadPackage);
         if (record.body.size() > kBodyLimit || FAILED(budget.Check(record.body.size())))
             return gp::Fail(kPackageTooLarge);
@@ -176,7 +174,7 @@ try
     }
     for (const auto& asset : package.assets)
     {
-        if (asset.path.size() > kPathLimit)
+        if (asset.path.size() > kPackagePathLimit)
             return gp::Fail(kBadPackage);
         if (FAILED(budget.Check(asset.rgba.size())))
             return gp::Fail(kPackageTooLarge);
@@ -212,7 +210,7 @@ try
         return gp::Fail(kBadPackage);
     if (records > kRecordLimit || assets > kAssetLimit)
         return gp::Fail(kPackageTooLarge);
-    if (!reader.Text(package.author, kLabelLimit) || !reader.Text(package.license, kLicenseLimit))
+    if (!reader.Text(package.author, kPackageLabelLimit) || !reader.Text(package.license, kPackageLicenseLimit))
         return gp::Fail(kBadPackage);
 
     Budget budget;
@@ -220,7 +218,7 @@ try
     {
         auto& record = package.records.emplace_back();
         uint32_t required = 0;
-        if (!reader.Number(required) || required > 1 || !reader.Text(record.font, kLabelLimit, true))
+        if (!reader.Number(required) || required > 1 || !reader.Text(record.font, kPackageLabelLimit, true))
             return gp::Fail(kBadPackage);
         record.required = required != 0;
         const auto hr = reader.Body(record.body, kBodyLimit, budget);
@@ -230,7 +228,7 @@ try
     for (uint32_t i = 0; i < assets; ++i)
     {
         auto& asset = package.assets.emplace_back();
-        if (!reader.Text(asset.path, kPathLimit) || !reader.Take(asset.digest.data(), asset.digest.size()))
+        if (!reader.Text(asset.path, kPackagePathLimit) || !reader.Take(asset.digest.data(), asset.digest.size()))
             return gp::Fail(kBadPackage);
         auto hr = reader.Body(asset.rgba, kImageLimit, budget);
         if (SUCCEEDED(hr))
