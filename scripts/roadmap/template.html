@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>GlassPill 构建规划书 · 执行控制台</title>
+<title>GlassPill 构建规划表 · R6 正式版</title>
 <link rel="icon" href="data:image/svg+xml;base64,__GLASSPILL_ICON__">
 <style>
 :root {
@@ -625,7 +625,28 @@ a:hover { text-decoration: underline; }
   color: var(--text-muted);
   text-align: center;
 }
-</style>
+.main{min-width:0;width:100%}.spotlight-actions{flex-wrap:wrap}.prompt-pre{overflow-wrap:anywhere}.step-card{scroll-margin-top:105px}.nav-item-name{line-height:1.45}.tag-version{background:var(--accent-soft);color:var(--accent-hover)}.doc-card{overflow-wrap:anywhere}.doc-card table{display:block;overflow:auto}.doc-card td:first-child{white-space:nowrap}.doc-card td{vertical-align:top}.step-desc{line-height:1.65}.phase-bar{flex-wrap:wrap}.milestone-pill{white-space:nowrap}.spotlight{flex-wrap:wrap}.board-title-row{flex-wrap:wrap}.board-title{flex-wrap:wrap}.step-card{overflow-wrap:anywhere}.step-top{flex-wrap:wrap}.step-left{min-width:min(100%,420px)}.step-actions{flex-wrap:wrap}
+
+@media(min-width:961px){.sidebar{top:var(--nav-offset,68px);height:calc(100vh - var(--nav-offset,68px))}.step-card{scroll-margin-top:var(--nav-offset,105px)}}
+.nav-link{width:100%;text-align:left;color:inherit;font:inherit;font-size:14px;background:transparent;border:none}
+.review{font-size:13px;line-height:1.7;overflow-wrap:anywhere;margin-top:10px;border-top:1px solid var(--border);padding-top:9px;color:var(--text-sec)}
+.review .phase-bar{margin-bottom:5px;align-items:center}
+.review strong,.review summary,.target{color:var(--accent)}
+.review summary{cursor:pointer;margin-top:6px}
+.drow{margin:4px 0}
+.drow b{margin-right:5px}
+.target{font:inherit;font-weight:600;white-space:nowrap;cursor:pointer;background:var(--accent-soft);border:0;border-radius:5px;padding:1px 6px;margin:2px 0}
+.target:hover{text-decoration:underline}
+.doc-card{overflow-x:auto;overflow-wrap:anywhere}
+.doc-card table{width:100%;min-width:590px}
+.doc-card td{vertical-align:top}
+.step-meta,.step-desc,.step-name,.board-goal{overflow-wrap:anywhere}
+button.check-box{padding:0}
+.spotlight-streak .pill-btn{margin:3px 0}
+@media(max-width:960px){.sidebar{max-height:210px;overflow:auto}.step-top,.spotlight,.board-title-row{flex-wrap:wrap}.step-left{width:100%}.step-actions{flex-direction:row;flex-wrap:wrap}.layout{display:block}.main{padding:14px}.topbar{position:static}}
+
+.uiBook{max-width:100%;padding-top:6px}.uiRule{border-left:3px solid var(--accent);background:var(--accent-soft);padding:10px 14px;margin:0 0 14px;border-radius:0 9px 9px 0}.viewRef{display:block;cursor:zoom-in;overflow:auto;border:1px solid var(--border);background:var(--bg);border-radius:12px;text-align:center;width:100%;padding:0}.viewRef img{max-width:100%;max-height:58vh;display:block;object-fit:contain;margin:auto}.viewRef.large{cursor:zoom-out}.viewRef.large img{max-width:none;max-height:none}#shotCap{font-size:12px;color:var(--text-sec);margin:6px 0 12px}.uiIdx{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(350px,100%),1fr));gap:8px;font-size:13px}.uiIdx>div{padding:7px;background:var(--bg-hover);border-radius:7px}.uiBook .phase-bar{margin-bottom:12px}
+[hidden]{display:none!important}</style>
 </head>
 <body>
 
@@ -634,8 +655,8 @@ a:hover { text-decoration: underline; }
     <div class="brand">
       <img class="brand-icon" src="data:image/svg+xml;base64,__GLASSPILL_ICON__" alt="">
       <div>
-        <div class="brand-title">GlassPill 构建规划书 · 执行控制台</div>
-        <div class="brand-sub" id="generatedInfo">对标 StartAllBack · 五层模块化原生架构</div>
+        <div class="brand-title">GlassPill 构建规划表 · R6 正式版</div>
+        <div class="brand-sub" id="generatedInfo">v1.x 任务栏美化 · v2.x 整个桌面美化</div>
       </div>
     </div>
 
@@ -652,7 +673,7 @@ a:hover { text-decoration: underline; }
       <button class="pill-btn" data-status="todo" onclick="setStatusFilter('todo')">待执行</button>
       <button class="pill-btn" data-status="deferred" onclick="setStatusFilter('deferred')">待复验</button>
       <button class="pill-btn" data-status="done" onclick="setStatusFilter('done')">已完成 ✓</button>
-      <button class="pill-btn" id="resetLocalBtn" style="display:none" onclick="resetLocalChecks()" title="清除浏览器本地手动勾选，恢复为 Markdown 文件中的勾选状态">同步仓库状态</button>
+      <button class="pill-btn" id="resetLocalBtn" style="display:none" onclick="resetLocalChecks()" title="清除浏览器本地手动勾选，恢复为 本地正式版的勾选状态">重置本地标记</button>
       <button class="pill-btn" onclick="toggleTheme()" id="themeBtn">☀️ 浅色</button>
     </div>
   </div>
@@ -663,82 +684,10 @@ a:hover { text-decoration: underline; }
   <main class="main" id="mainContent"></main>
 </div>
 
-<script id="roadmapData" type="application/json">
-__ROADMAP_JSON_PAYLOAD__
-</script>
-
+<div hidden><span id="ref0" data-src="data:image/jpeg;base64,__UI_1__"></span><span id="ref1" data-src="data:image/jpeg;base64,__UI_2__"></span><span id="ref2" data-src="data:image/jpeg;base64,__UI_3__"></span><span id="ref3" data-src="data:image/jpeg;base64,__UI_4__"></span><span id="ref4" data-src="data:image/jpeg;base64,__UI_5__"></span></div><script id="roadmapData" type="application/json">__ROADMAP_JSON_PAYLOAD__</script>
 <script>
-const DATA = JSON.parse(document.getElementById('roadmapData').textContent);
-const STORAGE_KEY = 'glasspill_roadmap_manual_checks_v1';
-const THEME_KEY = 'glasspill_roadmap_theme';
-
-let state = {
-  view: 'boards', // 'boards' | 'readme' | 'conventions' | 'issues'
-  phase: 'all',
-  modelFilter: 'all', // 'all' | 'neon' | 'carbon' | 'opus'
-  status: 'all',
-  boardFilter: 'all',
-  search: '',
-  openDrawers: {},
-  manualChecks: loadManualChecks()
-};
-
-function loadManualChecks() {
-  try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-  } catch (e) {
-    return {};
-  }
-}
-
-function saveManualChecks() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.manualChecks));
-  } catch (e) {}
-}
-
-function isStepDone(step) {
-  if (Object.prototype.hasOwnProperty.call(state.manualChecks, step.id)) {
-    return !!state.manualChecks[step.id];
-  }
-  return !!step.done;
-}
-
-function isDeferred(step) {
-  return !!step.deferred && !isStepDone(step);
-}
-
-function isLocallyOverridden(step) {
-  return Object.prototype.hasOwnProperty.call(state.manualChecks, step.id) &&
-         (!!state.manualChecks[step.id] !== !!step.done);
-}
-
-function toggleStepCheck(stepId) {
-  let target = null;
-  for (const b of DATA.boards) {
-    for (const s of b.steps) {
-      if (s.id === stepId) { target = s; break; }
-    }
-  }
-  if (!target) return;
-  const nextVal = !isStepDone(target);
-  if (nextVal === !!target.done) {
-    delete state.manualChecks[stepId];
-  } else {
-    state.manualChecks[stepId] = nextVal;
-  }
-  saveManualChecks();
-  renderAll();
-}
-
-function resetLocalChecks() {
-  state.manualChecks = {};
-  saveManualChecks();
-  renderAll();
-}
-
 function initTheme() {
-  const saved = localStorage.getItem(THEME_KEY) || 'dark';
+  let saved='dark'; try{saved=localStorage.getItem(THEME_KEY)||'dark'}catch{}
   document.documentElement.setAttribute('data-theme', saved);
   updateThemeBtn(saved);
 }
@@ -747,7 +696,7 @@ function toggleTheme() {
   const cur = document.documentElement.getAttribute('data-theme') || 'dark';
   const next = cur === 'dark' ? 'light' : 'dark';
   document.documentElement.setAttribute('data-theme', next);
-  localStorage.setItem(THEME_KEY, next);
+  try{localStorage.setItem(THEME_KEY,next)}catch{}
   updateThemeBtn(next);
 }
 
@@ -777,7 +726,7 @@ function copyTextToClipboard(text, btnEl) {
     document.body.appendChild(ta);
     ta.select();
     try {
-      document.execCommand('copy');
+      if(!document.execCommand('copy'))throw Error();
       onSuccess();
     } catch (err) {
       alert('复制失败，请展开完整指令后手动全选复制。');
@@ -792,7 +741,7 @@ function copyTextToClipboard(text, btnEl) {
   }
 }
 
-function copyStepPrompt(stepId, btnEl) {
+function copyStepPrompt(stepId, btnEl) { if(!has(byId[stepId])||settled(stepId))return alert('历史、完成或延期记录不生成新指令。');
   for (const b of DATA.boards) {
     for (const s of b.steps) {
       if (s.id === stepId) {
@@ -808,7 +757,7 @@ function toggleDrawer(stepId) {
   const drawer = document.getElementById('drawer-' + stepId);
   const btn = document.getElementById('expbtn-' + stepId);
   if (drawer) drawer.classList.toggle('open', !!state.openDrawers[stepId]);
-  if (btn) btn.textContent = state.openDrawers[stepId] ? '收起指令' : '查看指令';
+  if (btn) btn.textContent = state.openDrawers[stepId] ? '收起详情' : '查看详情';
 }
 
 function toggleBoardDrawers(boardId, expand) {
@@ -818,22 +767,6 @@ function toggleBoardDrawers(boardId, expand) {
     state.openDrawers[s.id] = expand;
   }
   renderMain();
-}
-
-function setStatusFilter(st) {
-  state.status = st;
-  state.view = 'boards';
-  document.querySelectorAll('[data-status]').forEach(el => {
-    el.classList.toggle('active', el.getAttribute('data-status') === st);
-  });
-  renderAll();
-}
-
-function setPhaseFilter(ph) {
-  state.phase = ph;
-  state.boardFilter = 'all';
-  state.view = 'boards';
-  renderAll();
 }
 
 function setModelFilter(mf) {
@@ -862,7 +795,14 @@ function selectDocView(v) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+function resetFilters(){
+  state.status='all'; state.modelFilter='all'; state.search='';
+  document.getElementById('searchInput').value='';
+  document.querySelectorAll('[data-status]').forEach(el=>el.classList.toggle('active',el.getAttribute('data-status')==='all'));
+}
+function showAllPlans(){resetFilters();setPhaseFilter('all');window.scrollTo({top:0});}
 function selectBoard(boardId) {
+  resetFilters();
   state.view = 'boards';
   state.phase = 'all';
   state.boardFilter = (state.boardFilter === boardId) ? 'all' : boardId;
@@ -908,13 +848,16 @@ function renderSimpleMarkdown(md) {
     t = t.replace(/`([^`]+)`/g, '<code>$1</code>');
     t = t.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     t = t.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (m, label, url) => {
+      const view=({'01-复核与分工.md':'audit','02-工程架构.md':'architecture','03-界面设计.md':'design','04-技术可行性.md':'research','05-验收与性能.md':'quality','r6.json':'graph'})[url];
+      if(view)return '<a href="#" onclick="selectDocView(\x27'+view+'\x27);return false">'+label+'</a>';
       const bm = url.match(/^(B\d{2})-/);
       if (bm) return `<a href="#" onclick="selectBoard('${bm[1]}');return false;">${label}</a>`;
-      if (url.includes('00-')) return `<a href="#" onclick="selectDocView('conventions');return false;">${label}</a>`;
+      if (url.includes('00-执行约定')) return `<a href="#" onclick="selectDocView('conventions');return false;">${label}</a>`;
       if (url.includes('问题记录')) return `<a href="#" onclick="selectDocView('issues');return false;">${label}</a>`;
-      if (url === 'index.html') return `<a href="#" onclick="state.boardFilter='all';state.view='boards';renderAll();return false;">${label}</a>`;
+      if (url === 'index.html') return `<a href="#" onclick="showAllPlans();return false;">${label}</a>`;
       if (url === 'README.md') return `<a href="#" onclick="selectDocView('readme');return false;">${label}</a>`;
-      return `<a href="${url}" target="_blank">${label}</a>`;
+      if(!url.startsWith("https://"))return label;
+      return `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
     });
     return t;
   };
@@ -977,64 +920,102 @@ function renderSimpleMarkdown(md) {
   return html;
 }
 
-function getBoardPhase(boardId) {
-  const num = parseInt(boardId.slice(1), 10);
-  if (num <= 10) return 'p1';
-  if (num === 11) return 'p2';
-  if (num <= 13) return 'p3';
-  return 'p4';
+const DATA=JSON.parse(document.getElementById('roadmapData').textContent);
+const THEME_KEY='glasspill_local_review_theme_20261228', STORAGE_KEY='glasspill_formal_r6___PLAN_ID__';
+const all=DATA.boards.flatMap(b=>b.steps), byId=Object.fromEntries(all.map(s=>[s.id,s])), queue=DATA.order.map(k=>byId[k]);
+const state={view:'boards',phase:'new',modelFilter:'all',status:'all',boardFilter:'all',search:'',openDrawers:{},manualChecks:{},exclusions:{}};
+let volatile=false;
+const has=s=>!!(s.proposed||s.retest);
+const isStepDone=s=>s.done===true||!!state.manualChecks[s.id];
+const isDeferred=s=>!!s.retest&&!isStepDone(s);
+const isLocallyOverridden=s=>!!(state.manualChecks[s.id]||state.exclusions[s.id]);
+const held=k=>byId[k].excluded||state.exclusions[k];
+const settled=k=>isStepDone(byId[k])||!!held(k);
+const missing=s=>s.dependencies.filter(k=>!isStepDone(byId[k])).concat(s.settle.filter(k=>!settled(k)));
+const ready=s=>has(s)&&!settled(s.id)&&!missing(s).length;
+const valid=x=>typeof x==='string'&&x.trim().length>0;
+const reason=x=>valid(x)&&x.split(/[|｜]/).length===4&&x.split(/[|｜]/).every(valid);
+function validate(){
+ for(const s of queue){
+  if(s.done||s.excluded){delete state.exclusions[s.id];delete state.manualChecks[s.id];continue}
+  if(!s.optional||!reason(state.exclusions[s.id]))delete state.exclusions[s.id];
+  if(!valid(state.manualChecks[s.id])||state.exclusions[s.id]||missing(s).length)delete state.manualChecks[s.id];
+ }
 }
-
-function getBoardMilestone(boardId) {
-  const map = {
-    B01:'v0.1', B02:'v0.1', B03:'v0.1', B04:'v0.1', B05:'v0.1',
-    B06:'v0.1', B07:'v0.1', B08:'v0.1', B09:'v0.1', B10:'v0.1',
-    B11:'v0.2 校准', B12:'v0.3 分发', B13:'v1.0 正式版',
-    B14:'v1.1 右键菜单', B15:'v1.2 开始菜单', B16:'v1.3 资源管理器', B17:'v2.0 经典任务栏'
-  };
-  return map[boardId] || '';
+function restore(){
+ try{
+  const saved=JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}');
+  for(const s of queue)for(const f of ['manualChecks','exclusions'])if(valid(saved?.[f]?.[s.id]))state[f][s.id]=saved[f][s.id];
+ }catch{volatile=true}
+ validate();
 }
-
-function renderTopStats() {
-  let total = 0, done = 0, deferred = 0, overridden = 0;
-  for (const b of DATA.boards) {
-    for (const s of b.steps) {
-      total++;
-      if (isStepDone(s)) done++;
-      if (isDeferred(s)) deferred++;
-      if (isLocallyOverridden(s)) overridden++;
-    }
-  }
-  const pct = total ? Math.round((done / total) * 100) : 0;
-  document.getElementById('overallFill').style.width = pct + '%';
-  document.getElementById('overallLabel').textContent = `已完成 ${done} / ${total} 步 (${pct}%)` +
-    (deferred ? ` · ${deferred} 待复验` : '');
-  document.getElementById('generatedInfo').textContent =
-    `共 ${DATA.boards.length} 大板块 · ${total} 个执行步骤 · 看板生成于 ${DATA.generatedAt}`;
-  document.getElementById('resetLocalBtn').style.display = overridden > 0 ? 'inline-block' : 'none';
+function commit(k,kind,value){
+ const old={...state.manualChecks}, prior={...state.exclusions};
+ delete state.manualChecks[k];delete state.exclusions[k];
+ if(value)state[kind][k]=value;
+ if(old[k]||prior[k])for(const g of queue)if(g.settle.includes(k))delete state.manualChecks[g.id];
+ validate();
+ const revoked=Object.keys(old).filter(x=>x!==k&&!state.manualChecks[x]);
+ if(revoked.length&&!confirm('以下步骤的本地验收将失效，需重新核验。是否继续？\n'+revoked.join('、'))){
+  state.manualChecks=old;state.exclusions=prior;return;
+ }
+ save();
 }
-
-function renderSidebar() {
-  let html = '';
-  html += '<div class="nav-group-title">总纲与规范</div>';
-  const docs = [
-    { key: 'boards', label: '🗂️ 全部板块与步骤清单' },
-    { key: 'readme', label: '📘 总体构建思路 (README)' },
-    { key: 'conventions', label: '⚖️ 00-执行约定 (AI 必读)' },
-    { key: 'issues', label: '⚠️ 问题记录与裁决单' }
-  ];
-  for (const d of docs) {
-    const active = (state.view === d.key && (d.key !== 'boards' || state.boardFilter === 'all')) ? 'active' : '';
-    const clickFn = d.key === 'boards'
-      ? `state.boardFilter='all';state.view='boards';renderAll()`
-      : `selectDocView('${d.key}')`;
-    html += `<div class="nav-item ${active}" onclick="${clickFn}">
-      <div class="nav-item-top"><span class="nav-item-name">${d.label}</span></div>
-    </div>`;
-  }
-
-  html += '<div class="nav-group-title">17 大构建板块（点击筛选）</div>';
-  for (const b of DATA.boards) {
+function save(){
+ try{localStorage.setItem(STORAGE_KEY,JSON.stringify({manualChecks:state.manualChecks,exclusions:state.exclusions}));volatile=false}catch{volatile=true}
+ renderAll();
+}
+function resetLocalChecks(){
+ if(confirm('清除 R6 全部本地验收和延期标记？')){state.manualChecks={};state.exclusions={};save()}
+}
+function toggleStepCheck(k){
+ if(byId[k].done||byId[k].excluded)return alert("仓库记录已锁定，正式状态请核对板块文件。");
+ const s=byId[k];
+ if(!has(s))return alert('历史记录已锁定。');
+ if(state.exclusions[k])return alert('请先恢复本项再验收。');
+ if(isStepDone(s)){if(confirm('撤销 '+k+' 的本地验收？'))commit(k);return}
+ if(!ready(s))return alert('请先处理 '+missing(s).join('、'));
+ const x=prompt(k+' · 完成全部验收后，填写证据编号或记录位置。请勿粘贴隐私信息。');
+ if(valid(x))commit(k,'manualChecks',x.trim());
+}
+function postpone(k){
+ if(byId[k].done||byId[k].excluded)return alert("仓库记录已锁定。");
+ if(!byId[k]?.optional)return;
+ if(state.exclusions[k]){if(confirm('将 '+k+' 恢复为待办？'))commit(k);return}
+ const x=prompt(k+' · 请按顺序填写四项，以竖线分隔。每个下游项目须分别评估。\n延期原因｜替代方式｜复测条件｜确认依据');
+ if(x===null)return;
+ if(!reason(x))return alert('请完整填写四项，并用竖线分隔。');
+ commit(k,'exclusions',x.trim());
+}
+function setPhaseFilter(ph){
+ resetFilters();state.phase=ph;state.boardFilter='all';state.view='boards';renderAll();window.scrollTo({top:0});
+}
+function setStatusFilter(st){
+ if(state.view!=='boards'||st==='deferred'){resetFilters();state.boardFilter='all';state.phase='new'}
+ if(st==='done'&&state.phase==='new')state.phase='all';
+ state.status=st;state.view='boards';renderAll();
+}
+const docs={audit:'定稿复核与责任分工',readme:'总体规划与版本顺序',design:'界面设计与分批开放',architecture:'架构设计与故障恢复',research:'技术可行性与资料',quality:'验收与性能预算',graph:'依赖与验收总表',conventions:'开工必读 · 执行约定',issues:'问题记录与裁决'};
+function renderTopStats(){
+ const n=all.filter(isStepDone).length,p=Math.round(100*n/all.length);
+ document.getElementById('overallFill').style.width=p+'%';
+ document.getElementById('overallLabel').textContent=n+' / '+all.length+' ('+p+'%)';
+ document.getElementById('generatedInfo').textContent='只读新版 · 旧任务停用 · '+(volatile?'仅本次有效':'本地试排');
+ document.getElementById('resetLocalBtn').style.display=queue.some(isLocallyOverridden)?'':'none';
+ document.querySelectorAll('[data-status]').forEach(e=>e.classList.toggle('active',e.getAttribute('data-status')===state.status));
+}
+function renderSidebar(){
+ let html='<div class="nav-group-title">规划与评审</div>';
+ function row(title,action,active){
+  html+='<button class="nav-item nav-link '+(active?'active':'')+'" onclick="'+action+'">'+title+'</button>';
+ }
+ row('执行看板 · 109 项',"setPhaseFilter('new')",state.view==='boards'&&state.phase==='new');
+ for(const [k,v] of Object.entries(docs))row(v,"selectDocView('"+k+"')",state.view===k);
+ row('完整规划 · 176 项','showAllPlans()',state.view==='boards'&&state.phase==='all'&&state.boardFilter==='all');
+ html+='<div class="nav-group-title">公共基础与功能板块</div>';
+ const sorted=['B00','B09','B10','B11','B14','B15','B16','B17','B18','B19','B20','B21'];
+ for(const b of [...sorted,...DATA.boards.map(b=>b.id).filter(k=>!sorted.includes(k))].map(k=>DATA.boards.find(b=>b.id===k))){
+ if(b.id==='B01')html+='<div class="nav-group-title">其余历史板块</div>';
     const total = b.steps.length;
     const done = b.steps.filter(isStepDone).length;
     const allDone = total > 0 && done === total;
@@ -1051,143 +1032,79 @@ function renderSidebar() {
   document.getElementById('sidebar').innerHTML = html;
 }
 
-function renderMain() {
-  const container = document.getElementById('mainContent');
-  if (state.view === 'readme') {
-    container.innerHTML = `<div class="doc-card">${renderSimpleMarkdown(DATA.readme)}</div>`;
-    return;
-  }
-  if (state.view === 'conventions') {
-    container.innerHTML = `<div class="doc-card">${renderSimpleMarkdown(DATA.conventions)}</div>`;
-    return;
-  }
-  if (state.view === 'issues') {
-    container.innerHTML = `<div class="doc-card">${renderSimpleMarkdown(DATA.issues)}</div>`;
-    return;
-  }
+const btn=(label,fn,act=false)=>'<button class="pill-btn '+(act?'active':'')+'" onclick="'+fn+'">'+label+'</button>';
+const target=k=>'<button class="target" title="'+escapeHtml(byId[k].title)+'" onclick="jumpToStep(\''+k+'\')">'+k+(isStepDone(byId[k])?' ✓':held(k)?' 延':'')+'</button>';
+const links=a=>a.map(target).join(' ');
+function label(s){
+ return isStepDone(s)?'已验收':held(s.id)?'已延期':ready(s)?'可开始':'待前置';
+}
 
-  let html = '';
-
-  // Flatten all steps in order to find next step & consecutive model streak
-  const flatSteps = [];
-  for (const b of DATA.boards) {
-    for (const s of b.steps) {
-      flatSteps.push({ board: b, step: s });
-    }
-  }
-  let nextIdx = flatSteps.findIndex(item => !isStepDone(item.step) && !isDeferred(item.step));
-  if (nextIdx < 0) nextIdx = flatSteps.findIndex(item => isDeferred(item.step));
-
-  if (nextIdx >= 0) {
-    const nextStep = flatSteps[nextIdx].step;
-    const nextBoard = flatSteps[nextIdx].board;
-    let streakCount = 1;
-    let streakLastId = nextStep.id;
-    let switchAt = null;
-    for (let k = nextIdx + 1; k < flatSteps.length; k++) {
-      if (isStepDone(flatSteps[k].step) || isDeferred(flatSteps[k].step)) continue;
-      if (flatSteps[k].step.modelTier === nextStep.modelTier) {
-        streakCount++;
-        streakLastId = flatSteps[k].step.id;
-      } else {
-        switchAt = flatSteps[k].step;
-        break;
-      }
-    }
-    const streakTip = streakCount > 1
-      ? `可保持 <strong>${escapeHtml(nextStep.modelShort)}</strong> 连跑 <strong>${streakCount}</strong> 步（${escapeHtml(nextStep.id)} → ${escapeHtml(streakLastId)}）${switchAt ? `，到 <strong>${escapeHtml(switchAt.id)}</strong> 再切换为 <strong>${escapeHtml(switchAt.modelShort)}</strong>` : ''}`
-      : `${switchAt ? `完成本步后，下一步 <strong>${escapeHtml(switchAt.id)}</strong> 建议切换为 <strong>${escapeHtml(switchAt.modelShort)}</strong>` : '这是最后一步'}`;
-
-    html += `<div class="spotlight">
-      <div style="flex:1;min-width:280px;">
-        <div class="spotlight-tag">▶ 当前推荐下一步（按序推进）</div>
-        <div class="spotlight-title" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:4px;">
-          <span>${escapeHtml(nextStep.id)} · ${escapeHtml(nextStep.title)}</span>
-          ${getModelBadgeHtml(nextStep)}
-        </div>
-        <div class="spotlight-meta">所属板块：${escapeHtml(nextBoard.id)} ${escapeHtml(nextBoard.title)} ｜ 规模：${escapeHtml(nextStep.scale)} ｜ 前置：${escapeHtml(nextStep.prereq)}</div>
-        <div class="spotlight-streak">⚡ ${streakTip}</div>
-      </div>
-      <div class="spotlight-actions">
-        <button class="expand-btn" onclick="jumpToStep('${nextStep.id}')">查看详情</button>
-        <button class="copy-btn" onclick="copyStepPrompt('${nextStep.id}', this)">📋 复制下一步指令（${escapeHtml(nextStep.id)}）</button>
-      </div>
-    </div>`;
-  } else {
-    html += `<div class="spotlight">
-      <div>
-        <div class="spotlight-tag" style="color:var(--green)">🎉 全部完成</div>
-        <div class="spotlight-title">全部 ${DATA.boards.length} 大板块、${flatSteps.length} 个构建步骤均已勾选完成！</div>
-      </div>
-    </div>`;
-  }
-
-  // Phase filter pills
-  const phases = [
-    { key: 'all', label: '全部阶段 (B01–B17)' },
-    { key: 'p1', label: '阶段一：v0.1 底座 + 透明任务栏 (B01–B10)' },
-    { key: 'p2', label: '阶段二：v0.2 Win11 实机校准 (B11)' },
-    { key: 'p3', label: '阶段三：v1.0 安装签名与开源发布 (B12–B13)' },
-    { key: 'p4', label: '阶段四/五：v1.x–v2.0 全功能扩展 (B14–B17)' }
-  ];
-  html += '<div class="phase-bar" style="margin-bottom:10px;">';
-  for (const p of phases) {
-    const act = (state.phase === p.key && state.boardFilter === 'all') ? 'active' : '';
-    html += `<button class="pill-btn ${act}" onclick="setPhaseFilter('${p.key}')">${p.label}</button>`;
-  }
-  if (state.boardFilter !== 'all') {
-    html += `<button class="pill-btn active" onclick="selectBoard('${state.boardFilter}')">仅看 ${state.boardFilter} ✕</button>`;
-  }
-  html += '</div>';
-
-  // Model filter pills with live counts
-  const tierCounts = { neon: { d: 0, t: 0 }, carbon: { d: 0, t: 0 }, opus: { d: 0, t: 0 } };
-  for (const item of flatSteps) {
-    const tr = item.step.modelTier || 'neon';
-    if (tierCounts[tr]) {
-      tierCounts[tr].t++;
-      if (isStepDone(item.step)) tierCounts[tr].d++;
-    }
-  }
-  const modelPills = [
-    { key: 'all',    label: `🤖 全部模型 (${flatSteps.length})` },
-    { key: 'neon',   label: `🟢 4 Neon · 主力施工 (${tierCounts.neon.d}/${tierCounts.neon.t})` },
-    { key: 'carbon', label: `🟣 4 Carbon High · 旗舰核心 (${tierCounts.carbon.d}/${tierCounts.carbon.t})` },
-    { key: 'opus',   label: `🔴 GPT 6.3 Astra · 顶级攻坚 (${tierCounts.opus.d}/${tierCounts.opus.t})` }
-  ];
-  html += '<div class="phase-bar">';
-  for (const mp of modelPills) {
-    const act = state.modelFilter === mp.key ? 'active' : '';
-    html += `<button class="pill-btn ${act}" onclick="setModelFilter('${mp.key}')">${mp.label}</button>`;
-  }
-  html += '</div>';
-
-  const q = state.search.trim().toLowerCase();
-  let visibleSteps = 0;
-
-  for (const b of DATA.boards) {
-    if (state.boardFilter !== 'all' && b.id !== state.boardFilter) continue;
-    if (state.phase !== 'all' && getBoardPhase(b.id) !== state.phase) continue;
-
-    const filteredSteps = b.steps.filter(s => {
-      const done = isStepDone(s);
-      if (state.status === 'todo' && (done || isDeferred(s))) return false;
-      if (state.status === 'deferred' && !isDeferred(s)) return false;
-      if (state.status === 'done' && !done) return false;
-      if (state.modelFilter !== 'all' && (s.modelTier || 'neon') !== state.modelFilter) return false;
-      if (q) {
-        const hay = (s.id + ' ' + s.title + ' ' + (s.modelShort || '') + ' ' + (s.modelReason || '') + ' ' + s.output + ' ' + s.desc + ' ' + s.prompt + ' ' + b.title).toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-
-    if (filteredSteps.length === 0) continue;
-    visibleSteps += filteredSteps.length;
-
-    const bDone = b.steps.filter(isStepDone).length;
-    const ms = getBoardMilestone(b.id);
-
+const shotNames=['主题中心 · 浅色','主题中心 · 深色','任务栏 · 开始菜单','程序坞 · 独立入口','窄窗 · 图标导航'];
+let chosen=0;
+function chooseStyle(j){
+ chosen=j;
+ const pic=document.getElementById('uiShot');
+ pic.src=document.getElementById('ref'+j).dataset.src;
+ pic.alt=shotNames[j];
+ document.querySelectorAll('[data-shot]').forEach(el=>el.classList.toggle('active',+el.dataset.shot===j));
+ document.getElementById('shotCap').textContent=shotNames[j]+'　·　'+(j===4?'800 × 780':'1360 × 820')+'　·　点击放大';
+}
+function designPage(){
+ const parts=DATA.design.split('## 首要约束');
+ const gallery='<div class="uiBook"><div class="uiRule"><b>完成一个功能，再加一个入口</b>　允许后端先行。下图为最终风格，未交付操作不预写按钮、不占位。</div><div class="phase-bar">'+shotNames.map((n,j)=>'<button class="pill-btn '+(chosen===j?'active':'')+'" data-shot="'+j+'" onclick="chooseStyle('+j+')">'+n+'</button>').join('')+'</div><button class="viewRef" title="切换原尺寸" onclick="this.classList.toggle(\'large\')"><img id="uiShot" alt="'+shotNames[chosen]+'" src="'+(document.getElementById('ref'+chosen).dataset?.src||'')+'"></button><div id="shotCap">'+shotNames[chosen]+'　·　'+(chosen===4?'800 × 780':'1360 × 820')+'　·　点击放大</div><div class="phase-bar">'+btn('查看 18 个界面步骤',"setPhaseFilter('design')",true)+btn('查看全部依赖',"selectDocView('graph')")+'</div></div>';
+ const roadmap='<h2>界面步骤索引</h2><div class="uiIdx">'+queue.filter(s=>s.id.startsWith('B10-')).map(s=>'<div>'+target(s.id)+' '+escapeHtml(s.title)+'</div>').join('')+'</div>';
+ return renderSimpleMarkdown(parts[0])+gallery+renderSimpleMarkdown('## 首要约束'+parts[1])+roadmap;
+}
+function graph(){
+ return '<h1>依赖与验收总表</h1><p>按建议顺序列出 107 个新增步骤和 2 项复验。序号供排程参考，点击编号查看实现、验收及恢复方法。必需前置须通过，范围核对项允许凭记录延期。可选联动不阻塞。</p><table><thead><tr><th>顺序</th><th>任务与范围</th><th>必需前置</th><th>范围核对</th><th>当前状态</th></tr></thead><tbody>'+queue.map((s,i)=>'<tr><td>'+(i+1)+'</td><td>'+target(s.id)+' '+escapeHtml(s.title)+'<br>'+s.type+' · '+(s.optional?'可延期':'必需')+'</td><td>'+links(s.dependencies)+'</td><td>'+(links(s.settle)||'—')+'</td><td>'+label(s)+'</td></tr>').join('')+'</tbody></table>';
+}
+function extra(s){
+ if(!has(s))return '';
+ const row=(name,value)=>value?'<div class="drow"><b>'+name+'</b> '+value+'</div>':'';
+ let h='<div class="review"><div class="phase-bar"><strong>'+s.type+' · '+label(s)+'</strong> '+(s.done||s.excluded?'仓库记录':s.optional?btn(state.exclusions[s.id]?'恢复待办':'登记延期',"postpone('"+s.id+"')"):'必需')+'</div>';
+ h+=row('验收记录',escapeHtml(s.evidence||state.manualChecks[s.id]))+row('延期记录',escapeHtml(held(s.id)));
+ h+=row('职责边界',escapeHtml(s.binding))+row('尚需处理',held(s.id)?'':links(missing(s)))+row('验收要点',escapeHtml(s.checks)+'。');
+ h+='<details><summary>接口、恢复方式与技术依据</summary>';
+ h+=row('责任范围',escapeHtml(s.owner))+row('接口或证据',escapeHtml(s.iface))+row('退出与恢复',escapeHtml(s.undo));
+ h+=row('前置',links(s.dependencies))+row('须通过或登记延期',links(s.settle))+row('可选联动',links(s.soft))+row('直接后续',links(s.next))+row('可并行评估',links(s.parallel));
+ h+=row('统一口径',btn('查看验收与性能预算',"selectDocView('quality')"));h+=row('资料',s.refs.map(k=>k==='UI'?btn('界面规范与参考图',"selectDocView('design')"):'<a target="_blank" rel="noopener noreferrer" title="'+escapeHtml(DATA.refs[k].note)+'" href="'+escapeHtml(DATA.refs[k].url)+'">'+k+' '+escapeHtml(DATA.refs[k].name)+'</a>').join(' · '));
+ return h+'</details></div>';
+}
+function scope(s){
+ const b=s.id.split('-')[0];
+ if(state.boardFilter!=='all'&&state.boardFilter!==b)return false;
+ return {all:true,new:has(s),base:b==='B00',design:has(s)&&b==='B10',bar:has(s)&&['B09','B11'].includes(b),desk:/^B1[4-9]$/.test(b),qa:['B20','B21'].includes(b),opt:s.optional}[state.phase];
+}
+function matches(s){
+ if(state.modelFilter!=='all'&&state.modelFilter!==s.modelTier)return false;
+ if(state.search.trim()&&![s.id,s.title,s.desc,s.version,s.iface,s.checks,s.owner,s.undo].join(' ').toLowerCase().includes(state.search.trim().toLowerCase()))return false;
+ return {all:true,done:isStepDone(s),todo:!settled(s.id),deferred:isDeferred(s),ready:ready(s),blocked:has(s)&&!settled(s.id)&&!ready(s),held:!!held(s.id)}[state.status];
+}
+function renderMain(){
+ const container=document.getElementById('mainContent');
+ if(state.view!=='boards'){
+  container.innerHTML='<div class="doc-card">'+(state.view==='graph'?graph():state.view==='design'?designPage():renderSimpleMarkdown(DATA[state.view]))+'</div>';return;
+ }
+ const available=queue.filter(ready),next=available[0],heldBack=queue.filter(s=>!settled(s.id)&&s.dependencies.some(i=>held(i)));
+ const count=queue.filter(x=>held(x.id)).length;
+ let html='<div class="spotlight"><div style="flex:1"><div class="spotlight-tag">R6 正式版 · 只执行新版同号同标题步骤，旧指令停用</div><div class="spotlight-title">'+(next?next.id+'　'+escapeHtml(next.title):queue.every(s=>settled(s.id))?'排程模拟已结清，实测另核':'请核对延期项的下游依赖')+'</div>';
+ html+='<div class="spotlight-meta">前置齐备 '+available.length+' 项 · 复验待办 '+queue.filter(isDeferred).length+' 项 · 已延期 '+count+' 项（不计完成）</div>';
+ html+='<div class="spotlight-streak">先读 '+btn('定稿复核',"selectDocView('audit')")+' '+btn('总体规划',"selectDocView('readme')")+' '+btn('界面设计',"selectDocView('design')")+' '+btn('架构设计',"selectDocView('architecture')")+' '+btn('可行性',"selectDocView('research')")+' '+btn('验收预算',"selectDocView('quality')")+'</div></div><div class="spotlight-actions">'+(next?btn('定位建议步骤',"jumpToStep('"+next.id+"')"):'')+btn('依赖总表',"selectDocView('graph')")+'</div></div>';
+ if(heldBack.length)html+='<div class="uiRule">上游已延期。以下项目需恢复前置或分别登记延期　'+links(heldBack.map(s=>s.id))+'</div>';
+ const pills=(dict,fn,sel)=>Object.entries(dict).map(([k,v])=>btn(v,fn+"('"+k+"')",k===sel)).join(' ');
+ html+='<div class="phase-bar">'+pills({new:'新版与复验 · 109',base:'公共基础与原型',design:'界面实施 · 18',bar:'v1.x 任务栏',desk:'v2.x 桌面',qa:'验收与维护',opt:'可选 · 33',all:'全表 · 176'},'setPhaseFilter',state.boardFilter==='all'?state.phase:'')+(state.boardFilter==='all'?'':btn('仅看 '+state.boardFilter+' ×','showAllPlans()',true))+'</div>';
+ html+='<div class="phase-bar">'+pills({all:'所有状态',ready:'可开始',blocked:'待前置',held:'已延期'},'setStatusFilter',state.status)+'　'+pills({all:'全部模型',neon:'4 Neon',carbon:'4 Carbon',opus:'Astra'},'setModelFilter',state.modelFilter)+'</div>';
+ let visibleSteps=0;
+ const rank=b=>Math.min(...b.steps.filter(has).map(s=>s.rank));
+ const list=[...DATA.boards];
+ if(state.phase!=='all')list.sort((a,b)=>rank(a)-rank(b));
+ for(const b of list){
+  const sectionSteps=b.steps.filter(scope),filteredSteps=sectionSteps.filter(matches);
+  if(!filteredSteps.length)continue;
+  if(state.phase!=='all')filteredSteps.sort((a,b)=>a.rank-b.rank);
+  visibleSteps+=filteredSteps.length;
+  const bDone=sectionSteps.filter(isStepDone).length;
+  const ms=b.id==='B09'?'v1.x':b.id==='B10'?'设置中心':b.id==='B00'?'公共':b.id==='B11'?'复验':b.id>='B20'?'质量与分发':b.id>='B14'?'v2.x':'历史';
     html += `<section class="board-section" id="board-${b.id}">
       <div class="board-header">
         <div class="board-title-row">
@@ -1197,7 +1114,7 @@ function renderMain() {
             <span class="milestone-pill">${escapeHtml(ms)}</span>
           </h2>
           <div style="display:flex;align-items:center;gap:8px;">
-            <span style="font-size:13px;color:var(--text-sec);font-weight:600">进度 ${bDone} / ${b.steps.length}</span>
+            <span style="font-size:13px;color:var(--text-sec);font-weight:600">进度 ${bDone} / ${sectionSteps.length}</span>
             <button class="pill-btn" onclick="toggleBoardDrawers('${b.id}', true)">全部展开</button>
             <button class="pill-btn" onclick="toggleBoardDrawers('${b.id}', false)">全部收起</button>
           </div>
@@ -1217,15 +1134,16 @@ function renderMain() {
       html += `<div class="step-card ${done ? 'done' : deferred ? 'deferred' : ''}" id="step-${s.id}">
         <div class="step-top">
           <div class="step-left">
-            <div class="check-box ${done ? 'checked' : deferred ? 'deferred' : ''}" onclick="toggleStepCheck('${s.id}')" title="点击切换本地勾选状态">✓</div>
+            <button type="button" aria-label="验收 ${s.id}" aria-pressed="${done}" class="check-box ${done ? 'checked' : deferred ? 'deferred' : ''}" onclick="toggleStepCheck('${s.id}')" title="${has(s)?"登记或撤销本地验收":"已锁定历史记录"}">✓</button>
             <div class="step-info">
               <div class="step-heading">
                 <span class="step-id">${escapeHtml(s.id)}</span>
-                ${deferred ? '<span class="tag tag-deferred">CI 已通过 · 待复验</span>' : ''}
+                ${s.proposed?'<span class="tag tag-version">'+escapeHtml(s.version)+'</span>':''}
+                ${deferred ? '<span class="tag tag-deferred">待复验</span>' : ''}
                 <span class="step-name">${escapeHtml(s.title)}</span>
                 <span class="tag ${scaleClass}">规模 ${escapeHtml(scaleKey)}</span>
                 ${getModelBadgeHtml(s)}
-                ${localDiff ? '<span class="tag tag-local" title="浏览器本地临时勾选状态与 Markdown 源文件不同">本地标记</span>' : ''}
+                ${localDiff ? '<span class="tag tag-local" title="浏览器本地勾选状态与仓库记录不同">本地标记</span>' : ''}
               </div>
               <div class="step-meta">
                 <span><strong>前置：</strong>${escapeHtml(s.prereq || '无')}</span>
@@ -1233,17 +1151,18 @@ function renderMain() {
               </div>
               ${s.modelReason ? `<div class="step-meta" style="margin-top:3px;"><span><strong>选型依据：</strong>${escapeHtml(s.modelReason)}</span></div>` : ''}
               ${s.desc ? `<div class="step-desc">${escapeHtml(s.desc)}</div>` : ''}
+              ${extra(s)}
             </div>
           </div>
           <div class="step-actions">
-            <button class="expand-btn" id="expbtn-${s.id}" onclick="toggleDrawer('${s.id}')">${isOpen ? '收起指令' : '查看指令'}</button>
-            <button class="copy-btn" onclick="copyStepPrompt('${s.id}', this)">📋 复制发给执行 AI</button>
+            <button class="expand-btn" id="expbtn-${s.id}" onclick="toggleDrawer('${s.id}')">${isOpen ? '收起详情' : '查看详情'}</button>
+            <button class="copy-btn" ${has(s)?"":"hidden"} onclick="copyStepPrompt('${s.id}', this)">📋 复制发给执行 AI</button>
           </div>
         </div>
         <div class="prompt-drawer ${isOpen ? 'open' : ''}" id="drawer-${s.id}">
           <div class="prompt-toolbar">
-            <span>完整 AI 执行指令（共 ${lineCount} 行，含必读文件、接口定义、实现要点与验收标准）</span>
-            <button class="pill-btn" onclick="copyStepPrompt('${s.id}', this)">复制此指令代码</button>
+            <span>${has(s)?"完整 AI 执行指令":"只读历史记录"}（共 ${lineCount} 行，含必读文件、接口定义、实现要点与验收标准）</span>
+            <button class="pill-btn" ${has(s)?"":"hidden"} onclick="copyStepPrompt('${s.id}', this)">复制此指令代码</button>
           </div>
           <pre class="prompt-pre">${escapeHtml(s.prompt)}</pre>
         </div>
@@ -1257,7 +1176,7 @@ function renderMain() {
     html += `<div class="empty-hint">没有匹配的构建步骤，请清除搜索词或切换筛选条件。</div>`;
   }
 
-  html += `<div class="footer-note">提示：每次执行 AI 完成一步后会自动修改 docs/roadmap/Bxx-*.md 中的复选框并运行 scripts/roadmap/render.ps1 刷新本页。</div>`;
+  html += `<div class="footer-note">R6 正式版 · 按当前板块 Markdown 与标题执行。浏览器勾选仅用于本地试排。</div>`;
   container.innerHTML = html;
 }
 
@@ -1267,14 +1186,14 @@ function renderAll() {
   renderMain();
 }
 
-document.getElementById('searchInput').addEventListener('input', (e) => {
-  state.search = e.target.value || '';
-  state.view = 'boards';
-  renderMain();
+document.getElementById('searchInput').addEventListener('input',e=>{
+ state.search=e.target.value;state.view='boards';
+ if(/^B\d/i.test(state.search)){state.phase='all';state.boardFilter='all';state.status='all';state.modelFilter='all'}
+ renderAll();
 });
-
-initTheme();
-renderAll();
-</script>
-</body>
-</html>
+restore();initTheme();renderAll();
+if(typeof ResizeObserver!=='undefined'){
+ const header=document.querySelector('.topbar');
+ new ResizeObserver(()=>document.documentElement.style.setProperty('--nav-offset',(header.offsetHeight+6)+'px')).observe(header);
+}
+</script></body></html>

@@ -1,0 +1,300 @@
+{
+  "revision": "R6",
+  "documents": {
+    "readme": "README.md",
+    "conventions": "00-执行约定.md",
+    "audit": "01-复核与分工.md",
+    "architecture": "02-工程架构.md",
+    "design": "03-界面设计.md",
+    "research": "04-技术可行性.md",
+    "quality": "05-验收与性能.md",
+    "issues": "问题记录.md"
+  },
+  "boards": [
+    "B01-工程基建.md",
+    "B02-基础库.md",
+    "B03-契约层.md",
+    "B04-安全与运行时.md",
+    "B05-挂钩与符号.md",
+    "B06-视觉层.md",
+    "B07-早期加载器.md",
+    "B08-宿主与服务.md",
+    "B09-透明任务栏.md",
+    "B10-设置中心.md",
+    "B11-Win11实机校准.md",
+    "B12-安装与分发.md",
+    "B13-开源合规与发布.md",
+    "B00-公共架构与技术原型.md",
+    "B14-桌面图标美化.md",
+    "B15-苹果风格桌面.md",
+    "B16-桌面整理与分区.md",
+    "B17-桌面小组件.md",
+    "B18-壁纸与动态桌面.md",
+    "B19-桌面主题方案.md",
+    "B20-全功能质量验收.md",
+    "B21-正式分发与长期维护.md"
+  ],
+  "order": [
+    "B09-S7",
+    "B11-S4",
+    "B11-S5",
+    "B00-S1",
+    "B10-S7",
+    "B10-S8",
+    "B10-S9",
+    "B00-S2",
+    "B10-S10",
+    "B00-S3",
+    "B19-S1",
+    "B00-S4",
+    "B00-S5",
+    "B00-S6",
+    "B10-S11",
+    "B09-S8",
+    "B09-S9",
+    "B10-S12",
+    "B09-S10",
+    "B09-S11",
+    "B00-S12",
+    "B09-S12",
+    "B09-S14",
+    "B00-S14",
+    "B09-S15",
+    "B00-S15",
+    "B09-S16",
+    "B00-S16",
+    "B09-S17",
+    "B09-S18",
+    "B09-S19",
+    "B10-S13",
+    "B10-S14",
+    "B10-S15",
+    "B09-S20",
+    "B00-S7",
+    "B00-S8",
+    "B00-S9",
+    "B00-S10",
+    "B10-S16",
+    "B19-S2",
+    "B19-S7",
+    "B10-S23",
+    "B00-S17",
+    "B00-S18",
+    "B00-S19",
+    "B14-S1",
+    "B14-S2",
+    "B14-S3",
+    "B14-S4",
+    "B14-S5",
+    "B14-S6",
+    "B10-S17",
+    "B14-S7",
+    "B14-S8",
+    "B14-S9",
+    "B15-S1",
+    "B15-S2",
+    "B10-S18",
+    "B15-S3",
+    "B15-S4",
+    "B15-S5",
+    "B15-S6",
+    "B15-S7",
+    "B15-S8",
+    "B16-S1",
+    "B16-S2",
+    "B10-S19",
+    "B16-S3",
+    "B16-S4",
+    "B16-S5",
+    "B16-S6",
+    "B17-S1",
+    "B17-S2",
+    "B10-S20",
+    "B17-S3",
+    "B17-S4",
+    "B17-S5",
+    "B17-S6",
+    "B17-S7",
+    "B17-S8",
+    "B17-S9",
+    "B17-S10",
+    "B18-S1",
+    "B10-S21",
+    "B18-S2",
+    "B18-S3",
+    "B18-S4",
+    "B18-S5",
+    "B18-S6",
+    "B18-S7",
+    "B10-S22",
+    "B19-S3",
+    "B19-S4",
+    "B19-S5",
+    "B19-S6",
+    "B19-S8",
+    "B10-S24",
+    "B20-S1",
+    "B21-S1",
+    "B21-S2",
+    "B20-S2",
+    "B20-S3",
+    "B20-S4",
+    "B20-S5",
+    "B20-S6",
+    "B21-S3",
+    "B21-S4",
+    "B21-S5"
+  ],
+  "refs": {
+    "01": {
+      "name": "Windows 版本与构建号",
+      "url": "https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information",
+      "note": "按每版发布前的官方清单核对版本、服务期和构建。原四版保留历史回归，不能代表所有当前设备。"
+    },
+    "02": {
+      "name": "ITaskbarList3",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-itaskbarlist3",
+      "note": "有按钮、缩略图和进度等能力。这里找不到调整整个系统任务栏布局的承诺，故尺寸、背景分区和图标动画必须单独验证。"
+    },
+    "03": {
+      "name": "应用栏位置协商",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/shell/application-desktop-toolbars",
+      "note": "自有顶栏可以注册并协商工作区，使用系统返回的矩形，退出要注销。不能据此假设可替换原生任务栏。"
+    },
+    "04": {
+      "name": "显示拓扑",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-querydisplayconfig",
+      "note": "用活动路径关联显示器，处理扩展、复制和重连。路径变化后需重新匹配，不能承诺永久唯一。"
+    },
+    "05": {
+      "name": "窗口可见边界",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getwindowrect",
+      "note": "窗口矩形可能经过 DPI 转换并含不可见边框。先统一单位再比较工作区和指针坐标。"
+    },
+    "07": {
+      "name": "系统背景材质",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwm_systembackdrop_type",
+      "note": "Windows 11 22621 起有针对窗口类型的系统背景选择。最终视觉受系统决定，不保证原生任务栏可控。"
+    },
+    "08": {
+      "name": "Direct2D 位移贴图",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/direct2d/displacement-map",
+      "note": "需要源图和位移图。可验证自有内容的扭曲，不能凭这个接口取得后方实时桌面像素。"
+    },
+    "09": {
+      "name": "桌面视图能力",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-ifolderview2",
+      "note": "提供视图标志、模式和图标大小等操作。特殊桌面视图是否接受请求，需在每个构建写后读回。"
+    },
+    "10": {
+      "name": "图标位置",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifolderview-selectandpositionitems",
+      "note": "可请求定位项目，先读取原位。视图的自动排列和网格仍会影响最终位置。"
+    },
+    "11": {
+      "name": "图标间距",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifolderview-getspacing",
+      "note": "这是间距读取接口，不能推出横纵间距可分别写入。精确布局首选自有网格。"
+    },
+    "12": {
+      "name": "Shell 角标",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/shell/how-to-implement-icon-overlay-handlers",
+      "note": "叠加图标处理程序用于提供标记，文档没有保证能按桌面范围移除其他提供方的系统标记。"
+    },
+    "13": {
+      "name": "权限验证与盾牌",
+      "url": "https://learn.microsoft.com/en-us/windows/security/application-security/application-control/user-account-control/how-it-works",
+      "note": "管理员标记提示权限要求。保留系统提示、令牌和用户授权流程。无法安全分离就不交付隐藏选项。"
+    },
+    "14": {
+      "name": "快捷方式图标",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ishelllinkw-seticonlocation",
+      "note": "快捷方式的图标位置与索引可设置，这一能力不等同于全局改写任意文件类型的外观。"
+    },
+    "15": {
+      "name": "壁纸文件",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-idesktopwallpaper-setwallpaper",
+      "note": "可为特定显示器指定图片路径。该接口不负责播放视频，也不承诺动态桌面层级。"
+    },
+    "16": {
+      "name": "壁纸显示方式",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-idesktopwallpaper-setposition",
+      "note": "显示方式参数不包含显示器标识。不同屏幕独立裁剪应预处理本地副本或采用已验证的独立画布。"
+    },
+    "17": {
+      "name": "窗口父子关系",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setparent",
+      "note": "跨 DPI 上下文存在失败或重置风险。不能把特定桌面内部窗口层级视为公开稳定接口。"
+    },
+    "18": {
+      "name": "媒体解码",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/mfreadwrite/nn-mfreadwrite-imfsourcereader",
+      "note": "可读取媒体样本。格式、解码器、显示载体和暂停后的实际功耗需分层验证。"
+    },
+    "19": {
+      "name": "全屏与通知状态",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/shellapi/ne-shellapi-query_user_notification_state",
+      "note": "有特定全屏及演示状态，不区分每块屏幕的全部无边框游戏。须结合前台窗口、屏幕交集及用户覆盖策略。"
+    },
+    "20": {
+      "name": "全局快捷键",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey",
+      "note": "处理注册失败与系统保留按键，冲突时允许用户改键，停止时释放。"
+    },
+    "21": {
+      "name": "应用切到前台",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow",
+      "note": "系统可能拒绝切到前台。不能将唤回失败解释为应用未运行，也不能无限重试。"
+    },
+    "22": {
+      "name": "媒体会话",
+      "url": "https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager",
+      "note": "仅覆盖已接入系统媒体控制的会话，列有 globalMediaControl 能力要求。先核实当前 MSI 安装形态下实际可用性。"
+    },
+    "23": {
+      "name": "性能计数器",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/perfctrs/using-the-pdh-functions-to-consume-counter-data",
+      "note": "按计数器口径取样。不同机器的 GPU 实例和计数器可用性分别探测。"
+    },
+    "24": {
+      "name": "网络适配器",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/netioapi/nf-netioapi-getiftable2",
+      "note": "读取适配器表，按身份计算速率和重置基线，不能简单相加虚拟和物理接口。"
+    },
+    "25": {
+      "name": "电源状态",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getsystempowerstatus",
+      "note": "可读供电和电池状态，无电池及未知值专门处理。"
+    },
+    "26": {
+      "name": "DWM 合成统计",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/nf-dwmapi-dwmgetcompositiontiminginfo",
+      "note": "Windows 8.1 起此接口窗口参数必须为空，不可把全局统计解释为目标窗口独立帧率。"
+    },
+    "27": {
+      "name": "ETW 事件追踪",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/etw/event-tracing-portal",
+      "note": "关联输入、引擎时标、窗口事件和呈现。记录采集自身开销及缺失事件。"
+    },
+    "28": {
+      "name": "PresentMon 项目",
+      "url": "https://github.com/GameTechDev/PresentMon",
+      "note": "用作测试侧呈现采集候选，先验证能捕获目标进程，再计算分位数。不可把主机刷新率当成实测应用帧率。"
+    },
+    "29": {
+      "name": "天气提供商条款示例",
+      "url": "https://open-meteo.com/en/terms",
+      "note": "免费接口对用途有明确约束。只作为候选，接入前复核分发场景、署名、限额和个人信息，不默认选用。"
+    },
+    "30": {
+      "name": "文件夹视图标志",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/ne-shobjidl_core-folderflags",
+      "note": "FWF_NOICONS 表示不显示图标的视图标记。桌面能否按范围打开、能否恢复须单测，不等同于隐藏文字或任意角标。"
+    },
+    "UI": {
+      "name": "界面设计与分批开放",
+      "url": "#design",
+      "note": "查看本页内嵌参考图、视觉规范和分批验收规则。"
+    }
+  }
+}
