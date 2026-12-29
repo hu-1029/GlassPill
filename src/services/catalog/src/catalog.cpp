@@ -63,6 +63,7 @@ HRESULT CapabilityStatus(const settings::ProfileAssessment& assessment, Capabili
 struct Catalog::Impl
 {
     Options options;
+    std::map<uint64_t, settings::CapabilityProbe> probes;
     std::unique_ptr<Source> source;
     HRESULT icons = E_FAIL;
     HRESULT launch = E_FAIL;
@@ -307,6 +308,9 @@ try
         return gp::Fail(checked.Error());
     auto state = std::make_unique<Impl>();
     state->source = std::move(source);
+    for (const auto& probe : probes)
+        if (probe.target == target && (probe.capability & profile.capabilities.optional))
+            state->probes.emplace(probe.capability, probe);
     state->options = std::move(options);
     state->icons = CapabilityStatus(checked.Value(), Icons);
     state->launch = CapabilityStatus(checked.Value(), Launch);
@@ -431,6 +435,15 @@ HRESULT Catalog::Dispatch(const CatalogOpen& request, size_t received, Intent in
     const auto owner = state.Find(request.item.kind)->current;
     lock.unlock();
     return state.source->Open(*item);
+}
+
+gp::Result<settings::CapabilityProbe> Catalog::LookupProbe(const settings::ProfileTarget& target,
+                                                           Capability bit) const noexcept
+{
+    const auto it = m_impl->probes.find(bit);
+    if (it == m_impl->probes.end() || target != it->second.target)
+        return gp::Fail(HRESULT_FROM_WIN32(ERROR_RETRY));
+    return gp::Ok(it->second);
 }
 
 gp::Result<size_t> Catalog::CachedBytes() const noexcept

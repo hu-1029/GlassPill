@@ -78,6 +78,8 @@ class Catalog final
     [[nodiscard]] gp::Result<IconTicket> Request(ipc::CatalogIconKey key) noexcept;
     [[nodiscard]] HRESULT Dispatch(const ipc::CatalogOpen& request, size_t received, Intent intent) noexcept;
     [[nodiscard]] gp::Result<size_t> CachedBytes() const noexcept;
+    [[nodiscard]] gp::Result<settings::CapabilityProbe> LookupProbe(const settings::ProfileTarget& target,
+                                                                    Capability bit) const noexcept;
 
     struct Impl;
     explicit Catalog(std::unique_ptr<Impl> impl) noexcept;
@@ -87,8 +89,8 @@ class Catalog final
 };
 
 // 复用宿主消息窗口。宿主保留 firstMessage 起连续两个消息号并转发给 ShellChanged。
-[[nodiscard]] gp::Result<std::unique_ptr<Source>> ShellSource(HWND owner, UINT firstMessage,
-                                                              const settings::ProfileTarget& target) noexcept;
+[[nodiscard]] gp::Result<std::unique_ptr<Catalog>> StartShell(
+    HWND owner, UINT firstMessage, Options options, std::span<const settings::CapabilityProbe> probes) noexcept;
 [[nodiscard]] HRESULT ShellChanged(Catalog& catalog, UINT firstMessage, UINT message, WPARAM change,
                                    LPARAM process) noexcept;
 } // namespace gp::services::catalog

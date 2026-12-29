@@ -207,6 +207,30 @@ TEST_F(CatalogTest, DeletionCannotRepopulateEvenAfterReinsert)
     EXPECT_EQ(data.loads.load(), 2);
 }
 
+TEST_F(CatalogTest, LogoutCancelsQueuedAndInFlightWork)
+{
+    ASSERT_EQ(Start(), S_OK);
+    const auto ref = Read(kDesk)->entries[0].ref;
+    data.block = true;
+    auto first = catalog->Request({ref, 32});
+    ASSERT_TRUE(first);
+    ASSERT_TRUE(data.started.try_acquire_for(5s));
+    auto queued = catalog->Request({ref, 16});
+    ASSERT_TRUE(queued);
+    // 排队请求先收到取消，随后允许仍在解码的请求返回。
+    auto release = std::async(std::launch::async, [&] {
+        auto status = queued.Value().wait_for(4s);
+        data.resume.release();
+        return status;
+    });
+    catalog.reset();
+    EXPECT_EQ(release.get(), std::future_status::ready);
+    EXPECT_EQ(queued.Value().get().Error(), HRESULT_FROM_WIN32(ERROR_CANCELLED));
+    EXPECT_EQ(first.Value().get().Error(), HRESULT_FROM_WIN32(ERROR_CANCELLED));
+    EXPECT_EQ(data.loads.load(), 1);
+    EXPECT_EQ(data.watchers.load(), 0);
+}
+
 TEST_F(CatalogTest, ByteLimitEvictionReloadAndOversize)
 {
     EXPECT_EQ(options.iconBytes, 33554432U);
@@ -314,6 +338,12 @@ TEST_F(CatalogTest, ProbeBuildAndCapabilityMustMatch)
     probes[3].outcome = settings::ProbeOutcome::Unsupported;
     ASSERT_EQ(Start(), S_OK);
     CatalogOpen open{sizeof(CatalogOpen), 1, 1, 7, Read(kApps)->entries[0].ref};
+    EXPECT_EQ(catalog->LookupProbe(kTarget, Icons).Value().outcome, settings::ProbeOutcome::Failed);
+    EXPECT_EQ(catalog->LookupProbe(kTarget, Launch).Value().outcome, settings::ProbeOutcome::Unsupported);
+    EXPECT_EQ(catalog->LookupProbe(kTarget, Applications).Value().outcome, settings::ProbeOutcome::Verified);
+    auto changed = kTarget;
+    ++changed.buildRevision;
+    EXPECT_EQ(catalog->LookupProbe(changed, Applications).Error(), HRESULT_FROM_WIN32(ERROR_RETRY));
     EXPECT_EQ(Load(open.item, 32).Error(), HRESULT_FROM_WIN32(ERROR_RETRY));
     EXPECT_EQ(catalog->Dispatch(open, sizeof(open), Intent::UserAction), HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED));
     EXPECT_EQ(data.opens.load(), 0);

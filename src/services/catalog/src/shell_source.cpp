@@ -270,14 +270,15 @@ class NativeSource final : public Source
 };
 } // namespace
 
-gp::Result<std::unique_ptr<Source>> ShellSource(HWND owner, UINT firstMessage,
-                                                const settings::ProfileTarget& target) noexcept
+gp::Result<std::unique_ptr<Catalog>> StartShell(HWND owner, UINT firstMessage, Options options,
+                                                std::span<const settings::CapabilityProbe> probes) noexcept
 try
 {
     DWORD process = 0;
     if (!GetWindowThreadProcessId(owner, &process) || process != GetCurrentProcessId() || firstMessage < WM_APP ||
         firstMessage >= 0xbfff)
         return gp::Fail(E_INVALIDARG);
+    const auto& target = options.target;
     const auto os = base::os::QueryOsInfo();
     if (!os)
         return gp::Fail(os.Error());
@@ -286,7 +287,7 @@ try
     if (os.Value().build != target.build || os.Value().ubr != target.buildRevision ||
         os.Value().nativeMachine != target.architecture)
         return gp::Fail(HRESULT_FROM_WIN32(ERROR_RETRY));
-    return gp::Ok(std::unique_ptr<Source>(std::make_unique<NativeSource>(owner, firstMessage)));
+    return Catalog::Start(std::make_unique<NativeSource>(owner, firstMessage), std::move(options), probes);
 }
 catch (...)
 {
