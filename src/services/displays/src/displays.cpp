@@ -168,6 +168,7 @@ try
         return section.Error();
     impl->section = std::move(section).Value();
     impl->epoch.session = session;
+    impl->epoch.generation = m_lastGeneration;
     impl->capture = capture ? capture : detail::CaptureDesktop;
     impl->work = CreateThreadpoolWork(Impl::Run, impl.get(), nullptr);
     if (!impl->work)
@@ -191,6 +192,8 @@ void Publisher::Stop() noexcept
     m_impl->Request(true);
     WaitForThreadpoolWorkCallbacks(m_impl->work, TRUE);
     CloseThreadpoolWork(m_impl->work);
+    // 同一宿主重新启用时也不得重发已撤销的世代。
+    m_lastGeneration = m_impl->epoch.generation;
     m_impl.reset();
 }
 } // namespace gp::services::displays

@@ -111,6 +111,9 @@ using DisplaySection = base::ipc::SharedSection<base::ipc::SeqLock<DisplaySnapsh
     for (uint32_t i = 0; i < s.count; ++i)
     {
         const auto& t = s.targets[i];
+        for (const auto ch : t.source)
+            if (ch >= L'a' && ch <= L'z')
+                return E_INVALIDARG;
         if (!ValidGeometry(t) || !t.source[0] || t.source[31] || t.primary > 1 || t.rotation > 270 || t.rotation % 90 ||
             !t.refreshNumerator || !t.refreshDenominator || (t.key ? t.identity != S_OK : !FAILED(t.identity)))
             return E_INVALIDARG;

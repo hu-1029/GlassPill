@@ -1,4 +1,3 @@
-#include <gp/base/core/scope.h>
 #include <gp/base/os/os_info.h>
 #include <gp/engine/shell/monitor.h>
 #include <gp/services/displays/displays.h>
@@ -39,6 +38,8 @@ TEST(DisplaysNative, IsolatedDesktopReadback)
             break;
         std::this_thread::sleep_for(10ms);
     }
+    std::printf("build=%u.%u status=%08lX targets=%u\n", s.build, s.revision, static_cast<unsigned long>(s.status),
+                s.count);
     ASSERT_EQ(ValidateDisplays(s), S_OK);
     ASSERT_EQ(s.build, os.Value().build);
     auto monitors = gp::engine::shell::EnumerateMonitors();

@@ -1,7 +1,11 @@
 #include <gp/base/core/scope.h>
 #include <gp/engine/shell/monitor.h>
 
+#include "display_binding.h"
+
 #include <gtest/gtest.h>
+
+#include <cwchar>
 
 namespace
 {
@@ -11,6 +15,40 @@ using gp::engine::shell::FindMonitor;
 using gp::engine::shell::FindMonitorForWindow;
 using gp::engine::shell::FindPrimaryMonitor;
 using gp::engine::shell::MonitorInfo;
+
+TEST(ShellMonitorTest, BindOnlyMatchingSourceAndGeneration)
+{
+    using namespace gp::contracts::ipc;
+    using gp::engine::shell::detail::ResolvePublishedBinding;
+    DisplaySnapshot s{};
+    s.epoch = {77, 2};
+    s.build = 22631;
+    s.architecture = IMAGE_FILE_MACHINE_AMD64;
+    s.status = S_OK;
+    s.count = 2;
+    s.targets[0] = {91, {0, 0, 800, 600}, {0, 0, 800, 560}, 96, 0, 60, 1, 1, S_OK, L"PRIMARY"};
+    s.targets[1] = {92, {-800, 0, 0, 600}, {-800, 0, 0, 560}, 144, 0, 60, 1, 0, S_OK, L"LEFT"};
+    MONITORINFOEXW current{};
+    current.rcMonitor = {-800, 0, 0, 600};
+    current.rcWork = {-800, 0, 0, 560};
+    (void)wcscpy_s(current.szDevice, L"left");
+    MonitorInfo pending{nullptr, current.rcMonitor, current.rcWork, 144, false, s.epoch};
+    auto binding = ResolvePublishedBinding(pending, current, s);
+    ASSERT_TRUE(binding);
+    EXPECT_EQ(binding.Value().key, 92U);
+    EXPECT_FALSE(binding.Value().needsRebind);
+    ++s.epoch.generation;
+    EXPECT_EQ(ResolvePublishedBinding(pending, current, s).Error(), kDisplayStale);
+    pending.epoch = s.epoch;
+    s.targets[1].identity = kDisplayUnsupported;
+    s.targets[1].key = 0;
+    binding = ResolvePublishedBinding(pending, current, s);
+    ASSERT_TRUE(binding);
+    EXPECT_EQ(binding.Value().key, 0U);
+    EXPECT_TRUE(binding.Value().needsRebind);
+    (void)wcscpy_s(current.szDevice, L"NEW");
+    EXPECT_EQ(ResolvePublishedBinding(pending, current, s).Error(), kDisplayStale);
+}
 
 TEST(ShellMonitorTest, EnumeratesAtLeastOneMonitorWithSinglePrimary)
 {

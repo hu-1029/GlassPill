@@ -1,14 +1,16 @@
 #include <gp/contracts/ids/ids.h>
 #include <gp/engine/shell/monitor.h>
 
+#include "display_binding.h"
+
 #include <shellscalingapi.h>
 
 namespace gp::engine::shell
 {
+using namespace contracts::ipc;
 
 namespace
 {
-using namespace contracts::ipc;
 
 HRESULT ReadPublished(DisplaySnapshot& snapshot) noexcept
 {
@@ -17,7 +19,7 @@ HRESULT ReadPublished(DisplaySnapshot& snapshot) noexcept
         return section.Error();
     if (!section.Value().Get()->TryRead(snapshot))
         return kDisplayStale;
-    return ValidateDisplays(snapshot);
+    return S_OK;
 }
 
 const DisplayTarget* Match(const DisplaySnapshot& snapshot, const MONITORINFOEXW& info) noexcept
@@ -87,19 +89,26 @@ BOOL CALLBACK EnumMonitorsProc(HMONITOR hMonitor, HDC /*hdc*/, LPRECT /*clipRect
 std::vector<MonitorInfo> EnumerateMonitors() noexcept
 {
     Enumeration ctx{};
-    ctx.published = ReadPublished(ctx.snapshot) == S_OK;
+    ctx.published = ReadPublished(ctx.snapshot) == S_OK && ValidateDisplays(ctx.snapshot) == S_OK;
     (void)::EnumDisplayMonitors(nullptr, nullptr, &EnumMonitorsProc, reinterpret_cast<LPARAM>(&ctx));
     return std::move(ctx.monitors);
 }
 
 gp::Result<DisplayBinding> ResolveBinding(const MonitorInfo& pending) noexcept
 {
-    DisplaySnapshot snapshot{};
-    if (!pending.epoch.generation || ReadPublished(snapshot) != S_OK || pending.epoch != snapshot.epoch)
-        return gp::Fail(kDisplayStale);
     MONITORINFOEXW info{};
     info.cbSize = sizeof(info);
-    if (!pending.handle || !GetMonitorInfoW(pending.handle, &info))
+    DisplaySnapshot snapshot{};
+    if (!pending.handle || !pending.epoch.generation || !GetMonitorInfoW(pending.handle, &info) ||
+        ReadPublished(snapshot) != S_OK)
+        return gp::Fail(kDisplayStale);
+    return detail::ResolvePublishedBinding(pending, info, snapshot);
+}
+
+gp::Result<DisplayBinding> detail::ResolvePublishedBinding(const MonitorInfo& pending, const MONITORINFOEXW& info,
+                                                           const DisplaySnapshot& snapshot) noexcept
+{
+    if (pending.epoch != snapshot.epoch || ValidateDisplays(snapshot) != S_OK || info.szDevice[31])
         return gp::Fail(kDisplayStale);
     const auto* target = Match(snapshot, info);
     if (!target || pending.dpi != target->dpi || !EqualRect(&pending.rect, &info.rcMonitor) ||

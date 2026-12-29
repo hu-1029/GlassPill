@@ -23,8 +23,8 @@ DisplaySnapshot Pair(DisplayEpoch epoch = {21, 1}) noexcept
     s.revision = 100;
     s.architecture = IMAGE_FILE_MACHINE_AMD64;
     s.count = 2;
-    s.targets[0] = {101, {0, 0, 1920, 1080}, {0, 0, 1920, 1040}, 96, 0, 60000, 1001, 1, S_OK, L"screenA"};
-    s.targets[1] = {102, {-1080, -200, 0, 1720}, {-1080, -200, 0, 1660}, 144, 90, 120, 1, 0, S_OK, L"screenB"};
+    s.targets[0] = {101, {0, 0, 1920, 1080}, {0, 0, 1920, 1040}, 96, 0, 60000, 1001, 1, S_OK, L"SCREENA"};
+    s.targets[1] = {102, {-1080, -200, 0, 1720}, {-1080, -200, 0, 1660}, 144, 90, 120, 1, 0, S_OK, L"SCREENB"};
     return s;
 }
 
@@ -65,6 +65,7 @@ TEST(Displays, CloneAndDuplicateIdentityFallBackToGlobalEvenAfterUnplug)
     EXPECT_EQ(s.targets[0].key, 102U);
     EXPECT_EQ(Inspect(s, s.epoch, Capability::Binding).Value().outcome, ProbeOutcome::Verified);
     s.targets[1] = s.targets[0];
+    s.targets[1].source[0] = L's';
     s.targets[1].key = 101;
     s.targets[0].primary = s.targets[1].primary = 1;
     ASSERT_EQ(detail::Normalize(s, conflicts), S_OK);
@@ -163,5 +164,11 @@ TEST(Displays, DiscardLateCallbackRevokeFailureReconnectAndStop)
     auto stopped = read();
     EXPECT_EQ(stopped.status, HRESULT_FROM_WIN32(ERROR_CANCELLED));
     EXPECT_EQ(stopped.count, 0U);
+    ASSERT_EQ(publisher.Start(21, Replay, name), S_OK);
+    auto restarted = read();
+    ASSERT_EQ(ValidateDisplays(restarted), S_OK);
+    EXPECT_GT(restarted.epoch.generation, stopped.epoch.generation);
+    EXPECT_EQ(Inspect(restarted, restored.epoch, Capability::Binding).Error(), kDisplayStale);
+    EXPECT_EQ(Inspect(restarted, {21, 1}, Capability::Binding).Error(), kDisplayStale);
 }
 } // namespace

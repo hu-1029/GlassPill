@@ -447,11 +447,13 @@ TEST(HostMessageWindowTest, CreatesDualWindowsAndDispatchesCommandsAndThemeChang
 
     HostMessageCommand receivedCommand = HostMessageCommand::None;
     bool themeChanged = false;
+    int displayChanges = 0;
     bool taskbarCreated = false;
 
     MessageWindowCallbacks callbacks;
     callbacks.onTaskbarCreated = [&] { taskbarCreated = true; };
     callbacks.onThemeChanged = [&] { themeChanged = true; };
+    callbacks.onDisplaysChanged = [&] { ++displayChanges; };
     callbacks.onHostCommand = [&](HostMessageCommand cmd) {
         receivedCommand = cmd;
         if (cmd == HostMessageCommand::Quit)
@@ -473,6 +475,10 @@ TEST(HostMessageWindowTest, CreatesDualWindowsAndDispatchesCommandsAndThemeChang
 
     ::SendMessageW(window.BroadcastHwnd(), WM_SETTINGCHANGE, 0U, reinterpret_cast<LPARAM>(L"ImmersiveColorSet"));
     EXPECT_TRUE(themeChanged);
+    const auto before = displayChanges;
+    ::SendMessageW(window.BroadcastHwnd(), WM_DISPLAYCHANGE, 0, 0);
+    ::SendMessageW(window.BroadcastHwnd(), WM_SETTINGCHANGE, SPI_SETWORKAREA, 0);
+    EXPECT_EQ(displayChanges, before + 2);
 
     // 通过跨实例命令消息驱动退出主循环
     ASSERT_NE(window.HostCommandMessageId(), 0U);

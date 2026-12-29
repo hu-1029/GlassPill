@@ -49,5 +49,6 @@ class Publisher
   private:
     struct Impl;
     std::unique_ptr<Impl> m_impl;
+    uint64_t m_lastGeneration = 0;
 };
 } // namespace gp::services::displays

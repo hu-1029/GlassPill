@@ -8,6 +8,7 @@
 #include <wil/result.h>
 
 #include <algorithm>
+#include <cwchar>
 #include <setupapi.h>
 #include <shellscalingapi.h>
 #include <vector>
@@ -93,7 +94,12 @@ BOOL CALLBACK Collect(HMONITOR handle, HDC, LPRECT, LPARAM param) noexcept
     item.bounds = Pixels(info.rcMonitor);
     item.work = Pixels(info.rcWork);
     item.primary = info.dwFlags & MONITORINFOF_PRIMARY;
-    std::copy_n(info.szDevice, 32, item.source);
+    if (info.szDevice[31])
+    {
+        surfaces.status = HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+        return FALSE;
+    }
+    std::copy_n(info.szDevice, std::wcslen(info.szDevice), item.source);
     return TRUE;
 }
 
