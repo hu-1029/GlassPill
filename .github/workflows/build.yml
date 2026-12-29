@@ -44,6 +44,9 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: 校验 R6 正式规划、前置依赖和看板同步
+        run: python scripts/roadmap/render.py --check
+
       - name: 运行依赖铁律检查
         run: python tools/check_deps/check_deps.py
 

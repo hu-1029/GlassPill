@@ -1,5 +1,7 @@
 # 模块地图与依赖规则
 
+> **后续只按 [R6 正式规划](../roadmap/README.md) 执行。** 旧版本号、排期和 B14–B17 的原含义仅供历史追溯，已不列入后续任务。当前实现仍遵循现行模块边界。
+
 > 本文件是 GlassPill 模块划分的**唯一权威说明**。新增或调整模块必须先修改本文件。
 > 目标：**改动任何一个模块，影响范围都是可预知、可控的**。
 
@@ -124,10 +126,10 @@ flowchart TD
 |---|---|---|
 | `features/_template` | — | 新功能的模板，复制后改名即可 |
 | `features/taskbar_transparency` | v0.1 | 透明任务栏：透明、纯色、亚克力、模糊，以及按状态切换 |
-| `features/context_menu` | v0.4 | 经典右键菜单 |
-| `features/start_menu` | v0.5 | 经典开始菜单 |
-| `features/explorer_ui` | v2.x | 资源管理器美化 |
-| `features/taskbar_classic` | v2.x | 自绘经典任务栏（不合并按钮、置顶等） |
+| `features/context_menu` | 历史预留，已停用 | 经典右键菜单 |
+| `features/start_menu` | 历史预留，已停用 | 经典开始菜单 |
+| `features/explorer_ui` | 历史预留，已停用 | 资源管理器美化 |
+| `features/taskbar_classic` | 历史预留，已停用 | 自绘经典任务栏（不合并按钮、置顶等） |
 
 每个功能模块的内部结构统一为：
 
