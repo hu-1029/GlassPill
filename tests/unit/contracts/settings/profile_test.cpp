@@ -2,7 +2,7 @@
 #include <gp/base/core/strings.h>
 #include <gp/contracts/ipc/profile_protocol.h>
 #include <gp/contracts/settings/profile_capabilities.h>
-#include <gp/contracts/settings/profile_legacy.h>
+#include <gp/contracts/settings/profile_v2.h>
 #include <gp/contracts/settings/taskbar_transparency.h>
 
 #include <gtest/gtest.h>
@@ -296,5 +296,18 @@ TEST(ProfileTest, InvalidRootTypesAndFutureSchemaNeverFallBackToLegacy)
     EXPECT_EQ(ReadLegacyProfile(*backend, duplicate).Error(), E_INVALIDARG);
     ASSERT_EQ(backend->Write(L"", L"Revision", std::wstring(L"broken")), S_OK);
     EXPECT_EQ(ReadLegacyProfile(*backend, kKeys).Error(), kInvalidProfile);
+}
+
+TEST(ProfileTest, MemoryBackendCapturesSameDwordBytesAsRegistry)
+{
+    const auto backend = gp::base::config::CreateMemoryBackend();
+    ASSERT_NE(backend, nullptr);
+    ASSERT_EQ(backend->Write(L"", kSchemaVersionKey, 1U), S_OK);
+    ASSERT_EQ(backend->Write(bar::kSection, bar::kEnabled.key, true), S_OK);
+    ASSERT_EQ(backend->Write(bar::kSection, L"UnknownOptional", int32_t{-1}), S_OK);
+    const auto read = ReadLegacyProfile(*backend, kKeys);
+    ASSERT_TRUE(read.Ok());
+    EXPECT_EQ(read.Value().optionalFields.at(3), (Bytes{4, 0, 0, 0, 1, 0, 0, 0}));
+    EXPECT_EQ(read.Value().optionalFields.at(4), (Bytes{4, 0, 0, 0, 255, 255, 255, 255}));
 }
 } // namespace
