@@ -1,4 +1,5 @@
 #pragma once
+#include <gp/base/math/visual.h>
 #include <gp/ui/framework/metrics.h>
 
 #include <algorithm>
@@ -26,8 +27,7 @@ class Animation
             return false;
         m_elapsed += std::max(0.0f, seconds);
         const float t = std::min(1.0f, m_elapsed / metrics::kTransitionSeconds);
-        const float remaining = 1 - t;
-        m_value = std::lerp(m_start, m_end, 1 - remaining * remaining * remaining);
+        m_value = std::lerp(m_start, m_end, base::math::EaseOut(t));
         return m_value != m_end;
     }
     [[nodiscard]] float Value() const noexcept

@@ -1,4 +1,5 @@
 #include <gp/base/core/scope.h>
+#include <gp/base/math/visual.h>
 #include <gp/ui/framework/element.h>
 
 #include "automation.h"
@@ -20,7 +21,7 @@ constexpr float kUnbounded = std::numeric_limits<float>::infinity();
 
 bool Rect::Contains(Point point) const noexcept
 {
-    return point.x >= x && point.y >= y && point.x < x + width && point.y < y + height;
+    return base::math::Box{x, y, x + width, y + height}.Contains(point.x, point.y);
 }
 
 HRESULT Element::AddChild(std::unique_ptr<Element> child) noexcept

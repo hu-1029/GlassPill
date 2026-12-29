@@ -17,10 +17,12 @@ gp_add_library(
         src/renderer.cpp
         src/text_layout.cpp
         src/theme.cpp
+        src/visual.cpp
     PUBLIC_DEPS
         gp::base_core
         gp::base_config
         gp::base_i18n
+        gp::base_math
     PRIVATE_DEPS
         gp::base_os
         Microsoft::CppWinRT
