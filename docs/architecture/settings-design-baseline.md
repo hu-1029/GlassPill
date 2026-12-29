@@ -12,6 +12,16 @@
 | 维护与失效 | 现有实现维护线索为 Git 最近修改者 hu-1029（设置 d1519db、框架 22f94a2、词条 ae88b2c）。表内按页面归属细分，非人员指派。复核人 Codex。代码、词条、目标设备、联调或版本变化时逐项重核，未知和撤回不放行 |
 | 边界 | 只读引用原图与源文件。无同名现成实现。沿用 [模块地图](module-map.md)，页面在 apps/settings 组装，度量、绘制和无障碍留在 ui/framework，业务与能力由用户侧服务和公开契约提供。[VisualSpec](../../src/contracts/settings/include/gp/contracts/settings/visual_spec.h) 只管视觉参数，不能授权入口。标注页无脚本、远程请求、控件绑定或产品构建引用 |
 
+### 设计提交复验
+
+[10cf36e](https://github.com/hu-1029/GlassPill/commit/10cf36e2ebbed3e6810d26689d3755433e9ff7cb) · [Build #248](https://github.com/hu-1029/GlassPill/actions/runs/52483532124) · 1.0.0.248 · Windows Server 2025。与基准相比只增加设计文档和离线标注页。复核人 Codex。
+
+| 日志 | 预期与实际 |
+|---|---|
+| [调试](https://github.com/hu-1029/GlassPill/actions/runs/52483532124/job/162363783609) | 设置程序自测退出 0，#472–483 十二项通过，全部 488/488，跳过 0 |
+| [发布](https://github.com/hu-1029/GlassPill/actions/runs/52483532124/job/162363783629) | 设置程序自测退出 0，#471–482 十二项通过，全部 487/487，跳过 0 |
+| [ARM64](https://github.com/hu-1029/GlassPill/actions/runs/52483532124/job/162363783699) 与 [Lint](https://github.com/hu-1029/GlassPill/actions/runs/52483532124/job/162363783122) | 交叉编译、依赖、双语、格式与 R6 校验通过 |
+
 ## 一、成品风格与当前差异
 
 ### 位置和尺寸
