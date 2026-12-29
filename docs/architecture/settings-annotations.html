@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'">
+<title>GlassPill · 设置中心设计标注 · B10-S7</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#f6f8fc;--card:#fff;--ink:#1a2030;--muted:#545e73;--line:#d7deeb;--key:#354fcc;--tint:#dfe7ff}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 "Segoe UI","Microsoft YaHei UI",sans-serif}
+main{width:min(1220px,92%);margin:auto;padding:44px 0 52px}
+header,footer,nav{display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap}
+header,footer{border-bottom:1px solid var(--line);padding-bottom:18px}
+header b{font-size:21px;letter-spacing:-.5px}header span,small,dt{color:var(--key);font-size:14px;font-weight:650}
+a{color:var(--key);text-underline-offset:4px}
+a:focus-visible{outline:3px solid var(--key);outline-offset:4px}
+h1,h2,h3,p,ol,dl,dd,figure{margin:0}
+h1{font-size:clamp(32px,4.2vw,54px);line-height:1.2;letter-spacing:-.025em;margin:38px 0 14px}
+h2{font-size:26px;line-height:1.3;margin:52px 0 10px}
+h3{font-size:21px;line-height:1.4;margin:8px 0}
+p,dd,li,footer{color:var(--muted)}
+p{max-width:52em}
+nav{justify-content:flex-start;gap:10px 25px;margin-top:18px}
+.layout{display:grid;grid-template-columns:212fr 828fr;margin:24px 0 12px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--card)}
+.layout div{padding:18px 20px}
+.layout div:first-child{grid-column:1/-1;border-bottom:1px solid var(--line);font-size:14px;padding-block:9px}
+.layout div:nth-child(2){background:var(--tint)}
+.layout strong,.layout span{display:block}
+.layout span{font-size:14px;color:var(--muted)}
+.pages{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:22px}
+article{display:flex;flex-direction:column;border-top:3px solid var(--key);padding:18px;background:var(--card)}
+article h3 span{font-size:16px;margin-right:12px;color:var(--key)}
+article small{font-weight:400;color:var(--muted)}
+ol{list-style:none;padding:0;margin:18px 0;flex:1}
+li{border-top:1px solid var(--line);padding:12px 0;font-size:15px}
+li b{display:block;color:var(--ink);margin-bottom:4px}
+article a,footer{font-size:14px}
+figure{display:grid;grid-template-columns:1.95fr 1fr;align-items:center;gap:clamp(18px,3vw,40px);border-top:1px solid var(--line);padding:30px 0}
+figure:first-of-type{margin-top:18px}
+.shot a{display:block}.shot img{display:block;width:100%;height:auto;border:1px solid var(--line)}
+#ref5 img{max-width:540px;margin:auto}
+dt{margin-top:12px}dd{font-size:15px}
+.colors{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:22px 0}
+.colors div{border-radius:14px;padding:24px}
+.colors strong{display:inline-block;padding:7px 16px;border-left:3px solid currentColor;margin-bottom:12px}
+.colors span{display:block;font:14px/1.7 Consolas,monospace}
+.light{background:#eff3fb;color:#1a2030}.light strong{background:#dfe7ff;color:#354fcc}
+.dark{background:#1c202a;color:#f1f4fc}.dark strong{background:#364573;color:#a7bbff}
+footer{margin-top:34px;border-top:1px solid var(--line);border-bottom:0;padding-top:20px}
+@media(prefers-color-scheme:dark){:root{--bg:#171921;--card:#222631;--ink:#f1f4fc;--muted:#c7d0e6;--line:#454d60;--key:#a7bbff;--tint:#364573}}
+@media(max-width:1050px){.pages{grid-template-columns:repeat(2,1fr)}figure{grid-template-columns:1.4fr 1fr}}
+@media(max-width:800px){figure,.colors{grid-template-columns:1fr}.layout{grid-template-columns:1fr 2fr}.layout div{padding:12px}main{padding-top:20px}}
+@media(max-width:570px){.pages,.layout{grid-template-columns:1fr}}
+@media print{*{print-color-adjust:exact}main{width:100%;padding:0}nav,article a{display:none}figure,article,.colors{break-inside:avoid}.pages{grid-template-columns:1fr 1fr}body,dd,li{font-size:10pt}figure{grid-template-columns:1.5fr 1fr}}
+</style>
+</head>
+<body>
+<main>
+<header><b>GlassPill</b><span>R6　/　B10-S7　·　设计基准 1</span></header>
+<h1>设置中心的首批范围</h1>
+<p>沿用四页，只在任务栏页保留材质示意。下面按源码顺序标注已有页面，再用五张原型图解释位置和样式。原型中的其他功能不进入本批。</p>
+<nav aria-label="文档章节"><a href="#pages">四页标注</a><a href="#references">五图对照</a><a href="#contrast">选中态对比度</a><a href="settings-design-baseline.md">范围表与证据 ↗</a></nav>
+<section id="pages">
+<h2>现行结构与阅读顺序</h2>
+<p>基于 41f60b3 的源码和布局自测。下图标注原生客户区的计算方式，四栏卡片按页面分别说明内容顺序，不代表实际窗口截图。</p>
+<div class="layout">
+<div>客户区顶边　·　标题区高 40 DIP，右侧保留 168 DIP</div>
+<div><strong>品牌与导航</strong><span>宽 212 DIP<br>左边距 16 DIP<br>每行 36 DIP</span></div>
+<div><strong>页标题 → 反馈 → 页面内容</strong><span>内容起点 (236, 64) DIP　·　右边距 24 DIP　·　纵向间距 12 DIP<br>按客户区宽 1040 DIP 计算，主区可用宽度为 780 DIP。各页独立滚动。</span></div>
+</div>
+<div class="pages">
+<article id="G"><h3><span>G</span>通用</h3><small>General</small>
+<ol><li><b>01　全局与启动</b>启用 GlassPill、开机自动启动。失败提示在标题下。</li><li><b>02　显示与记录</b>界面语言、日志级别。长选项移到下一行。</li><li><b>03　注册与恢复</b>注册状态、管理员修复、安全模式、退出和重启。先展示原因。</li></ol>
+<a href="../../src/apps/settings/pages/general/general_page.cpp#L291">核对页面源码 ↗</a></article>
+<article id="T"><h3><span>T</span>透明任务栏</h3><small>Taskbar Transparency</small>
+<ol><li><b>01　开关与示意</b>启用行后接 144 DIP 材质预览。全页唯一预览区。</li><li><b>02　桌面与覆盖</b>桌面四材质与色调。最大化、开始、搜索、任务视图分别折叠。</li><li><b>03　其他选项</b>顶部分割线、副屏开关、时长、恢复默认。副屏项仍需设备证据。</li></ol>
+<a href="../../src/apps/settings/pages/taskbar_transparency/taskbar_transparency_page.cpp#L136">核对页面源码 ↗</a></article>
+<article id="D"><h3><span>D</span>诊断</h3><small>Diagnostics</small>
+<ol><li><b>01　诊断操作</b>首行日志目录与复制，下一行导出。反馈紧跟动作。</li><li><b>02　运行状态</b>共享状态、引擎、路径、版本、最近错误。缺报不画成运行。</li><li><b>03　模块与系统</b>模块列表后接冲突和系统版本。关闭页面时停止监听。</li></ol>
+<a href="../../src/apps/settings/pages/diagnostics/diagnostics_page.cpp#L153">核对页面源码 ↗</a></article>
+<article id="A"><h3><span>A</span>关于</h3><small>About</small>
+<ol><li><b>01　身份</b>产品、说明、版权、版本卡。保留版本标签。</li><li><b>02　更新与提交</b>更新状态及自动检查偏好，随后是提交哈希。</li><li><b>03　许可</b>展开项目许可与第三方声明。现有两个占位链接及其分组从设计清单剔除。</li></ol>
+<a href="../../src/apps/settings/pages/about/about_page.cpp#L63">核对页面源码 ↗</a></article>
+</div>
+</section>
+<section id="references">
+<h2>五张参考图如何取舍</h2>
+<p>坐标以各图左上角为原点，尺寸来自原图。可打开原图逐项比对。示例照片、图标和外部应用只用于构图说明。</p>
+<figure id="ref1">
+  <div class="shot"><a href="../roadmap/reference/ui-1.jpg"><img src="../roadmap/reference/ui-1.jpg" width="1360" height="820" alt="浅色主题中心，左侧为品牌和导航，右侧为山景预览与两行主题缩略图。"></a></div>
+  <figcaption><small>01 / 05　·　1360 × 820 px</small><h3>主题中心 · 浅色</h3>
+  <dl><dt>位置</dt><dd>浅色侧栏与主区的分界约在 x=231。预览左沿对齐标题和下方内容。</dd><dt>可复用</dt><dd>顶端品牌图标约 34 px。选中行高 44 px，左边线宽 3 px。蓝色表示选择，键盘焦点需另画。</dd><dt>本批边界</dt><dd>主题卡、示例时钟和天气只说明构图。四页不设置主题库或全局美化开关。</dd></dl></figcaption>
+</figure>
+<figure id="ref2">
+  <div class="shot"><a href="../roadmap/reference/ui-2.jpg"><img src="../roadmap/reference/ui-2.jpg" width="1360" height="820" alt="深色主题中心，预览和图库与浅色使用相同位置。"></a></div>
+  <figcaption><small>02 / 05　·　1360 × 820 px</small><h3>主题中心 · 深色</h3>
+  <dl><dt>位置</dt><dd>明暗切换保留标题、预览和内容边线。深色面板分层，不动图片色彩。</dd><dt>可复用</dt><dd>正文、次要说明、选中背景分别取语义色。白色按钮文字和焦点独立检查。</dd><dt>本批边界</dt><dd>图库、收藏和导入不进入首批。明暗样张也不意味着已经提供手动切换控件。</dd></dl></figcaption>
+</figure>
+<figure id="ref3">
+  <div class="shot"><a href="../roadmap/reference/ui-3.jpg"><img src="../roadmap/reference/ui-3.jpg" width="1360" height="820" alt="任务栏参考图，菜单展开在预览里，预览之下为场景和材质设置行。"></a></div>
+  <figcaption><small>03 / 05　·　1360 × 820 px</small><h3>任务栏 · 开始菜单</h3>
+  <dl><dt>位置</dt><dd>预览从 (277, 101) 到约 (1314, 363)。下方分区标题 y≈394，首行容器 y≈430。</dd><dt>可复用</dt><dd>标题与说明左对齐，右边控件对齐至 x≈1294。长文本换行后仍保留行间分隔。</dd><dt>本批边界</dt><dd>当前只有材质示意。开始菜单画面、场景选择器、全屏预览和尺寸区都不新增。</dd></dl></figcaption>
+</figure>
+<figure id="ref4">
+  <div class="shot"><a href="../roadmap/reference/ui-4.jpg"><img src="../roadmap/reference/ui-4.jpg" width="1360" height="820" alt="程序坞参考图，预览下方的四行开关共用右侧边线。"></a></div>
+  <figcaption><small>04 / 05　·　1360 × 820 px</small><h3>程序坞 · 独立入口</h3>
+  <dl><dt>位置</dt><dd>开关列中心约在 x=1275。四行使用同一右边线，起始 y≈430。</dd><dt>可复用</dt><dd>复用上下留白和说明排布。开关约 38 × 22 px，有说明时增高整行。</dd><dt>本批边界</dt><dd>程序坞、顶栏、放大和自动隐藏都不在四页内。没有可用内容时不占侧栏位置。</dd></dl></figcaption>
+</figure>
+<figure id="ref5">
+  <div class="shot"><a href="../roadmap/reference/ui-5.jpg"><img src="../roadmap/reference/ui-5.jpg" width="800" height="780" alt="窄窗参考图，左栏仅展示图标，主区缩为三列，页面内容向下滚动。"></a></div>
+  <figcaption><small>05 / 05　·　800 × 780 px</small><h3>窄窗 · 图标导航</h3>
+  <dl><dt>位置</dt><dd>图标栏到 x≈62。预览约为 (82, 78, 698, 222)，与标题和下方内容共用边线。</dd><dt>可复用</dt><dd>品牌只留图形。导航保留可访问名称和键盘焦点。图片中的左右间距约 20 px，规范的原生边距下限为 23 DIP。</dd><dt>本批边界</dt><dd>图中三列缩略图只说明折行。原生收合和最小宽度需另测，现行侧栏仍为 212 DIP。</dd></dl></figcaption>
+</figure>
+</section>
+<section id="contrast">
+<h2>选中文字与背景</h2>
+<p>普通文字须达到 4.5∶1。保留选中底色，分别加深浅色模式文字、提亮深色模式文字。键盘焦点使用独立轮廓。</p>
+<div class="colors">
+<div class="light"><strong>通用　General</strong><span>#354FCC / #DFE7FF</span>浅色　4.20 → 5.42</div>
+<div class="dark"><strong>通用　General</strong><span>#A7BBFF / #364573</span>深色　3.67 → 4.96</div>
+</div>
+</section>
+<footer><span>设计评审用　·　不包含产品控件与交互</span><a href="../roadmap/03-界面设计.md">R6 设计规范与素材来源 ↗</a></footer>
+</main>
+</body>
+</html>
