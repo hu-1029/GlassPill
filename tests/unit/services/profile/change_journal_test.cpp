@@ -109,6 +109,28 @@ void Check(ChangeJournal& journal, FieldKey key, FieldValue expected)
     EXPECT_EQ(actual.Value(), expected);
 }
 
+TEST_F(JournalTest, PersistThreeProbeOutcomesByBuildAndCapability)
+{
+    auto target = Batch{}.modules[0].target;
+    const CapabilityProbe probes[] = {{target, 1, ProbeOutcome::Verified, 7, 0},
+                                      {target, 2, ProbeOutcome::Unsupported, 0, 1},
+                                      {target, 4, ProbeOutcome::Failed, 0, 0}};
+    ASSERT_EQ(journal->RecordProbes(probes), S_OK);
+    journal.reset();
+    journal = Open(dir);
+    ASSERT_NE(journal, nullptr);
+    for (const auto& expected : probes)
+    {
+        const auto result = journal->LookupProbe(target, expected.capability);
+        ASSERT_TRUE(result.Ok());
+        EXPECT_EQ(result.Value().outcome, expected.outcome);
+        EXPECT_EQ(result.Value().evidence, expected.evidence);
+        EXPECT_EQ(result.Value().fallback, expected.fallback);
+    }
+    ++target.buildRevision;
+    EXPECT_EQ(journal->LookupProbe(target, 1).Error(), HRESULT_FROM_WIN32(ERROR_RETRY));
+}
+
 TEST_F(JournalTest, ProbeAndBaselineMustStillMatchAtCommit)
 {
     Batch b;
@@ -239,9 +261,10 @@ class QuotaFile final : public File
     HRESULT Replace(std::span<const uint8_t> bytes) noexcept override
     {
         ++writes;
-        return full ? kFull : m_file->Replace(bytes);
+        return full || writes == failOn ? kFull : m_file->Replace(bytes);
     }
     bool full = false;
+    unsigned failOn = 0;
     unsigned writes = 0;
 
   private:
@@ -272,14 +295,38 @@ TEST_F(JournalTest, DiskFullBeforeIntentAfterWriteAndDuringRecovery)
     EXPECT_EQ(journal->Begin(2, b.modules, b.probes), HRESULT_FROM_WIN32(ERROR_BUSY));
     values->full = false;
     EXPECT_EQ(journal->Recover(), kFull);
-    Check(*journal, kFirst, {});
+    EXPECT_EQ(journal->ReadField(kFirst).Error(), HRESULT_FROM_WIN32(ERROR_BUSY));
     control->full = false;
     EXPECT_EQ(journal->Recover(), S_OK);
     EXPECT_EQ(journal->Recover(), S_FALSE);
     EXPECT_EQ(values->writes, 3U);
+    Check(*journal, kFirst, {});
     Publish(*journal, 2, b);
     EXPECT_EQ(journal->Rollback(2, 1), S_OK);
     Check(*journal, kFirst, {});
+}
+
+TEST_F(JournalTest, ExecuteRestoresFirstFieldOnSecondWriteOrPublicationFailure)
+{
+    journal.reset();
+    auto log = std::make_unique<QuotaFile>(File::Open((dir / L"journal").native()).Value());
+    auto data = std::make_unique<QuotaFile>(File::Open((dir / L"fields").native()).Value());
+    auto* control = log.get();
+    auto* values = data.get();
+    journal = std::make_unique<ChangeJournal>(std::move(log), std::move(data));
+    Batch b;
+    values->failOn = 2;
+    EXPECT_EQ(journal->Execute(1, b.modules, b.probes), kFull);
+    Check(*journal, kFirst, {});
+    Check(*journal, kSecond, {});
+    control->failOn = control->writes + 4;
+    EXPECT_EQ(journal->Execute(2, b.modules, b.probes), kFull);
+    Check(*journal, kFirst, {});
+    Check(*journal, kSecond, {});
+    EXPECT_EQ(journal->Execute(3, b.modules, b.probes), S_OK);
+    EXPECT_EQ(journal->Rollback(3, 1), S_OK);
+    Check(*journal, kFirst, {});
+    Check(*journal, kSecond, {});
 }
 
 // 子进程直接退出，不运行事务对象析构。每个断点再由两个新进程分别读回。

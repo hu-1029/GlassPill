@@ -72,7 +72,14 @@ class ChangeJournal final
     // 仅供受信任的组装方注入两个独立且已加锁的存储。不得从清单或导入路径构造。
     ChangeJournal(std::unique_ptr<File> journal, std::unique_ptr<File> fields) noexcept;
 
+    // 单独保存探测方的诊断证据。提交仍须提供当次有效的目标和能力记录。
+    [[nodiscard]] HRESULT RecordProbes(Probes probes) noexcept;
+    [[nodiscard]] gp::Result<contracts::settings::CapabilityProbe> LookupProbe(
+        const contracts::settings::ProfileTarget& target, uint64_t capability) noexcept;
+
     [[nodiscard]] HRESULT Preflight(uint64_t id, Modules modules, Probes probes) noexcept;
+    // 完整同步路径。分步路径的调用方在失败或超时时自行 Cancel。
+    [[nodiscard]] HRESULT Execute(uint64_t id, Modules modules, Probes probes) noexcept;
     [[nodiscard]] HRESULT Begin(uint64_t id, Modules modules, Probes probes) noexcept;
     [[nodiscard]] gp::Result<Receipt> ApplyNext(uint64_t id) noexcept;
     [[nodiscard]] HRESULT Acknowledge(Receipt receipt) noexcept;
@@ -83,6 +90,7 @@ class ChangeJournal final
     [[nodiscard]] HRESULT RestoreBeforeUninstall() noexcept;
 
     [[nodiscard]] gp::Result<JournalSnapshot> Inspect() noexcept;
+    // 读取已发布配置。中断期间拒绝读取半套字段，诊断使用 Inspect 中的上次有效快照。
     [[nodiscard]] gp::Result<FieldValue> ReadField(FieldKey key) noexcept;
     // 独立的手动修改会释放事务所有权，即使写入内容恰好相同。
     [[nodiscard]] HRESULT WriteUserField(FieldKey key, std::span<const uint8_t> bytes) noexcept;

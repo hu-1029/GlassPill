@@ -1,4 +1,5 @@
 find_package(nlohmann_json CONFIG REQUIRED)
+find_package(wil CONFIG REQUIRED)
 
 gp_add_library(
     NAME services_profile

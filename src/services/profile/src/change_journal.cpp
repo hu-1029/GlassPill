@@ -6,6 +6,8 @@
 #include <wil/result.h>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <map>
 #include <nlohmann/json.hpp>
 #include <set>
@@ -24,9 +26,17 @@ using Json = nlohmann::json;
 using File = ChangeJournal::File;
 using Steps = std::vector<ChangeStep>;
 using Fields = std::map<FieldKey, FieldValue>;
+using ProbeKey = std::array<uint64_t, 8>;
+using ProbeResult = std::array<uint64_t, 3>;
 constexpr HRESULT kConflict = contracts::ipc::kProfileConflict;
 constexpr HRESULT kInvalid = HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
 constexpr HRESULT kBusy = HRESULT_FROM_WIN32(ERROR_BUSY);
+
+ProbeKey Index(const settings::ProfileTarget& target, uint64_t capability)
+{
+    return {target.module, target.build,          target.buildRevision, target.architecture,
+            target.view,   target.adapterVersion, target.display,       capability};
+}
 
 enum class Action
 {
@@ -50,9 +60,10 @@ struct State
     Steps owned;
     Steps previous;
     std::vector<FieldKey> conflicts;
+    std::map<ProbeKey, ProbeResult> probes;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(State, revision, lastId, undoId, action, confirmed, plan, pending, undo, owned,
-                                   previous, conflicts)
+                                   previous, conflicts, probes)
 
 template <class T> HRESULT Load(File& file, const char* type, T& result)
 {
@@ -130,7 +141,12 @@ struct ChangeJournal::Session
         for (const auto& step : state.pending)
             if (!Valid(step.key) || !state.lastId || step.target.owner != state.lastId)
                 return kInvalid;
-        return Load(values, "fields", fields);
+        RETURN_IF_FAILED(Load(values, "fields", fields));
+        // 日志丢失或回到旧版本时，不能重用遗留字段的事务号。
+        for (const auto& [key, value] : fields)
+            if (!Valid(key) || !value.present || value.owner > state.lastId)
+                return kInvalid;
+        return S_OK;
     }
 
     HRESULT Persist() const
@@ -344,6 +360,45 @@ catch (const Json::exception&)
 }
 CATCH_RETURN()
 
+HRESULT ChangeJournal::RecordProbes(Probes probes) noexcept
+{
+    return Run([&](Session& s) -> HRESULT {
+        if (s.state.action != Action::Idle)
+            return kBusy;
+        std::set<ProbeKey> seen;
+        for (const auto& probe : probes)
+        {
+            const auto key = Index(probe.target, probe.capability);
+            if (!std::has_single_bit(probe.capability) || !seen.insert(key).second)
+                return E_INVALIDARG;
+            settings::ProfileV2 sample;
+            sample.module = probe.target.module;
+            sample.display = probe.target.display;
+            sample.capabilities.optional = probe.capability;
+            RETURN_IF_FAILED(settings::AssessProfile(sample, probe.target, probe.capability, {&probe, 1}).Error());
+            s.state.probes[key] = {static_cast<uint64_t>(probe.outcome), probe.evidence, probe.fallback};
+        }
+        return probes.empty() ? S_FALSE : s.Persist();
+    });
+}
+
+gp::Result<settings::CapabilityProbe> ChangeJournal::LookupProbe(const settings::ProfileTarget& target,
+                                                                 uint64_t capability) noexcept
+{
+    settings::CapabilityProbe probe;
+    const auto hr = Run([&](Session& s) -> HRESULT {
+        const auto it = s.state.probes.find(Index(target, capability));
+        if (it == s.state.probes.end())
+            return HRESULT_FROM_WIN32(ERROR_RETRY);
+        const auto& result = it->second;
+        probe = {target, capability, static_cast<settings::ProbeOutcome>(result[0]), result[1], result[2]};
+        return S_OK;
+    });
+    if (FAILED(hr))
+        return gp::Fail(hr);
+    return gp::Ok(probe);
+}
+
 HRESULT ChangeJournal::Preflight(uint64_t id, Modules modules, Probes probes) noexcept
 {
     return Run([&](Session& s) {
@@ -360,6 +415,35 @@ HRESULT ChangeJournal::Begin(uint64_t id, Modules modules, Probes probes) noexce
             m_active = id;
         return hr;
     });
+}
+
+HRESULT ChangeJournal::Execute(uint64_t id, Modules modules, Probes probes) noexcept
+{
+    auto hr = Begin(id, modules, probes);
+    if (hr != S_OK)
+        return hr;
+    for (;;)
+    {
+        const auto receipt = ApplyNext(id);
+        if (receipt.Failed())
+        {
+            hr = receipt.Error();
+            if (hr == HRESULT_FROM_WIN32(ERROR_NO_MORE_ITEMS))
+                hr = Commit(id, modules, probes);
+            break;
+        }
+        hr = Acknowledge(receipt.Value());
+        if (FAILED(hr))
+            break;
+    }
+    if (FAILED(hr))
+    {
+        // 清理也失败时优先报告恢复障碍，待处理日志仍可由新进程接管。
+        const auto recovery = Cancel(id);
+        if (FAILED(recovery))
+            return recovery;
+    }
+    return hr;
 }
 
 gp::Result<Receipt> ChangeJournal::ApplyNext(uint64_t id) noexcept
@@ -460,6 +544,8 @@ gp::Result<FieldValue> ChangeJournal::ReadField(FieldKey key) noexcept
     const auto hr = Run([&](Session& s) {
         if (!Valid(key))
             return E_INVALIDARG;
+        if (s.state.action != Action::Idle)
+            return kBusy;
         value = Get(s.fields, key);
         return S_OK;
     });
