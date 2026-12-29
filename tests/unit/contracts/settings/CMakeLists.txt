@@ -5,6 +5,7 @@ gp_add_test(
     SOURCES
         settings_test.cpp
         profile_test.cpp
+        theme_manifest_test.cpp
         visual_spec_test.cpp
     DEPS
         gp::contracts_settings
