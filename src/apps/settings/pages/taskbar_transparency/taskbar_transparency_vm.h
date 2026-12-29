@@ -29,12 +29,6 @@ struct StateAppearanceVm
 struct TaskbarTransparencyState
 {
     bool enabled = true;
-    contracts::settings::TaskbarShape shape = contracts::settings::TaskbarShape::FullWidth;
-    bool expandToFullOnMaximize = true;
-    uint32_t capsuleCornerRadius = 24U;
-    uint32_t capsuleFloatMargin = 4U;
-    uint32_t capsuleHorizontalPadding = 12U;
-    base::config::Color capsuleBorderColor = base::config::ColorFromArgb(0x33FFFFFFU);
     std::array<StateAppearanceVm, contracts::settings::kTaskbarStateCount> states{};
     bool hideBorder = true;
     bool applyToSecondary = true;
@@ -48,9 +42,6 @@ class TaskbarTransparencyViewModel
   public:
     using Clock = WriteThrottler::Clock;
     using TimePoint = WriteThrottler::TimePoint;
-
-    /// 「标准椭圆胶囊」一键预设圆角值（DIP）。
-    static constexpr uint32_t kStandardPillCornerRadius = 24U;
 
     /// 默认拖动节流间隔（50ms，与引擎侧 ConfigWatcher 合并窗口对齐）。
     static constexpr std::chrono::milliseconds kDefaultThrottleInterval{50};
@@ -74,16 +65,13 @@ class TaskbarTransparencyViewModel
     // 控件派生状态查询（纯逻辑）
     // -----------------------------------------------------------------------
 
-    /// 选中任意一种椭圆胶囊形态时展开胶囊细节设置，标准全宽模式下折叠隐藏。
-    [[nodiscard]] bool IsCapsuleDetailsVisible() const noexcept;
-
-    /// 判断材质效果是否支持自定义色调颜色（仅纯色、亚克力、模糊时可用）。
+    /// 纯色和亚克力支持自定义色调。
     [[nodiscard]] static bool EffectUsesColor(contracts::settings::TaskbarEffect effect) noexcept;
 
     /// 判断指定状态的颜色选择器当前是否应启用。
     [[nodiscard]] bool IsStateColorEnabled(contracts::settings::TaskbarState state) const noexcept;
 
-    /// 构造与当前形态、桌面材质与胶囊参数一致的 EffectPreview 外观描述。
+    /// 根据桌面材质构造预览。
     [[nodiscard]] ui::framework::PreviewAppearance BuildPreviewAppearance() const noexcept;
 
     // -----------------------------------------------------------------------
@@ -91,9 +79,6 @@ class TaskbarTransparencyViewModel
     // -----------------------------------------------------------------------
 
     HRESULT SetEnabled(bool enabled) noexcept;
-    HRESULT SetShape(contracts::settings::TaskbarShape shape) noexcept;
-    HRESULT SetExpandToFullOnMaximize(bool expand) noexcept;
-    HRESULT ApplyStandardPillPreset() noexcept;
     HRESULT SetStateOverride(contracts::settings::TaskbarState state, bool overrideEnabled) noexcept;
     HRESULT SetStateEffect(contracts::settings::TaskbarState state, contracts::settings::TaskbarEffect effect) noexcept;
     HRESULT SetHideBorder(bool hideBorder) noexcept;
@@ -103,10 +88,6 @@ class TaskbarTransparencyViewModel
     // 连续拖动设置写入（50ms 节流，支持松开立即 Flush）
     // -----------------------------------------------------------------------
 
-    bool SetCapsuleCornerRadius(uint32_t radius, TimePoint now = Clock::now()) noexcept;
-    bool SetCapsuleFloatMargin(uint32_t margin, TimePoint now = Clock::now()) noexcept;
-    bool SetCapsuleHorizontalPadding(uint32_t padding, TimePoint now = Clock::now()) noexcept;
-    bool SetCapsuleBorderColor(base::config::Color color, TimePoint now = Clock::now()) noexcept;
     bool SetStateColor(contracts::settings::TaskbarState state, base::config::Color color,
                        TimePoint now = Clock::now()) noexcept;
     bool SetTransitionMs(uint32_t transitionMs, TimePoint now = Clock::now()) noexcept;
@@ -125,12 +106,8 @@ class TaskbarTransparencyViewModel
     enum DirtyBit : uint32_t
     {
         kDirtyNone = 0U,
-        kDirtyCornerRadius = 1U << 0U,
-        kDirtyFloatMargin = 1U << 1U,
-        kDirtyHorizontalPadding = 1U << 2U,
-        kDirtyBorderColor = 1U << 3U,
-        kDirtyTransitionMs = 1U << 4U,
-        kDirtyStateColorBase = 1U << 8U,
+        kDirtyTransitionMs = 1U,
+        kDirtyStateColorBase = 1U << 1U,
     };
 
     static constexpr uint32_t DirtyBitForStateColor(contracts::settings::TaskbarState state) noexcept

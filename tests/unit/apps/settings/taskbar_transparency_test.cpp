@@ -39,7 +39,6 @@ using gp::contracts::settings::TaskbarState;
 using gp::ui::framework::I18n;
 using gp::ui::framework::LanguagePreference;
 using gp::ui::framework::PreviewEffect;
-using gp::ui::framework::PreviewShape;
 using gp::ui::framework::SettingsExpander;
 using gp::ui::framework::Tr;
 
@@ -95,8 +94,6 @@ TEST(TaskbarTransparencyVmTest, BidirectionalMappingPreviewAndReset)
 
     // 1. 初始默认值与控件派生可见性/可用性
     EXPECT_TRUE(vm.State().enabled);
-    EXPECT_EQ(vm.State().shape, TaskbarShape::FullWidth);
-    EXPECT_FALSE(vm.IsCapsuleDetailsVisible());
     EXPECT_FALSE(vm.IsStateColorEnabled(TaskbarState::Desktop));
     EXPECT_FALSE(vm.IsStateColorEnabled(TaskbarState::Maximized));
     EXPECT_FALSE(vm.IsStateColorEnabled(TaskbarState::StartOpen));
@@ -104,77 +101,52 @@ TEST(TaskbarTransparencyVmTest, BidirectionalMappingPreviewAndReset)
     EXPECT_FALSE(vm.IsStateColorEnabled(TaskbarState::TaskViewOpen));
 
     auto preview = vm.BuildPreviewAppearance();
-    EXPECT_EQ(preview.shape, PreviewShape::FullWidth);
     EXPECT_EQ(preview.effect, PreviewEffect::Transparent);
 
-    // 2. 切换任务栏形态 -> 自动展开胶囊细节、同步 ConfigStore 与动态预览
-    const uint32_t rev0 = store.Revision();
-    ASSERT_EQ(vm.SetShape(TaskbarShape::CapsuleDock), S_OK);
-    EXPECT_TRUE(vm.IsCapsuleDetailsVisible());
-    EXPECT_EQ(store.Get(tt::kShape), TaskbarShape::CapsuleDock);
-    EXPECT_GT(store.Revision(), rev0);
-    EXPECT_EQ(vm.BuildPreviewAppearance().shape, PreviewShape::CapsuleDock);
+    // 旧形态不会改变默认的透明预览。
+    ASSERT_EQ(store.Set(tt::kShape, TaskbarShape::CapsuleDock), S_OK);
+    ASSERT_EQ(store.BumpRevision(), S_OK);
+    EXPECT_FALSE(vm.ReloadIfExternalChange());
+    EXPECT_EQ(vm.BuildPreviewAppearance().effect, PreviewEffect::Transparent);
 
-    ASSERT_EQ(vm.SetShape(TaskbarShape::SegmentedCapsule), S_OK);
-    EXPECT_TRUE(vm.IsCapsuleDetailsVisible());
-    EXPECT_EQ(vm.BuildPreviewAppearance().shape, PreviewShape::SegmentedCapsule);
-
-    ASSERT_EQ(vm.SetExpandToFullOnMaximize(false), S_OK);
-    EXPECT_FALSE(store.Get(tt::kExpandToFullOnMaximize));
-
-    // 3. 桌面效果与颜色启用规则（仅纯色/亚克力/模糊可用）
+    // 仅纯色和亚克力支持调色。
     EXPECT_FALSE(TaskbarTransparencyViewModel::EffectUsesColor(TaskbarEffect::SystemDefault));
     EXPECT_FALSE(TaskbarTransparencyViewModel::EffectUsesColor(TaskbarEffect::Transparent));
     EXPECT_TRUE(TaskbarTransparencyViewModel::EffectUsesColor(TaskbarEffect::SolidColor));
     EXPECT_TRUE(TaskbarTransparencyViewModel::EffectUsesColor(TaskbarEffect::Acrylic));
-    EXPECT_TRUE(TaskbarTransparencyViewModel::EffectUsesColor(TaskbarEffect::Blur));
 
     ASSERT_EQ(vm.SetStateEffect(TaskbarState::Desktop, TaskbarEffect::Acrylic), S_OK);
     EXPECT_TRUE(vm.IsStateColorEnabled(TaskbarState::Desktop));
     EXPECT_EQ(vm.BuildPreviewAppearance().effect, PreviewEffect::Acrylic);
 
-    // 4. 开始菜单状态独立覆盖开关
+    // 2. 开始菜单状态独立覆盖开关
     ASSERT_EQ(vm.SetStateOverride(TaskbarState::StartOpen, true), S_OK);
     EXPECT_TRUE(store.Get(tt::kStartOpenOverride));
     EXPECT_TRUE(vm.IsStateColorEnabled(TaskbarState::StartOpen));
 
-    // 5. 拖动滑块与取色器的 50ms 节流及松开刷盘
+    // 3. 拖动滑块与取色器的 50ms 节流及松开刷盘
     const auto t0 = WriteThrottler::Clock::now();
-    EXPECT_TRUE(vm.SetCapsuleCornerRadius(10U, t0));
-    EXPECT_EQ(store.Get(tt::kCapsuleCornerRadius), 10U);
+    EXPECT_TRUE(vm.SetTransitionMs(100U, t0));
+    EXPECT_EQ(store.Get(tt::kTransitionMs), 100U);
 
     // 窗口内继续拖动：ViewModel 状态立即反映（用于实时预览），但 ConfigStore 暂未写入
-    EXPECT_FALSE(vm.SetCapsuleCornerRadius(32U, t0 + std::chrono::milliseconds(15)));
-    EXPECT_FALSE(vm.SetCapsuleFloatMargin(12U, t0 + std::chrono::milliseconds(20)));
-    EXPECT_FALSE(vm.SetCapsuleHorizontalPadding(28U, t0 + std::chrono::milliseconds(25)));
-    const Color border = ColorFromArgb(0x88112233U);
-    EXPECT_FALSE(vm.SetCapsuleBorderColor(border, t0 + std::chrono::milliseconds(30)));
     const Color desktopTint = ColorFromArgb(0xAA445566U);
     EXPECT_FALSE(vm.SetStateColor(TaskbarState::Desktop, desktopTint, t0 + std::chrono::milliseconds(35)));
     EXPECT_FALSE(vm.SetTransitionMs(450U, t0 + std::chrono::milliseconds(40)));
 
-    EXPECT_EQ(vm.State().capsuleCornerRadius, 32U);
-    EXPECT_EQ(store.Get(tt::kCapsuleCornerRadius), 10U);
+    EXPECT_EQ(vm.State().transitionMs, 450U);
+    EXPECT_EQ(store.Get(tt::kTransitionMs), 100U);
     EXPECT_TRUE(vm.HasPendingWrites());
 
     // 松开后 Flush 一次性落盘所有脏字段并递增 Revision
     const uint32_t revBeforeFlush = store.Revision();
     EXPECT_TRUE(vm.FlushPendingWrites(t0 + std::chrono::milliseconds(42)));
     EXPECT_FALSE(vm.HasPendingWrites());
-    EXPECT_EQ(store.Get(tt::kCapsuleCornerRadius), 32U);
-    EXPECT_EQ(store.Get(tt::kCapsuleFloatMargin), 12U);
-    EXPECT_EQ(store.Get(tt::kCapsuleHorizontalPadding), 28U);
-    EXPECT_EQ(store.Get(tt::kCapsuleBorderColor), border);
     EXPECT_EQ(store.Get(tt::kDesktopColor), desktopTint);
     EXPECT_EQ(store.Get(tt::kTransitionMs), 450U);
     EXPECT_EQ(store.Revision(), revBeforeFlush + 1U);
 
-    // 一键「标准椭圆胶囊」预设
-    ASSERT_EQ(vm.ApplyStandardPillPreset(), S_OK);
-    EXPECT_EQ(vm.State().capsuleCornerRadius, TaskbarTransparencyViewModel::kStandardPillCornerRadius);
-    EXPECT_EQ(store.Get(tt::kCapsuleCornerRadius), TaskbarTransparencyViewModel::kStandardPillCornerRadius);
-
-    // 6. 其他开关与恢复默认
+    // 4. 其他开关与恢复默认
     ASSERT_EQ(vm.SetHideBorder(false), S_OK);
     ASSERT_EQ(vm.SetApplyToSecondary(false), S_OK);
     ASSERT_EQ(vm.SetEnabled(false), S_OK);
@@ -184,12 +156,7 @@ TEST(TaskbarTransparencyVmTest, BidirectionalMappingPreviewAndReset)
 
     ASSERT_EQ(vm.ResetAllDefaults(), S_OK);
     EXPECT_TRUE(vm.State().enabled);
-    EXPECT_EQ(vm.State().shape, TaskbarShape::FullWidth);
-    EXPECT_FALSE(vm.IsCapsuleDetailsVisible());
-    EXPECT_TRUE(vm.State().expandToFullOnMaximize);
-    EXPECT_EQ(vm.State().capsuleCornerRadius, 24U);
-    EXPECT_EQ(vm.State().capsuleFloatMargin, 4U);
-    EXPECT_EQ(vm.State().capsuleHorizontalPadding, 12U);
+    EXPECT_EQ(vm.BuildPreviewAppearance().effect, PreviewEffect::Transparent);
     EXPECT_TRUE(vm.State().hideBorder);
     EXPECT_TRUE(vm.State().applyToSecondary);
     EXPECT_EQ(vm.State().transitionMs, 167U);
@@ -204,12 +171,15 @@ TEST(TaskbarTransparencyVmTest, ReloadsOnExternalStoreModification)
     EXPECT_FALSE(vm.ReloadIfExternalChange());
 
     // 模拟外部进程修改配置
-    ASSERT_EQ(store.Set(tt::kShape, TaskbarShape::SegmentedCapsule), S_OK);
+    ASSERT_EQ(store.Set(tt::kDesktopEffect, TaskbarEffect::Blur), S_OK);
     ASSERT_EQ(store.Set(tt::kTransitionMs, 300U), S_OK);
     ASSERT_EQ(store.BumpRevision(), S_OK);
 
     EXPECT_TRUE(vm.ReloadIfExternalChange());
-    EXPECT_EQ(vm.State().shape, TaskbarShape::SegmentedCapsule);
+    EXPECT_EQ(vm.BuildPreviewAppearance().effect, PreviewEffect::Acrylic);
+    EXPECT_EQ(store.Get(tt::kDesktopEffect), TaskbarEffect::Blur);
+    ASSERT_EQ(vm.SetStateEffect(TaskbarState::Desktop, TaskbarEffect::Blur), S_OK);
+    EXPECT_EQ(store.Get(tt::kDesktopEffect), TaskbarEffect::Acrylic);
     EXPECT_EQ(vm.State().transitionMs, 300U);
     EXPECT_FALSE(vm.ReloadIfExternalChange());
 }
@@ -263,13 +233,14 @@ TEST(TaskbarTransparencyPageTest, ExpanderDescriptionsTrackOverridesEffectsAndRe
         expander->SetExpanded(true);
         toggle->SetChecked(true);
         EXPECT_EQ(expander->Description(), expander == maximized ? systemDefault : acrylic);
-        ASSERT_EQ(radios->Select(static_cast<size_t>(TaskbarEffect::Blur)), S_OK);
-        EXPECT_EQ(expander->Description(), Tr("settings.taskbar.effect.blur"));
+        EXPECT_TRUE(FAILED(radios->Select(4U)));
+        ASSERT_EQ(radios->Select(static_cast<size_t>(TaskbarEffect::SolidColor)), S_OK);
+        EXPECT_EQ(expander->Description(), Tr("settings.taskbar.effect.solid_color"));
         toggle->SetChecked(false);
         EXPECT_EQ(expander->Description(), same);
         toggle->SetChecked(true);
         expander->SetExpanded(false);
-        EXPECT_EQ(expander->Description(), Tr("settings.taskbar.effect.blur"));
+        EXPECT_EQ(expander->Description(), Tr("settings.taskbar.effect.solid_color"));
     }
 
     auto* reset = FindControl<gp::ui::framework::Button>(root, Tr("settings.taskbar.reset_defaults"));
@@ -296,7 +267,7 @@ TEST(TaskbarTransparencyPageTest, WatchesExternalRegistryChangesAndRefreshes)
     };
 
     ConfigStore pageStore(CreateRegistryBackend(HKEY_CURRENT_USER, testSubKey));
-    ASSERT_EQ(pageStore.Set(tt::kShape, TaskbarShape::FullWidth), S_OK);
+    ASSERT_EQ(pageStore.Set(tt::kDesktopEffect, TaskbarEffect::Transparent), S_OK);
 
     AppContext context;
     context.configStore = &pageStore;
@@ -311,23 +282,23 @@ TEST(TaskbarTransparencyPageTest, WatchesExternalRegistryChangesAndRefreshes)
     (void)root.Measure({gp::ui::framework::metrics::kPageWidth, gp::ui::framework::metrics::kPageHeight});
     root.Arrange({0.0f, 0.0f, gp::ui::framework::metrics::kPageWidth, gp::ui::framework::metrics::kPageHeight});
 
-    EXPECT_EQ(page.ViewModel().State().shape, TaskbarShape::FullWidth);
+    EXPECT_EQ(page.ViewModel().BuildPreviewAppearance().effect, PreviewEffect::Transparent);
     auto* search = FindControl<SettingsExpander>(root, Tr("settings.taskbar.state.search_open"));
     ASSERT_NE(search, nullptr);
     EXPECT_EQ(search->Description(), Tr("settings.common.same_as_desktop"));
 
     // 模拟外部进程写入同一注册表子树，验证 ConfigWatcher 自动刷新页面状态
     ConfigStore externalStore(CreateRegistryBackend(HKEY_CURRENT_USER, testSubKey));
-    ASSERT_EQ(externalStore.Set(tt::kShape, TaskbarShape::CapsuleDock), S_OK);
-    ASSERT_EQ(externalStore.Set(tt::kCapsuleCornerRadius, 36U), S_OK);
+    ASSERT_EQ(externalStore.Set(tt::kDesktopEffect, TaskbarEffect::Blur), S_OK);
     ASSERT_EQ(externalStore.Set(tt::kSearchOpenEffect, TaskbarEffect::SolidColor), S_OK);
     ASSERT_EQ(externalStore.Set(tt::kSearchOpenOverride, true), S_OK);
     ASSERT_EQ(externalStore.BumpRevision(), S_OK);
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
     const auto solid = Tr("settings.taskbar.effect.solid_color");
-    while (std::chrono::steady_clock::now() < deadline &&
-           (page.ViewModel().State().shape != TaskbarShape::CapsuleDock || search->Description() != solid))
+    while (
+        std::chrono::steady_clock::now() < deadline &&
+        (page.ViewModel().BuildPreviewAppearance().effect != PreviewEffect::Acrylic || search->Description() != solid))
     {
         MSG msg{};
         while (::PeekMessageW(&msg, nullptr, 0U, 0U, PM_REMOVE) != FALSE)
@@ -338,8 +309,7 @@ TEST(TaskbarTransparencyPageTest, WatchesExternalRegistryChangesAndRefreshes)
         std::this_thread::sleep_for(std::chrono::milliseconds(15));
     }
 
-    EXPECT_EQ(page.ViewModel().State().shape, TaskbarShape::CapsuleDock);
-    EXPECT_EQ(page.ViewModel().State().capsuleCornerRadius, 36U);
+    EXPECT_EQ(page.ViewModel().BuildPreviewAppearance().effect, PreviewEffect::Acrylic);
     EXPECT_EQ(search->Description(), solid);
     page.OnHidden();
 }

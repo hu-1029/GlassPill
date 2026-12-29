@@ -1,6 +1,6 @@
 #pragma once
 
-// 透明任务栏完整设置页：动态预览、形态一键切换（全宽 / 单椭圆胶囊 / 双椭圆分段胶囊）、
+// 透明任务栏设置页支持动态预览、
 // 多状态独立覆盖、50ms 拖动写入节流以及外部注册表修改 ConfigWatcher 实时同步。
 
 #include <gp/base/config/watcher.h>
@@ -73,17 +73,6 @@ class TaskbarTransparencyPage final : public IPage
     ui::framework::InfoBar* m_feedbackBar = nullptr;
     ui::framework::ToggleSwitch* m_enabledToggle = nullptr;
     ui::framework::EffectPreview* m_preview = nullptr;
-
-    ui::framework::RadioButtons* m_shapeRadios = nullptr;
-    ui::framework::StackPanel* m_capsuleDetailsPanel = nullptr;
-    ui::framework::ToggleSwitch* m_expandOnMaximizeToggle = nullptr;
-    ui::framework::Slider* m_cornerRadiusSlider = nullptr;
-    ui::framework::TextBlock* m_cornerRadiusValue = nullptr;
-    ui::framework::Slider* m_floatMarginSlider = nullptr;
-    ui::framework::TextBlock* m_floatMarginValue = nullptr;
-    ui::framework::Slider* m_horizontalPaddingSlider = nullptr;
-    ui::framework::TextBlock* m_horizontalPaddingValue = nullptr;
-    ui::framework::ColorPicker* m_borderColorPicker = nullptr;
 
     std::array<StateSectionControls, contracts::settings::kTaskbarStateCount> m_stateControls{};
 

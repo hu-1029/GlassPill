@@ -10,21 +10,10 @@ enum class PreviewEffect
     Acrylic
 };
 
-enum class PreviewShape
-{
-    FullWidth,
-    CapsuleDock,
-    SegmentedCapsule
-};
-
 struct PreviewAppearance
 {
     PreviewEffect effect{PreviewEffect::Transparent};
     Color tint{};
-    PreviewShape shape{PreviewShape::FullWidth};
-    float cornerRadius{24.0f};
-    float floatMargin{4.0f};
-    Color borderColor{};
     bool hideBorder{false};
 };
 

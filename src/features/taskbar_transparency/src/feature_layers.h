@@ -38,7 +38,6 @@ class IDwmLayer
 
     virtual void OnSettingsChanged(const TransparencySettings& settings) noexcept = 0;
     [[nodiscard]] virtual HRESULT Apply(HMONITOR monitor, VisualTarget target) noexcept = 0;
-    [[nodiscard]] virtual HRESULT ClearRegion(HMONITOR monitor) noexcept = 0;
     [[nodiscard]] virtual HRESULT DegradedReason() const noexcept = 0;
 };
 
@@ -57,8 +56,7 @@ class IXamlLayer
 
     virtual void OnSettingsChanged(const TransparencySettings& settings) noexcept = 0;
     virtual void Forget(HMONITOR monitor) noexcept = 0;
-    [[nodiscard]] virtual HRESULT SetAppearance(HMONITOR monitor, contracts::settings::TaskbarShape effectiveShape,
-                                                engine::dwm::WindowEffect effect, CapsuleMetrics metrics,
+    [[nodiscard]] virtual HRESULT SetAppearance(HMONITOR monitor, engine::dwm::WindowEffect effect,
                                                 engine::xaml::TransitionSpec transition, Phase phase,
                                                 TransitionExecutor::Completion completed) noexcept = 0;
     [[nodiscard]] virtual bool IsStarted() const noexcept = 0;

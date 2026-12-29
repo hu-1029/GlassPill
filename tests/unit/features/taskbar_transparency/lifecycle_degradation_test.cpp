@@ -44,7 +44,6 @@ using gp::base::config::ConfigStore;
 using gp::base::config::CreateMemoryBackend;
 using gp::base::os::OsInfo;
 using gp::contracts::settings::TaskbarEffect;
-using gp::contracts::settings::TaskbarShape;
 using gp::engine::dwm::WindowEffect;
 using gp::engine::hook::HookRegistry;
 using gp::engine::hook::MakeHook;
@@ -57,7 +56,6 @@ using gp::engine::runtime::FeatureStatus;
 using gp::engine::runtime::IFeature;
 using gp::engine::runtime::ServiceRegistry;
 using transparency::AccentController;
-using transparency::CapsuleMetrics;
 using transparency::CreateTaskbarTransparencyFeature;
 using transparency::Phase;
 using transparency::TransitionExecutor;
@@ -109,12 +107,10 @@ struct MockHarness
     int shellStartCount = 0;
 
     std::vector<std::pair<HMONITOR, VisualTarget>> dwmApplies;
-    std::vector<HMONITOR> clearRegions;
 
     struct XamlCall
     {
         HMONITOR monitor = nullptr;
-        TaskbarShape shape = TaskbarShape::FullWidth;
         WindowEffect effect{};
         uint32_t durationMs = 0U;
         Phase phase = Phase::Normal;
@@ -178,12 +174,6 @@ class FakeDwmLayer final : public IDwmLayer
         return S_OK;
     }
 
-    [[nodiscard]] HRESULT ClearRegion(HMONITOR monitor) noexcept override
-    {
-        m_harness->clearRegions.push_back(monitor);
-        return S_OK;
-    }
-
     [[nodiscard]] HRESULT DegradedReason() const noexcept override
     {
         return m_harness->dwmStartHr == S_FALSE || m_harness->xamlStartsAtProtection ? m_harness->dwmDegradedHr : S_OK;
@@ -241,15 +231,14 @@ class FakeXamlLayer final : public IXamlLayer
 
     void Forget(HMONITOR) noexcept override {}
 
-    [[nodiscard]] HRESULT SetAppearance(HMONITOR monitor, TaskbarShape effectiveShape, WindowEffect effect,
-                                        CapsuleMetrics, xaml::TransitionSpec transition, Phase phase,
-                                        TransitionExecutor::Completion completed) noexcept override
+    [[nodiscard]] HRESULT SetAppearance(HMONITOR monitor, WindowEffect effect, xaml::TransitionSpec transition,
+                                        Phase phase, TransitionExecutor::Completion completed) noexcept override
     {
         if (!m_started)
         {
             return E_NOT_VALID_STATE;
         }
-        m_harness->xamlCalls.push_back({monitor, effectiveShape, effect, transition.durationMs, phase});
+        m_harness->xamlCalls.push_back({monitor, effect, transition.durationMs, phase});
         if (completed)
         {
             m_harness->pendingCompletions.push_back(std::move(completed));
@@ -451,7 +440,7 @@ TEST(TaskbarTransparencyLifecycleTest, ReportsRunningAndDegradedReasonsInStatusS
         diff.monitors.push_back({mon, false, false});
         harness->shellCallback(maximized, diff);
         EXPECT_GT(harness->dwmApplies.size(), beforeApplies);
-        EXPECT_EQ(harness->dwmApplies.back().second.effect.type, TaskbarEffect::SystemDefault);
+        EXPECT_EQ(harness->dwmApplies.back().second.type, TaskbarEffect::SystemDefault);
     }
 
     // 场景 3：初始启动或随后安装防回滚钩子时降级，仍继续运行 DWM 与 XAML 层。
@@ -508,7 +497,7 @@ TEST(TaskbarTransparencyLifecycleTest, OnSettingsChangedAnimatesAndAppliesTransi
     ASSERT_TRUE(SUCCEEDED(store.Set(tb::kDesktopEffect, TaskbarEffect::Blur)));
     manager.ApplySettings(store);
     ASSERT_EQ(harness->xamlCalls.size(), 2U);
-    EXPECT_EQ(harness->xamlCalls.back().effect.type, TaskbarEffect::Blur);
+    EXPECT_EQ(harness->xamlCalls.back().effect.type, TaskbarEffect::Acrylic);
     EXPECT_EQ(harness->xamlCalls.back().durationMs, 167U);
 
     // 仅修改 TransitionMs 为 340ms -> 不应触发多余过渡，且新时长立即传入 XAML 层并在下一次切换生效。
@@ -687,16 +676,11 @@ TEST(TaskbarTransparencyDegradationTest, AccentControllerDegradesWhenHooksUnavai
     EXPECT_EQ(reportedStatus, FeatureStatus::Degraded);
     EXPECT_EQ(reportedHr, E_NOINTERFACE);
 
-    // 即使未安装防回滚钩子，直接应用 DWM 特效与胶囊命中裁剪仍正常工作。
+    // 即使未安装防回滚钩子，仍可直接应用 DWM 特效。
     const WindowEffect solid{TaskbarEffect::SolidColor, ColorFromArgb(0xCC203040U)};
-    EXPECT_TRUE(SUCCEEDED(controller.Apply(taskbar.get(), TaskbarShape::FullWidth, solid, {})));
+    EXPECT_TRUE(SUCCEEDED(controller.Apply(taskbar.get(), solid)));
 
-    RECT bounds{};
-    ASSERT_TRUE(::GetWindowRect(taskbar.get(), &bounds));
-    const std::array<RECT, 1> rects{RECT{bounds.left + 80, bounds.top + 8, bounds.left + 320, bounds.top + 72}};
-    EXPECT_TRUE(SUCCEEDED(controller.Apply(taskbar.get(), TaskbarShape::CapsuleDock, solid, rects)));
-    EXPECT_EQ(controller.UpdateRegion(taskbar.get(), rects, 20), S_OK);
-
+    EXPECT_TRUE(SUCCEEDED(controller.Apply(taskbar.get(), {TaskbarEffect::Transparent})));
     controller.Stop();
     EXPECT_FALSE(controller.IsStarted());
     EXPECT_EQ(controller.DegradedReason(), S_OK);
@@ -796,7 +780,7 @@ TEST(TaskbarTransparencyDegradationTest, RealFeatureDegradesWhenXamlHostMissingA
                           EXPECT_EQ(runningSnap->status, FeatureStatus::Running);
                           EXPECT_EQ(runningSnap->lastError, S_OK);
                           EXPECT_TRUE(registry->IsInstalled(kDwmHookGroup));
-                          EXPECT_EQ(ruleEngine->Stats("taskbar_transparency.xaml").size(), 4U);
+                          EXPECT_EQ(ruleEngine->Stats("taskbar_transparency.xaml").size(), 2U);
 
                           // 关闭功能开关 -> 停用并撤销钩子与 XAML 规则。
                           ASSERT_TRUE(SUCCEEDED(store.Set(tb::kEnabled, false)));
@@ -813,7 +797,7 @@ TEST(TaskbarTransparencyDegradationTest, RealFeatureDegradesWhenXamlHostMissingA
                           EXPECT_EQ(restartedSnap->status, FeatureStatus::Running);
                           EXPECT_EQ(restartedSnap->lastError, S_OK);
                           EXPECT_TRUE(registry->IsInstalled(kDwmHookGroup));
-                          EXPECT_EQ(ruleEngine->Stats("taskbar_transparency.xaml").size(), 4U);
+                          EXPECT_EQ(ruleEngine->Stats("taskbar_transparency.xaml").size(), 2U);
 
                           manager.StopAll();
                           host->Detach();

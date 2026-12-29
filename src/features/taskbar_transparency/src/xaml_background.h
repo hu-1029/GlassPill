@@ -20,8 +20,6 @@ enum class Part
 {
     Fill,
     Stroke,
-    Icons,
-    Tray
 };
 
 struct Host
@@ -39,19 +37,13 @@ struct Host
 
 struct Appearance
 {
-    contracts::settings::TaskbarShape shape;
     engine::dwm::WindowEffect effect;
-    CapsuleMetrics metrics;
-    engine::xaml::TransitionSpec transition;
     bool hideBorder;
     Phase phase = Phase::Normal;
 };
 
 using Actions = std::vector<engine::xaml::PropertyAction>;
-[[nodiscard]] Actions ElementActions(Part part, const Appearance& appearance, bool hovered, bool embedded = false);
-[[nodiscard]] Actions BackdropActions(RECT content, const Appearance& appearance, bool visible, UINT dpi);
-[[nodiscard]] Actions FullWidthBackdrop(RECT bounds, Appearance appearance, UINT dpi);
-[[nodiscard]] RECT PhysicalBounds(RECT bounds, POINT origin, UINT dpi) noexcept;
+[[nodiscard]] Actions ElementActions(Part part, const Appearance& appearance);
 } // namespace detail
 
 /// 控制器及其宿主、DWM 服务在同一引擎线程上启停。
@@ -69,8 +61,7 @@ class XamlBackground final : private base::core::NonMovable
     void Stop() noexcept;
     void OnSettingsChanged(const TransparencySettings& settings) noexcept;
     void Forget(HMONITOR monitor) noexcept;
-    [[nodiscard]] HRESULT SetAppearance(HMONITOR monitor, contracts::settings::TaskbarShape effectiveShape,
-                                        engine::dwm::WindowEffect effect, CapsuleMetrics metrics,
+    [[nodiscard]] HRESULT SetAppearance(HMONITOR monitor, engine::dwm::WindowEffect effect,
                                         engine::xaml::TransitionSpec transition, Phase phase = Phase::Normal,
                                         TransitionExecutor::Completion completed = {}) noexcept;
     [[nodiscard]] bool IsStarted() const noexcept

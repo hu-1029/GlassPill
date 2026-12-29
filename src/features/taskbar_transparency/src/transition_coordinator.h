@@ -11,31 +11,19 @@
 
 namespace gp::features::taskbar_transparency
 {
-struct VisualTarget
-{
-    contracts::settings::TaskbarShape shape = contracts::settings::TaskbarShape::FullWidth;
-    engine::dwm::WindowEffect effect{};
-
-    [[nodiscard]] bool IsCapsule() const noexcept
-    {
-        return shape != contracts::settings::TaskbarShape::FullWidth;
-    }
-};
+using VisualTarget = engine::dwm::WindowEffect;
 
 enum class Phase
 {
     Normal,
     Restore,
     Cover,
-    Expand,
-    Contract
 };
 
 struct TransitionExecutor
 {
     using Completion = std::function<void()>;
     virtual ~TransitionExecutor() = default;
-    virtual void ClearRegion(HMONITOR monitor) = 0;
     virtual void ApplyDwm(HMONITOR monitor, VisualTarget target) = 0;
     // 完成通知与状态变更均在引擎 STA 串行执行。
     virtual void ApplyXaml(HMONITOR monitor, VisualTarget target, Phase phase, uint32_t durationMs,
@@ -63,7 +51,6 @@ class TransitionCoordinator final : private base::core::NonMovable
     struct Track
     {
         VisualTarget target;
-        Phase phase = Phase::Normal;
         std::shared_ptr<void> pending;
     };
 

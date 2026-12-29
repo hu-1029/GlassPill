@@ -84,6 +84,8 @@ Json Settings()
             item = base::config::ColorToArgb(value);
         else if constexpr (std::is_same_v<decltype(value), std::wstring>)
             item = WideToUtf8(value);
+        else if constexpr (std::is_same_v<decltype(value), TaskbarEffect>)
+            item = NormalizeTaskbarEffect(value);
         else
             item = value;
     };
@@ -97,12 +99,6 @@ Json Settings()
     add(updates::kLastCheckUtc);
     add(updates::kAvailableFor);
     add(bar::kEnabled);
-    add(bar::kShape);
-    add(bar::kExpandToFullOnMaximize);
-    add(bar::kCapsuleCornerRadius);
-    add(bar::kCapsuleFloatMargin);
-    add(bar::kCapsuleHorizontalPadding);
-    add(bar::kCapsuleBorderColor);
     add(bar::kHideBorder);
     add(bar::kApplyToSecondary);
     add(bar::kTransitionMs);

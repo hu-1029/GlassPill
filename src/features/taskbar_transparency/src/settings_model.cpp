@@ -12,17 +12,10 @@ TransparencySettings LoadSettings(const base::config::ConfigStore& config) noexc
 
     TransparencySettings settings{};
     settings.enabled = config.Get(tb::kEnabled);
-    settings.shape = config.Get(tb::kShape);
-    settings.expandToFullOnMaximize = config.Get(tb::kExpandToFullOnMaximize);
-
-    settings.capsule.cornerRadius = config.Get(tb::kCapsuleCornerRadius);
-    settings.capsule.floatMargin = config.Get(tb::kCapsuleFloatMargin);
-    settings.capsule.horizontalPadding = config.Get(tb::kCapsuleHorizontalPadding);
-    settings.capsule.borderColor = config.Get(tb::kCapsuleBorderColor);
 
     // Desktop 是所有非覆盖状态的基准效果，始终使用自身配置并固定标记为启用覆盖。
     const WindowEffect desktopEffect{
-        config.Get(tb::EffectSetting(TaskbarState::Desktop)),
+        contracts::settings::NormalizeTaskbarEffect(config.Get(tb::EffectSetting(TaskbarState::Desktop))),
         config.Get(tb::ColorSetting(TaskbarState::Desktop)),
     };
 
@@ -44,7 +37,7 @@ TransparencySettings LoadSettings(const base::config::ConfigStore& config) noexc
         if (hasOverride)
         {
             const WindowEffect stateEffect{
-                config.Get(tb::EffectSetting(state)),
+                contracts::settings::NormalizeTaskbarEffect(config.Get(tb::EffectSetting(state))),
                 config.Get(tb::ColorSetting(state)),
             };
             settings.states[index] = StateSettings{

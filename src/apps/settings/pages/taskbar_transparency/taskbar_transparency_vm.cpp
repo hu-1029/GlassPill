@@ -11,30 +11,14 @@ namespace
 namespace tt = contracts::settings::taskbar_transparency;
 using contracts::settings::kTaskbarStateCount;
 using contracts::settings::TaskbarEffect;
-using contracts::settings::TaskbarShape;
 using contracts::settings::TaskbarState;
 using ui::framework::PreviewAppearance;
 using ui::framework::PreviewEffect;
-using ui::framework::PreviewShape;
 
 [[nodiscard]] size_t StateIndex(TaskbarState state) noexcept
 {
     const auto idx = static_cast<size_t>(state);
     return (idx < kTaskbarStateCount) ? idx : 0U;
-}
-
-[[nodiscard]] PreviewShape ToPreviewShape(TaskbarShape shape) noexcept
-{
-    switch (shape)
-    {
-    case TaskbarShape::CapsuleDock:
-        return PreviewShape::CapsuleDock;
-    case TaskbarShape::SegmentedCapsule:
-        return PreviewShape::SegmentedCapsule;
-    case TaskbarShape::FullWidth:
-    default:
-        return PreviewShape::FullWidth;
-    }
 }
 
 } // namespace
@@ -65,18 +49,12 @@ TaskbarTransparencyState TaskbarTransparencyViewModel::ReadStateFromStore() cons
     }
 
     out.enabled = m_store->Get(tt::kEnabled);
-    out.shape = m_store->Get(tt::kShape);
-    out.expandToFullOnMaximize = m_store->Get(tt::kExpandToFullOnMaximize);
-    out.capsuleCornerRadius = m_store->Get(tt::kCapsuleCornerRadius);
-    out.capsuleFloatMargin = m_store->Get(tt::kCapsuleFloatMargin);
-    out.capsuleHorizontalPadding = m_store->Get(tt::kCapsuleHorizontalPadding);
-    out.capsuleBorderColor = m_store->Get(tt::kCapsuleBorderColor);
 
     for (size_t i = 0U; i < kTaskbarStateCount; ++i)
     {
         const auto st = static_cast<TaskbarState>(i);
         out.states[i].overrideEnabled = (i == 0U) ? true : m_store->Get(tt::OverrideSetting(st));
-        out.states[i].effect = m_store->Get(tt::EffectSetting(st));
+        out.states[i].effect = contracts::settings::NormalizeTaskbarEffect(m_store->Get(tt::EffectSetting(st)));
         out.states[i].color = m_store->Get(tt::ColorSetting(st));
     }
 
@@ -110,14 +88,9 @@ bool TaskbarTransparencyViewModel::ReloadIfExternalChange() noexcept
     return true;
 }
 
-bool TaskbarTransparencyViewModel::IsCapsuleDetailsVisible() const noexcept
-{
-    return m_state.shape != TaskbarShape::FullWidth;
-}
-
 bool TaskbarTransparencyViewModel::EffectUsesColor(TaskbarEffect effect) noexcept
 {
-    return effect == TaskbarEffect::SolidColor || effect == TaskbarEffect::Acrylic || effect == TaskbarEffect::Blur;
+    return effect == TaskbarEffect::SolidColor || effect == TaskbarEffect::Acrylic;
 }
 
 bool TaskbarTransparencyViewModel::IsStateColorEnabled(TaskbarState state) const noexcept
@@ -133,10 +106,6 @@ bool TaskbarTransparencyViewModel::IsStateColorEnabled(TaskbarState state) const
 PreviewAppearance TaskbarTransparencyViewModel::BuildPreviewAppearance() const noexcept
 {
     PreviewAppearance appearance;
-    appearance.shape = m_state.enabled ? ToPreviewShape(m_state.shape) : PreviewShape::FullWidth;
-    appearance.cornerRadius = static_cast<float>(m_state.capsuleCornerRadius);
-    appearance.floatMargin = static_cast<float>(m_state.capsuleFloatMargin);
-    appearance.borderColor = m_state.capsuleBorderColor;
     appearance.hideBorder = m_state.enabled ? m_state.hideBorder : false;
 
     if (!m_state.enabled)
@@ -162,7 +131,6 @@ PreviewAppearance TaskbarTransparencyViewModel::BuildPreviewAppearance() const n
         appearance.tint = desktop.color;
         break;
     case TaskbarEffect::Acrylic:
-    case TaskbarEffect::Blur:
     default:
         appearance.effect = PreviewEffect::Acrylic;
         appearance.tint = desktop.color;
@@ -179,56 +147,6 @@ HRESULT TaskbarTransparencyViewModel::SetEnabled(bool enabled) noexcept
         return S_OK;
     }
     const HRESULT hr = m_store->Set(tt::kEnabled, enabled);
-    if (FAILED(hr))
-    {
-        return hr;
-    }
-    return m_store->BumpRevision();
-}
-
-HRESULT TaskbarTransparencyViewModel::SetShape(TaskbarShape shape) noexcept
-{
-    if (!contracts::settings::IsValidTaskbarShape(shape))
-    {
-        return E_INVALIDARG;
-    }
-    m_state.shape = shape;
-    if (m_store == nullptr)
-    {
-        return S_OK;
-    }
-    const HRESULT hr = m_store->Set(tt::kShape, shape);
-    if (FAILED(hr))
-    {
-        return hr;
-    }
-    return m_store->BumpRevision();
-}
-
-HRESULT TaskbarTransparencyViewModel::SetExpandToFullOnMaximize(bool expand) noexcept
-{
-    m_state.expandToFullOnMaximize = expand;
-    if (m_store == nullptr)
-    {
-        return S_OK;
-    }
-    const HRESULT hr = m_store->Set(tt::kExpandToFullOnMaximize, expand);
-    if (FAILED(hr))
-    {
-        return hr;
-    }
-    return m_store->BumpRevision();
-}
-
-HRESULT TaskbarTransparencyViewModel::ApplyStandardPillPreset() noexcept
-{
-    m_state.capsuleCornerRadius = tt::ClampCapsuleCornerRadius(kStandardPillCornerRadius);
-    m_dirtyMask &= ~kDirtyCornerRadius;
-    if (m_store == nullptr)
-    {
-        return S_OK;
-    }
-    const HRESULT hr = m_store->Set(tt::kCapsuleCornerRadius, m_state.capsuleCornerRadius);
     if (FAILED(hr))
     {
         return hr;
@@ -261,6 +179,7 @@ HRESULT TaskbarTransparencyViewModel::SetStateEffect(TaskbarState state, Taskbar
     {
         return E_INVALIDARG;
     }
+    effect = contracts::settings::NormalizeTaskbarEffect(effect);
     m_state.states[StateIndex(state)].effect = effect;
     if (m_store == nullptr)
     {
@@ -302,34 +221,6 @@ HRESULT TaskbarTransparencyViewModel::SetApplyToSecondary(bool apply) noexcept
         return hr;
     }
     return m_store->BumpRevision();
-}
-
-bool TaskbarTransparencyViewModel::SetCapsuleCornerRadius(uint32_t radius, TimePoint now) noexcept
-{
-    m_state.capsuleCornerRadius = tt::ClampCapsuleCornerRadius(radius);
-    m_dirtyMask |= kDirtyCornerRadius;
-    return m_throttler.Trigger(now);
-}
-
-bool TaskbarTransparencyViewModel::SetCapsuleFloatMargin(uint32_t margin, TimePoint now) noexcept
-{
-    m_state.capsuleFloatMargin = tt::ClampCapsuleFloatMargin(margin);
-    m_dirtyMask |= kDirtyFloatMargin;
-    return m_throttler.Trigger(now);
-}
-
-bool TaskbarTransparencyViewModel::SetCapsuleHorizontalPadding(uint32_t padding, TimePoint now) noexcept
-{
-    m_state.capsuleHorizontalPadding = tt::ClampCapsuleHorizontalPadding(padding);
-    m_dirtyMask |= kDirtyHorizontalPadding;
-    return m_throttler.Trigger(now);
-}
-
-bool TaskbarTransparencyViewModel::SetCapsuleBorderColor(base::config::Color color, TimePoint now) noexcept
-{
-    m_state.capsuleBorderColor = color;
-    m_dirtyMask |= kDirtyBorderColor;
-    return m_throttler.Trigger(now);
 }
 
 bool TaskbarTransparencyViewModel::SetStateColor(TaskbarState state, base::config::Color color, TimePoint now) noexcept
@@ -379,11 +270,6 @@ void TaskbarTransparencyViewModel::CommitDirtyFields() noexcept
         }
     };
 
-    writeIf(kDirtyCornerRadius, [&] { return m_store->Set(tt::kCapsuleCornerRadius, m_state.capsuleCornerRadius); });
-    writeIf(kDirtyFloatMargin, [&] { return m_store->Set(tt::kCapsuleFloatMargin, m_state.capsuleFloatMargin); });
-    writeIf(kDirtyHorizontalPadding,
-            [&] { return m_store->Set(tt::kCapsuleHorizontalPadding, m_state.capsuleHorizontalPadding); });
-    writeIf(kDirtyBorderColor, [&] { return m_store->Set(tt::kCapsuleBorderColor, m_state.capsuleBorderColor); });
     writeIf(kDirtyTransitionMs, [&] { return m_store->Set(tt::kTransitionMs, m_state.transitionMs); });
 
     for (size_t i = 0U; i < kTaskbarStateCount; ++i)
@@ -420,12 +306,6 @@ HRESULT TaskbarTransparencyViewModel::ResetAllDefaults() noexcept
     };
 
     resetOne(tt::kEnabled);
-    resetOne(tt::kShape);
-    resetOne(tt::kExpandToFullOnMaximize);
-    resetOne(tt::kCapsuleCornerRadius);
-    resetOne(tt::kCapsuleFloatMargin);
-    resetOne(tt::kCapsuleHorizontalPadding);
-    resetOne(tt::kCapsuleBorderColor);
     for (size_t i = 0U; i < kTaskbarStateCount; ++i)
     {
         const auto st = static_cast<TaskbarState>(i);

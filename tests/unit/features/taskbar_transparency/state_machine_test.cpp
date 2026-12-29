@@ -16,14 +16,12 @@ namespace
 
 using gp::base::config::ColorFromArgb;
 using gp::contracts::settings::TaskbarEffect;
-using gp::contracts::settings::TaskbarShape;
 using gp::contracts::settings::TaskbarState;
 using gp::engine::dwm::WindowEffect;
 using gp::engine::shell::MonitorShellState;
 using gp::engine::shell::ShellState;
 using gp::features::taskbar_transparency::AppearanceChange;
 using gp::features::taskbar_transparency::EffectFor;
-using gp::features::taskbar_transparency::EffectiveShapeFor;
 using gp::features::taskbar_transparency::ResolveState;
 using gp::features::taskbar_transparency::StateMachineOptions;
 using gp::features::taskbar_transparency::StateSettings;
@@ -34,7 +32,7 @@ constexpr WindowEffect kNativeEffect{TaskbarEffect::SystemDefault, {}};
 constexpr WindowEffect kDesktopEffect{TaskbarEffect::Transparent, ColorFromArgb(0x00000000U)};
 constexpr WindowEffect kMaximizedEffect{TaskbarEffect::Acrylic, ColorFromArgb(0xCC202020U)};
 constexpr WindowEffect kStartEffect{TaskbarEffect::SolidColor, ColorFromArgb(0xFF102030U)};
-constexpr WindowEffect kSearchEffect{TaskbarEffect::Blur, ColorFromArgb(0x88405060U)};
+constexpr WindowEffect kSearchEffect{TaskbarEffect::Acrylic, ColorFromArgb(0x88405060U)};
 constexpr WindowEffect kTaskViewEffect{TaskbarEffect::Acrylic, ColorFromArgb(0xAA708090U)};
 
 HMONITOR FakeMonitor(uintptr_t id) noexcept
@@ -42,12 +40,10 @@ HMONITOR FakeMonitor(uintptr_t id) noexcept
     return reinterpret_cast<HMONITOR>(id);
 }
 
-TransparencySettings MakeBaseSettings(TaskbarShape shape = TaskbarShape::FullWidth, bool expandOnMaximize = true)
+TransparencySettings MakeBaseSettings()
 {
     TransparencySettings settings{};
     settings.enabled = true;
-    settings.shape = shape;
-    settings.expandToFullOnMaximize = expandOnMaximize;
     settings.states[static_cast<size_t>(TaskbarState::Desktop)] = StateSettings{true, kDesktopEffect};
     settings.states[static_cast<size_t>(TaskbarState::Maximized)] = StateSettings{true, kMaximizedEffect};
     settings.states[static_cast<size_t>(TaskbarState::StartOpen)] = StateSettings{false, kStartEffect};
@@ -122,57 +118,16 @@ TEST(TaskbarStateMachineTest, EffectForInheritsDesktopWhenOverrideDisabled)
     EXPECT_EQ(EffectFor(static_cast<TaskbarState>(99U), settings), kDesktopEffect);
 }
 
-TEST(TaskbarStateMachineTest, EffectiveShapeRespectsUserShapeAndExpandOnMaximize)
-{
-    // FullWidth 模式下所有状态恒为 FullWidth。
-    const TransparencySettings fullWidth = MakeBaseSettings(TaskbarShape::FullWidth, true);
-    for (size_t i = 0U; i < gp::contracts::settings::kTaskbarStateCount; ++i)
-    {
-        const auto state = static_cast<TaskbarState>(i);
-        EXPECT_EQ(EffectiveShapeFor(state, fullWidth, false), TaskbarShape::FullWidth);
-        EXPECT_EQ(EffectiveShapeFor(state, fullWidth, true), TaskbarShape::FullWidth);
-    }
-
-    // 两种胶囊形态：ExpandToFullOnMaximize == true 时 Maximized 展开为 FullWidth。
-    for (const TaskbarShape capsuleShape : {TaskbarShape::CapsuleDock, TaskbarShape::SegmentedCapsule})
-    {
-        const TransparencySettings autoExpand = MakeBaseSettings(capsuleShape, true);
-        EXPECT_EQ(EffectiveShapeFor(TaskbarState::Desktop, autoExpand), capsuleShape);
-        EXPECT_EQ(EffectiveShapeFor(TaskbarState::TaskViewOpen, autoExpand), capsuleShape);
-        EXPECT_EQ(EffectiveShapeFor(TaskbarState::Maximized, autoExpand), TaskbarShape::FullWidth);
-
-        // 默认不因 StartOpen/SearchOpen 展开；开启可选开关后展开为 FullWidth。
-        EXPECT_EQ(EffectiveShapeFor(TaskbarState::StartOpen, autoExpand, false), capsuleShape);
-        EXPECT_EQ(EffectiveShapeFor(TaskbarState::SearchOpen, autoExpand, false), capsuleShape);
-        EXPECT_EQ(EffectiveShapeFor(TaskbarState::StartOpen, autoExpand, true), TaskbarShape::FullWidth);
-        EXPECT_EQ(EffectiveShapeFor(TaskbarState::SearchOpen, autoExpand, true), TaskbarShape::FullWidth);
-
-        // ExpandToFullOnMaximize == false 时始终保持用户选定的胶囊形态。
-        const TransparencySettings fixedCapsule = MakeBaseSettings(capsuleShape, false);
-        for (size_t i = 0U; i < gp::contracts::settings::kTaskbarStateCount; ++i)
-        {
-            const auto state = static_cast<TaskbarState>(i);
-            EXPECT_EQ(EffectiveShapeFor(state, fixedCapsule, false), capsuleShape);
-            EXPECT_EQ(EffectiveShapeFor(state, fixedCapsule, true), capsuleShape);
-        }
-    }
-
-    // 非法形态值安全回退为 FullWidth。
-    TransparencySettings invalidShape = MakeBaseSettings(TaskbarShape::CapsuleDock, false);
-    invalidShape.shape = static_cast<TaskbarShape>(99U);
-    EXPECT_EQ(EffectiveShapeFor(TaskbarState::Desktop, invalidShape), TaskbarShape::FullWidth);
-}
-
 TEST(TaskbarStateMachineTest, MultiMonitorEmitsChangesOnlyForChangedMonitors)
 {
     const HMONITOR m1 = FakeMonitor(0x101U);
     const HMONITOR m2 = FakeMonitor(0x102U);
     const HMONITOR m3 = FakeMonitor(0x103U);
 
-    const TransparencySettings settings = MakeBaseSettings(TaskbarShape::CapsuleDock, true);
+    const TransparencySettings settings = MakeBaseSettings();
     TransparencyStateMachine sm(settings);
 
-    // 首次快照：三台显示器从系统默认（FullWidth + SystemDefault）切入目标外观。
+    // 首次快照从系统默认材质切入。
     ShellState state{};
     state.monitors = {
         MonitorShellState{.monitor = m1},
@@ -181,12 +136,9 @@ TEST(TaskbarStateMachineTest, MultiMonitorEmitsChangesOnlyForChangedMonitors)
     };
     const auto initial = sm.OnShellStateChanged(state, m1);
     ASSERT_EQ(initial.size(), 3U);
-    const AppearanceChange expectedM1{m1, TaskbarShape::FullWidth, TaskbarShape::CapsuleDock, kNativeEffect,
-                                      kDesktopEffect};
-    const AppearanceChange expectedM2{m2, TaskbarShape::FullWidth, TaskbarShape::CapsuleDock, kNativeEffect,
-                                      kDesktopEffect};
-    const AppearanceChange expectedM3{m3, TaskbarShape::FullWidth, TaskbarShape::CapsuleDock, kNativeEffect,
-                                      kDesktopEffect};
+    const AppearanceChange expectedM1{m1, kNativeEffect, kDesktopEffect};
+    const AppearanceChange expectedM2{m2, kNativeEffect, kDesktopEffect};
+    const AppearanceChange expectedM3{m3, kNativeEffect, kDesktopEffect};
     EXPECT_EQ(initial[0], expectedM1);
     EXPECT_EQ(initial[1], expectedM2);
     EXPECT_EQ(initial[2], expectedM3);
@@ -194,20 +146,18 @@ TEST(TaskbarStateMachineTest, MultiMonitorEmitsChangesOnlyForChangedMonitors)
     // 重复相同快照不产生任何变化。
     EXPECT_TRUE(sm.OnShellStateChanged(state, m1).empty());
 
-    // 仅 m2 最大化：只有 m2 从 CapsuleDock+Desktop 展开为 FullWidth+Maximized。
+    // 仅 m2 切换为最大化材质。
     state.monitors[1].hasMaximizedWindow = true;
     const auto maximizeChanges = sm.OnShellStateChanged(state, m1);
     ASSERT_EQ(maximizeChanges.size(), 1U);
-    const AppearanceChange expectedMax{m2, TaskbarShape::CapsuleDock, TaskbarShape::FullWidth, kDesktopEffect,
-                                       kMaximizedEffect};
+    const AppearanceChange expectedMax{m2, kDesktopEffect, kMaximizedEffect};
     EXPECT_EQ(maximizeChanges[0], expectedMax);
 
-    // m2 还原回桌面：只有 m2 收拢回 CapsuleDock+Desktop。
+    // 仅 m2 还原桌面材质。
     state.monitors[1].hasMaximizedWindow = false;
     const auto restoreChanges = sm.OnShellStateChanged(state, m1);
     ASSERT_EQ(restoreChanges.size(), 1U);
-    const AppearanceChange expectedRestore{m2, TaskbarShape::FullWidth, TaskbarShape::CapsuleDock, kMaximizedEffect,
-                                           kDesktopEffect};
+    const AppearanceChange expectedRestore{m2, kMaximizedEffect, kDesktopEffect};
     EXPECT_EQ(restoreChanges[0], expectedRestore);
 
     // 拔掉 m3 后不产生变化；重新插入 m3 时仅 m3 产生初始化变化。
@@ -217,8 +167,7 @@ TEST(TaskbarStateMachineTest, MultiMonitorEmitsChangesOnlyForChangedMonitors)
     state.monitors.push_back(MonitorShellState{.monitor = m3, .hasMaximizedWindow = true});
     const auto replugChanges = sm.OnShellStateChanged(state, m1);
     ASSERT_EQ(replugChanges.size(), 1U);
-    const AppearanceChange expectedReplug{m3, TaskbarShape::FullWidth, TaskbarShape::FullWidth, kNativeEffect,
-                                          kMaximizedEffect};
+    const AppearanceChange expectedReplug{m3, kNativeEffect, kMaximizedEffect};
     EXPECT_EQ(replugChanges[0], expectedReplug);
 }
 
@@ -228,7 +177,7 @@ TEST(TaskbarStateMachineTest, StartAndSearchPropagationFollowsOptionFlag)
     const HMONITOR secondary = FakeMonitor(0x202U);
     const HMONITOR third = FakeMonitor(0x203U);
 
-    TransparencySettings settings = MakeBaseSettings(TaskbarShape::FullWidth, true);
+    TransparencySettings settings = MakeBaseSettings();
     settings.states[static_cast<size_t>(TaskbarState::StartOpen)].overrideEnabled = true;
     settings.states[static_cast<size_t>(TaskbarState::SearchOpen)].overrideEnabled = true;
 
@@ -278,7 +227,7 @@ TEST(TaskbarStateMachineTest, SettingsChangeAffectsOnlyMonitorsMatchingChangedSt
     const HMONITOR mMaximized = FakeMonitor(0x302U);
     const HMONITOR mStartInheriting = FakeMonitor(0x303U);
 
-    TransparencySettings settings = MakeBaseSettings(TaskbarShape::CapsuleDock, true);
+    TransparencySettings settings = MakeBaseSettings();
     TransparencyStateMachine sm(settings);
 
     ShellState state{};
@@ -294,29 +243,18 @@ TEST(TaskbarStateMachineTest, SettingsChangeAffectsOnlyMonitorsMatchingChangedSt
     settings.states[static_cast<size_t>(TaskbarState::Maximized)].effect = updatedMaximized;
     const auto maxColorChanges = sm.OnSettingsChanged(settings);
     ASSERT_EQ(maxColorChanges.size(), 1U);
-    const AppearanceChange expectedMaxColor{mMaximized, TaskbarShape::FullWidth, TaskbarShape::FullWidth,
-                                            kMaximizedEffect, updatedMaximized};
+    const AppearanceChange expectedMaxColor{mMaximized, kMaximizedEffect, updatedMaximized};
     EXPECT_EQ(maxColorChanges[0], expectedMaxColor);
 
     // 修改 Desktop 效果：mDesktop 与未开启覆盖的 mStartInheriting 同步变化，mMaximized 不受影响。
-    const WindowEffect updatedDesktop{TaskbarEffect::Blur, ColorFromArgb(0x66123456U)};
+    const WindowEffect updatedDesktop{TaskbarEffect::Acrylic, ColorFromArgb(0x66123456U)};
     settings.states[static_cast<size_t>(TaskbarState::Desktop)].effect = updatedDesktop;
     const auto desktopChanges = sm.OnSettingsChanged(settings);
     ASSERT_EQ(desktopChanges.size(), 2U);
-    const AppearanceChange expectedDesktop{mDesktop, TaskbarShape::CapsuleDock, TaskbarShape::CapsuleDock,
-                                           kDesktopEffect, updatedDesktop};
-    const AppearanceChange expectedStart{mStartInheriting, TaskbarShape::CapsuleDock, TaskbarShape::CapsuleDock,
-                                         kDesktopEffect, updatedDesktop};
+    const AppearanceChange expectedDesktop{mDesktop, kDesktopEffect, updatedDesktop};
+    const AppearanceChange expectedStart{mStartInheriting, kDesktopEffect, updatedDesktop};
     EXPECT_EQ(desktopChanges[0], expectedDesktop);
     EXPECT_EQ(desktopChanges[1], expectedStart);
-
-    // 关闭 ExpandToFullOnMaximize：仅 mMaximized 从 FullWidth 收拢为 CapsuleDock，其余不变。
-    settings.expandToFullOnMaximize = false;
-    const auto shapeChanges = sm.OnSettingsChanged(settings);
-    ASSERT_EQ(shapeChanges.size(), 1U);
-    const AppearanceChange expectedShape{mMaximized, TaskbarShape::FullWidth, TaskbarShape::CapsuleDock,
-                                         updatedMaximized, updatedMaximized};
-    EXPECT_EQ(shapeChanges[0], expectedShape);
 }
 
 TEST(TaskbarStateMachineTest, FullscreenMonitorProducesNoChangesUntilExit)
@@ -324,7 +262,7 @@ TEST(TaskbarStateMachineTest, FullscreenMonitorProducesNoChangesUntilExit)
     const HMONITOR m1 = FakeMonitor(0x401U);
     const HMONITOR m2 = FakeMonitor(0x402U);
 
-    TransparencySettings settings = MakeBaseSettings(TaskbarShape::CapsuleDock, true);
+    TransparencySettings settings = MakeBaseSettings();
     TransparencyStateMachine sm(settings);
 
     ShellState state{};
@@ -354,8 +292,7 @@ TEST(TaskbarStateMachineTest, FullscreenMonitorProducesNoChangesUntilExit)
     state.monitors[0].startOpen = false;
     const auto afterExit = sm.OnShellStateChanged(state, m1);
     ASSERT_EQ(afterExit.size(), 1U);
-    const AppearanceChange expectedExit{m1, TaskbarShape::CapsuleDock, TaskbarShape::CapsuleDock, kDesktopEffect,
-                                        newDesktop};
+    const AppearanceChange expectedExit{m1, kDesktopEffect, newDesktop};
     EXPECT_EQ(afterExit[0], expectedExit);
 
     // 首次出现即全屏的新显示器不产生变化，退出全屏后才产生首次切换。
@@ -367,8 +304,7 @@ TEST(TaskbarStateMachineTest, FullscreenMonitorProducesNoChangesUntilExit)
     state.monitors[2].hasFullscreenWindow = false;
     const auto m3Exit = sm.OnShellStateChanged(state, m1);
     ASSERT_EQ(m3Exit.size(), 1U);
-    const AppearanceChange expectedM3Exit{m3, TaskbarShape::FullWidth, TaskbarShape::FullWidth, kNativeEffect,
-                                          kMaximizedEffect};
+    const AppearanceChange expectedM3Exit{m3, kNativeEffect, kMaximizedEffect};
     EXPECT_EQ(m3Exit[0], expectedM3Exit);
 }
 
