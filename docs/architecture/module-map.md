@@ -13,13 +13,10 @@ flowchart TD
         loader["apps/loader<br/>GlassLoader.dll（explorer 内）"]
         host["apps/host<br/>GlassPill.exe"]
         settingsApp["apps/settings<br/>GlassPillSettings.exe"]
+        desktop["apps/desktop<br/>GlassPillDesktop.exe（预登记，按需）"]
     end
     subgraph L3["L3 features：功能模块（彼此完全隔离）"]
         f1["taskbar_transparency"]
-        f2["taskbar_classic"]
-        f3["start_menu"]
-        f4["context_menu"]
-        f5["explorer_ui"]
     end
     subgraph L2E["L2 engine：explorer 内基础设施"]
         runtime["runtime"] --> safety["safety"]
@@ -30,22 +27,28 @@ flowchart TD
         shell["shell"]
     end
     subgraph L2S["L2 services / ui：用户进程侧"]
-        services["services/*"]
+        services["独立服务（含预登记服务）"]
+        registration["services/registration"]
         ui["ui/framework"]
+        view["ui/desktop（预登记）"] --> ui
     end
     subgraph L1["L1 contracts：跨进程契约（唯一共享真相）"]
         contracts["ids / settings / ipc"]
     end
     subgraph L0["L0 base：与业务无关的基础库"]
-        base["core / os / log / ipc / config / pe / i18n"]
+        base["core / os / log / ipc / config / pe / i18n / math（预登记）"]
     end
 
     loader --> runtime
-    loader --> f1 & f2 & f3 & f4 & f5
-    f1 & f2 & f3 & f4 & f5 --> L2E
+    loader --> f1
+    loader --> registration
+    f1 --> L2E
     host --> services
     settingsApp --> ui
     settingsApp --> services
+    desktop --> view & ui & services & contracts & base
+    view --> base
+    registration --> contracts
     L2E --> contracts
     services --> contracts
     contracts --> base
@@ -54,7 +57,9 @@ flowchart TD
     services --> base
 ```
 
-## 二、依赖铁律（CI 自动检查，违反即构建失败）
+图中箭头表示允许的编译依赖，省略部分向下引用。跨进程仅交换契约值。预登记节点没有构建目标，移去它们即为现有三入口图。详见 [B00-S1 决策与验证](module-boundary.md)。
+
+## 二、依赖铁律（静态检查、代码复核与运行验收）
 
 | # | 规则 | 原因 |
 |---|---|---|
@@ -114,7 +119,7 @@ flowchart TD
 | `services/updater` | （以后）检查更新、下载、校验签名、替换文件 | 宿主 |
 | `services/licensing` | （以后）授权、激活、试用期 | 宿主、设置中心 |
 
-### L2 ui：只给设置中心用
+### L2 ui：用户进程的界面
 
 | 模块 | 负责 | 不负责 |
 |---|---|---|
@@ -151,11 +156,23 @@ features/<名称>/
 | `apps/host` | `GlassPill.exe` | 托盘、守护 explorer 重启、调用兜底注入、安全模式提示 | 用户进程 |
 | `apps/settings` | `GlassPillSettings.exe` | 设置中心窗口；`pages/<功能>/` 下每个功能一个设置页 | 用户进程 |
 
+### R6 预登记（先定边界，按各自步骤交付）
+
+| 模块 | 职责 | 可依赖 |
+|---|---|---|
+| `base/math` | B00-S6 插值、颜色与几何，只处理数值 | 纯计算标准头与模块自身，不引入系统界面 |
+| `services/profile`、`services/displays`、`services/activity`、`services/session`、`services/catalog` | 配置事务、显示拓扑、活动策略、桌面会话、应用目录 | 各自只连 contracts 和 base |
+| `services/desktop_icons`、`services/dock`、`services/zones`、`services/widgets`、`services/wallpaper`、`services/themes` | 图标、程序坞、分区、组件、壁纸、主题的数据与业务 | 各自只连 contracts 和 base，不互引，不取得网络库所有权 |
+| `ui/desktop` | 只消费视图值，设备与绘制留在框架 | ui/framework 和 base |
+| `apps/desktop` | 按需组装服务与视图，运行消息循环 | ui/desktop、ui/framework、services、contracts 和 base |
+
+增加 `src/<层>/<模块>` 前先更新本表与依赖白名单，目标通配符仅匹配已登记项。设置中心只用 ui/framework。Loader 沿用注册库和 TAP 入口的既有例外，不向其他服务或桌面视图扩展。停用的功能目录不接入 Loader。
+
 ## 四、改动影响速查表
 
 | 你要做的事 | 需要改的地方 | 不会受影响的 |
 |---|---|---|
-| 新增一个功能 | ① 复制 `features/_template` ② 新增 `contracts/settings/<功能>.h` ③ 新增 `apps/settings/pages/<功能>/` ④ 在 `apps/loader/feature_list.cpp` 加一行 | 所有现有功能、engine、base |
+| 新增原生功能 | 登记边界与契约，按需实现独立 feature 并在 Loader 组装。实际执行、异常和恢复验收后才写设置页，联调通过才开放 | 其他功能、engine、base |
 | 修改某个功能的行为 | 只改 `features/<功能>/src/` | 其他所有模块 |
 | Windows 更新后某个功能失效 | 只改 `features/<功能>/rules/` | 代码逻辑不动 |
 | 给某个功能新增设置项 | `contracts/settings/<功能>.h`（只新增）+ 功能 + 它的设置页 | 其他功能和设置页 |

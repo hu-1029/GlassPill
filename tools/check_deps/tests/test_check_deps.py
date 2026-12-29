@@ -10,7 +10,7 @@ import io
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 CHECK_DEPS_DIR = Path(__file__).resolve().parents[1]
@@ -258,6 +258,80 @@ class CheckDepsTestCase(unittest.TestCase):
             output = buf.getvalue()
             self.assertEqual(code, 1)
             self.assertIn("src/base/core/src/fail.cpp:2 R8 ", output)
+
+    def test_desktop_assembly_and_service_contracts(self) -> None:
+        files = {
+            "src/apps/desktop/CMakeLists.txt": (
+                "gp_add_executable(NAME desktop DEPS gp::ui_desktop gp::ui_framework "
+                "gp::services_session gp::contracts_ipc gp::base_math)"
+            ),
+            "src/ui/desktop/src/view.cpp": "#include <gp/ui/framework/metrics.h>\n#include <gp/base/math/curve.h>",
+            "src/base/math/src/curve.cpp": '#include <cmath>\n#include "curve.h"',
+            "src/base/math/src/curve.h": "#include <array>",
+        }
+        for service in ("profile", "displays", "activity", "session", "catalog", "desktop_icons",
+                        "dock", "zones", "widgets", "wallpaper", "themes"):
+            files[f"src/services/{service}/src/data.cpp"] = (
+                "#include <gp/contracts/ipc/protocol.h>\n#include <gp/base/core/result.h>"
+            )
+        self.assertEqual(self._run_check(files).violations, [])
+
+    def test_desktop_denied_edges(self) -> None:
+        cases = [
+            ("ui/desktop/src/view.cpp", "#include <gp/engine/runtime/runtime.h>", "R3"),
+            ("ui/desktop/src/view.cpp", "#include <gp/contracts/ipc/protocol.h>", "ALLOWLIST"),
+            ("ui/desktop/src/view.cpp", "#include <dwrite.h>", "R8"),
+            ("services/session/src/session.cpp", "#include <gp/services/activity/policy.h>", "R3"),
+            ("services/activity/CMakeLists.txt", "gp_add_library(NAME services_activity PRIVATE_DEPS gp::service_session)", "R3"),
+            ("services/widgets/CMakeLists.txt", "target_link_libraries(gp_services_widgets PRIVATE winhttp.lib)", "R8"),
+            ("apps/desktop/CMakeLists.txt", 'target_link_libraries(gp_desktop PRIVATE "gp::ui_desktop;gp_engine_dwm")', "ALLOWLIST"),
+            ("apps/desktop/src/main.cpp", "#include <gp/features/taskbar_transparency/factory.h>", "ALLOWLIST"),
+            ("apps/settings/src/main.cpp", "#include <gp/ui/desktop/view.h>", "ALLOWLIST"),
+            ("apps/loader/src/main.cpp", "#include <gp/features/start_menu/old.h>", "ALLOWLIST"),
+            ("base/math/src/a.cpp", '#include "windows.h"', "PURE"),
+            ("base/math/src/a.cpp", "#include <gp/base/core/win32.h>", "ALLOWLIST"),
+            ("base/math/CMakeLists.txt", "gp_add_library(NAME base_math PRIVATE_DEPS user32)", "PURE"),
+        ]
+        for path, content, expected in cases:
+            with self.subTest(path=path, content=content):
+                result = self._run_check({"src/" + path: content})
+                self.assertEqual([v.rule for v in result.violations], [expected])
+
+    def test_explorer_network_and_recovery(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = "src/apps/loader/src/entry.cpp"
+            for header, expected in [("gp/contracts/ipc/protocol.h", []), ("WinInet.h", ["R9"]),
+                                     ("WinInet.h", ["R9"]), ("gp/contracts/ipc/protocol.h", [])]:
+                self._write_files(root, {path: f"\ufeff#include <{header}>\n"})
+                result = check_deps.check_repository(root, RULES_PATH)
+                self.assertEqual([v.rule for v in result.violations], expected)
+        for module in ("engine/runtime", "features/taskbar_transparency", "services/registration", "base/os"):
+            with self.subTest(module=module):
+                result = self._run_check({
+                    f"src/{module}/src/network.cc": "#include <WinSock2.h>\n#include <ws2tcpip.h>",
+                    f"src/{module}/CMakeLists.txt": "target_link_libraries(gp_test PRIVATE WS2_32.lib)",
+                })
+                self.assertEqual([v.rule for v in result.violations], ["R9"] * 3)
+
+    def test_explicit_registration_on_both_ends(self) -> None:
+        for path, content in [
+            ("src/features/unlisted/README.md", ""),
+            ("src/services/unlisted/src/a.cpp", "#include <gp/contracts/ipc/protocol.h>"),
+            ("src/other/thing/CMakeLists.txt", ""),
+            ("src/engine/loose.h", ""),
+            ("src/apps/desktop/src/main.cpp", "#include <gp/services/unlisted/a.h>"),
+            ("src/apps/desktop/CMakeLists.txt", "gp_add_executable(NAME desktop DEPS gp::services_unlisted)"),
+            ("src/apps/host/CMakeLists.txt", "target_link_libraries(gp_host PRIVATE gp::other_thing)"),
+        ]:
+            with self.subTest(path=path):
+                result = self._run_check({path: content})
+                self.assertEqual([v.rule for v in result.violations], ["UNREGISTERED"])
+
+    def test_missing_source_is_a_probe_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, redirect_stderr(io.StringIO()) as errors:
+            self.assertEqual(check_deps.main(["--root", tmp]), 2)
+            self.assertIn("缺少源目录", errors.getvalue())
 
     def test_current_repository_has_no_violations(self) -> None:
         result = check_deps.check_repository(REPO_ROOT, RULES_PATH)

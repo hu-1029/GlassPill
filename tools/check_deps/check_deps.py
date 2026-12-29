@@ -2,7 +2,7 @@
 """GlassPill 依赖铁律静态检查工具。
 
 扫描 src/ 下的 C++ 源文件/头文件与各模块 CMakeLists.txt，
-依据 rules.json 中的数据驱动规则自动校验 R1/R2/R3/R5/R8 及模块白名单。
+依据 rules.json 校验模块登记、白名单及 R1/R2/R3/R5/R8/R9 的静态边界。
 """
 
 from __future__ import annotations
@@ -18,13 +18,13 @@ from pathlib import Path
 from typing import Any
 
 
-SOURCE_EXTENSIONS = {".h", ".hpp", ".cpp", ".ipp"}
+SOURCE_EXTENSIONS = {".h", ".hpp", ".hh", ".hxx", ".c", ".cc", ".cpp", ".cxx", ".ipp", ".inl", ".ixx"}
 
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]')
 GP_INCLUDE_RE = re.compile(r"^gp/([^/]+)/([^/]+)(?:/|$)")
 
 CMAKE_GP_CALL_RE = re.compile(
-    r"\b(gp_add_library|gp_add_executable|gp_add_shared_library)\s*\(",
+    r"\b(gp_add_library|gp_add_executable|gp_add_shared_library|target_link_libraries)\s*\(",
     re.IGNORECASE,
 )
 CMAKE_KEYWORDS = {
@@ -163,13 +163,8 @@ def _match_pair_side(module_id: str, layer: str, pattern: str) -> bool:
     return layer == pattern
 
 
-def _resolve_allowed_deps(source_id: str, allowed_map: dict[str, list[str]]) -> list[str] | None:
-    if source_id in allowed_map:
-        return allowed_map[source_id]
-    for key, deps in allowed_map.items():
-        if "*" in key and fnmatch.fnmatch(source_id, key):
-            return deps
-    return None
+def _in_explorer(source_id: str, rules: dict[str, Any]) -> bool:
+    return any(fnmatch.fnmatchcase(source_id, pat) for pat in rules["explorer"]["modules"])
 
 
 def _check_module_dependency(
@@ -188,7 +183,9 @@ def _check_module_dependency(
         return
 
     layers: dict[str, int] = rules["layers"]
-    if target_layer not in layers:
+    if target_id not in rules["module_allowed_deps"]:
+        violations.append(Violation(rel_file, line_no, "UNREGISTERED",
+                                    f"{source_id} -> {target_id} ({origin_desc}): 目标模块未登记"))
         return
 
     # 1. R2 / R3：显式禁止对（优先于白名单，以给出最准确的铁律编号）
@@ -231,21 +228,12 @@ def _check_module_dependency(
         return
 
     # 3. 模块白名单（按 module-map 第三节细粒度控制同层及跨层依赖）
-    allowed_deps = _resolve_allowed_deps(source_id, rules.get("module_allowed_deps", {}))
-    if allowed_deps is not None:
-        if not any(fnmatch.fnmatch(target_id, pat) for pat in allowed_deps):
-            allowed_str = ", ".join(allowed_deps) if allowed_deps else "<无>"
-            violations.append(
-                Violation(
-                    file=rel_file,
-                    line=line_no,
-                    rule="ALLOWLIST",
-                    message=(
-                        f"{source_id} -> {target_id} ({origin_desc}): "
-                        f"不在模块允许依赖白名单中（允许: {allowed_str}）"
-                    ),
-                )
-            )
+    allowed_deps = rules["module_allowed_deps"][source_id]
+    if not any(fnmatch.fnmatchcase(target_id, pat) for pat in allowed_deps):
+        allowed_str = ", ".join(allowed_deps) if allowed_deps else "<无>"
+        violations.append(Violation(rel_file, line_no, "ALLOWLIST",
+                                    f"{source_id} -> {target_id} ({origin_desc}): "
+                                    f"不在模块允许依赖白名单中（允许: {allowed_str}）"))
 
 
 def _matches_third_party(inc_posix: str, pattern: str) -> bool:
@@ -272,20 +260,22 @@ def _check_source_file(
     module_root_prefix = f"src/{source_id}/"
     file_dir_posix = posixpath.dirname(rel_posix)
 
-    text = file_path.read_text(encoding="utf-8", errors="replace")
+    text = file_path.read_text(encoding="utf-8-sig", errors="replace")
     lines = _strip_cpp_comments_preserve_lines(text)
     global_allowed_headers = {h.lower() for h in rules.get("global_allowed_headers", [])}
     third_party_owners: dict[str, list[str]] = rules.get("third_party_owners", {})
+    pure_headers = rules["pure_modules"].get(source_id)
+    network_headers = rules["explorer"]["network_headers"] if _in_explorer(source_id, rules) else []
 
     for line_no, line in enumerate(lines, start=1):
         match = INCLUDE_RE.match(line)
         if not match:
             continue
         inc_raw = match.group(2).strip()
-        inc_posix = inc_raw.replace("\\", "/")
+        inc_posix = inc_raw.replace("\\", "/").lower()
 
         # 全局允许生成的头文件（如 gp/version.h）直接放行
-        if inc_posix.lower() in global_allowed_headers:
+        if inc_posix in global_allowed_headers:
             continue
 
         # R5：禁止跨模块引用私有 src/ 或通过 ../ 越出当前模块根
@@ -313,7 +303,9 @@ def _check_source_file(
                 )
                 violated_r5 = True
 
-        # R8：第三方头文件归属检查（即使在公开 include/ 下也不得暴露）
+        inc_posix = posixpath.normpath(inc_posix)
+        # R8：保留旧诊断。WinHTTP 同时命中 R9 时只报一次。
+        owner_violation = False
         for tp_pattern, owner_dirs in third_party_owners.items():
             if _matches_third_party(inc_posix, tp_pattern):
                 allowed = any(
@@ -321,6 +313,7 @@ def _check_source_file(
                     for owner in owner_dirs
                 )
                 if not allowed:
+                    owner_violation = True
                     owners_str = ", ".join(owner_dirs)
                     violations.append(
                         Violation(
@@ -335,7 +328,11 @@ def _check_source_file(
                     )
                 break
 
-        if violated_r5:
+        if violated_r5 or owner_violation:
+            continue
+
+        if any(_matches_third_party(inc_posix, pat) for pat in network_headers):
+            violations.append(Violation(rel_posix, line_no, "R9", f"Explorer 禁止网络头: {inc_raw}"))
             continue
 
         # 项目内部公开头：#include <gp/<层>/<模块>/...>
@@ -355,6 +352,12 @@ def _check_source_file(
                 rules=rules,
                 violations=violations,
             )
+        elif pure_headers is not None and inc_posix not in pure_headers:
+            # 本地引号头也会被逐个扫描，不能用引号放行系统搜索路径。
+            local = file_path.parent / inc_posix
+            if not (match.group(1) == '"' and local.is_file()
+                    and local.resolve().is_relative_to(repo_root / "src" / source_id)):
+                violations.append(Violation(rel_posix, line_no, "PURE", f"纯计算模块禁止外部头: {inc_raw}"))
 
 
 def _strip_cmake_comments_preserve_lines(text: str) -> str:
@@ -401,15 +404,18 @@ def _extract_cmake_gp_deps(text: str) -> list[tuple[int, str]]:
         body = cleaned[start_idx : pos - 1]
         base_line = cleaned.count("\n", 0, start_idx) + 1
 
-        in_deps_section = False
-        for tok_match in re.finditer(r'"[^"]*"|[^\s()]+', body):
+        link_call = call_match.group(1).lower() == "target_link_libraries"
+        in_deps_section = link_call
+        for index, tok_match in enumerate(re.finditer(r'"[^"]*"|[^\s()]+', body)):
             token = tok_match.group(0).strip('"')
-            if token in CMAKE_KEYWORDS:
+            if link_call and (index == 0 or token in {"PUBLIC", "PRIVATE", "INTERFACE"}):
+                continue
+            if not link_call and token in CMAKE_KEYWORDS:
                 in_deps_section = token in CMAKE_DEP_KEYWORDS
                 continue
             if in_deps_section and token:
                 tok_line = base_line + body.count("\n", 0, tok_match.start())
-                deps.append((tok_line, token))
+                deps.extend((tok_line, part) for part in token.split(";") if part)
 
     return deps
 
@@ -430,13 +436,11 @@ def _parse_cmake_target_to_module(
         return None
 
     if "_" not in rest:
-        return None
+        return "apps", f"apps/{rest}"
 
     raw_layer, module_name = rest.split("_", 1)
     aliases: dict[str, str] = rules.get("layer_target_aliases", {})
     canonical_layer = aliases.get(raw_layer, raw_layer)
-    if canonical_layer not in rules["layers"] or not module_name:
-        return None
     return canonical_layer, f"{canonical_layer}/{module_name}"
 
 
@@ -452,10 +456,20 @@ def _check_cmake_file(
         return
     source_layer, source_id = mod_info
 
-    text = file_path.read_text(encoding="utf-8", errors="replace")
+    text = file_path.read_text(encoding="utf-8-sig", errors="replace")
     for line_no, dep_token in _extract_cmake_gp_deps(text):
+        lib = dep_token.lower().removesuffix(".lib")
+        if _in_explorer(source_id, rules) and lib in rules["explorer"]["network_libraries"]:
+            violations.append(Violation(rel_posix, line_no, "R9", f"Explorer 禁止网络库: {dep_token}"))
+            continue
+        header = rules["library_headers"].get(lib)
+        if header and f"src/{source_id}/src" not in rules["third_party_owners"][header]:
+            violations.append(Violation(rel_posix, line_no, "R8", f"模块无权链接: {dep_token}"))
+            continue
         target_info = _parse_cmake_target_to_module(dep_token, rules)
         if target_info is None:
+            if source_id in rules["pure_modules"] and dep_token not in rules["global_allowed_targets"]:
+                violations.append(Violation(rel_posix, line_no, "PURE", f"纯计算模块禁止外部库: {dep_token}"))
             continue
         target_layer, target_id = target_info
         _check_module_dependency(
@@ -483,19 +497,31 @@ def check_repository(repo_root: Path, rules_path: Path | None = None) -> CheckRe
     scanned_sources = 0
     scanned_cmake = 0
 
-    if src_dir.is_dir():
-        for path in sorted(src_dir.rglob("*")):
-            if not path.is_file():
+    if not src_dir.is_dir():
+        raise FileNotFoundError(f"缺少源目录: {src_dir}")
+    for path in sorted(src_dir.rglob("*")):
+        rel_posix = _to_posix(path, repo_root)
+        if _is_exempt(rel_posix, exempt_patterns):
+            continue
+        parts = path.relative_to(src_dir).parts
+        # 即使只有 README 或目录为空，也须显式登记。每个未登记目录只报告一次。
+        if path.is_dir():
+            if len(parts) == 1 and parts[0] not in rules["layers"]:
+                violations.append(Violation(rel_posix, 1, "UNREGISTERED", "未登记的层"))
+            elif len(parts) == 2 and parts[0] in rules["layers"] and "/".join(parts) not in rules["module_allowed_deps"]:
+                violations.append(Violation(rel_posix, 1, "UNREGISTERED", "未登记的模块"))
+            continue
+        if len(parts) >= 3 and "/".join(parts[:2]) not in rules["module_allowed_deps"]:
+            continue
+        if path.suffix.lower() in SOURCE_EXTENSIONS:
+            if len(parts) < 3:
+                violations.append(Violation(rel_posix, 1, "UNREGISTERED", "源码必须属于已登记模块"))
                 continue
-            rel_posix = _to_posix(path, repo_root)
-            if _is_exempt(rel_posix, exempt_patterns):
-                continue
-            if path.suffix.lower() in SOURCE_EXTENSIONS:
-                scanned_sources += 1
-                _check_source_file(path, repo_root, rules, violations)
-            elif path.name == "CMakeLists.txt":
-                scanned_cmake += 1
-                _check_cmake_file(path, repo_root, rules, violations)
+            scanned_sources += 1
+            _check_source_file(path, repo_root, rules, violations)
+        elif path.name.lower() == "cmakelists.txt":
+            scanned_cmake += 1
+            _check_cmake_file(path, repo_root, rules, violations)
 
     return CheckResult(
         violations=violations,
@@ -529,7 +555,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    result = check_repository(args.root, args.rules)
+    try:
+        result = check_repository(args.root, args.rules)
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"[check_deps] ERROR: {exc}", file=sys.stderr)
+        return 2
 
     for v in result.violations:
         print(v.format())

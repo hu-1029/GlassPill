@@ -63,6 +63,7 @@
     "base/config": ["base/core", "base/os", "base/log"],
     "base/pe": ["base/core", "base/os", "base/log"],
     "base/i18n": ["base/core", "base/log"],
+    "base/math": [],
 
     "contracts/ids": ["base/core"],
     "contracts/settings": ["base/core", "base/config", "contracts/ids"],
@@ -82,14 +83,40 @@
     "services/autostart": ["base/*", "contracts/*"],
     "services/updater": ["base/*", "contracts/*"],
     "services/licensing": ["base/*", "contracts/*"],
+    "services/profile": ["base/*", "contracts/*"],
+    "services/displays": ["base/*", "contracts/*"],
+    "services/activity": ["base/*", "contracts/*"],
+    "services/session": ["base/*", "contracts/*"],
+    "services/catalog": ["base/*", "contracts/*"],
+    "services/desktop_icons": ["base/*", "contracts/*"],
+    "services/dock": ["base/*", "contracts/*"],
+    "services/zones": ["base/*", "contracts/*"],
+    "services/widgets": ["base/*", "contracts/*"],
+    "services/wallpaper": ["base/*", "contracts/*"],
+    "services/themes": ["base/*", "contracts/*"],
 
     "ui/framework": ["base/*"],
+    "ui/desktop": ["ui/framework", "base/*"],
 
-    "features/*": ["engine/*", "contracts/*", "base/*"],
+    "features/_template": [],
+    "features/context_menu": [],
+    "features/start_menu": [],
+    "features/explorer_ui": [],
+    "features/taskbar_classic": [],
+    "features/taskbar_transparency": ["engine/*", "contracts/*", "base/*"],
 
-    "apps/loader": ["features/*", "engine/*", "services/registration", "contracts/*", "base/*"],
+    "apps/loader": ["features/taskbar_transparency", "engine/*", "services/registration", "contracts/*", "base/*"],
     "apps/host": ["services/*", "contracts/*", "base/*"],
-    "apps/settings": ["ui/*", "services/*", "contracts/*", "base/*"]
+    "apps/settings": ["ui/framework", "services/*", "contracts/*", "base/*"],
+    "apps/desktop": ["ui/desktop", "ui/framework", "services/*", "contracts/*", "base/*"]
+  },
+  "pure_modules": {
+    "base/math": ["algorithm", "array", "bit", "cassert", "cmath", "concepts", "cstddef", "cstdint", "limits", "numbers", "numeric", "span", "type_traits", "utility"]
+  },
+  "explorer": {
+    "modules": ["apps/loader", "engine/*", "features/*", "services/registration", "contracts/*", "base/*"],
+    "network_headers": ["winhttp.h", "wininet.h", "winineti.h", "winsock.h", "winsock2.h", "ws2tcpip.h", "mswsock.h", "urlmon.h", "winrt/windows.networking", "winrt/windows.web.http"],
+    "network_libraries": ["winhttp", "wininet", "ws2_32", "wsock32", "mswsock", "urlmon"]
   },
   "third_party_owners": {
     "detours/": ["src/engine/hook/src"],
@@ -98,6 +125,14 @@
     "winrt/Windows.UI.Xaml": ["src/engine/xaml/src", "src/apps/loader/src"],
     "d2d1": ["src/ui/framework/src"],
     "dwrite": ["src/ui/framework/src"]
+  },
+  "library_headers": {
+    "winhttp": "winhttp.h",
+    "dbghelp": "dbghelp.h",
+    "detours": "detours/",
+    "${detours_library}": "detours/",
+    "d2d1": "d2d1",
+    "dwrite": "dwrite"
   },
   "exempt": [
     "tools/**",
