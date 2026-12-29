@@ -32,6 +32,8 @@ TEST(ShellMonitorTest, BindOnlyMatchingSourceAndGeneration)
     current.rcMonitor = {-800, 0, 0, 600};
     current.rcWork = {-800, 0, 0, 560};
     (void)wcscpy_s(current.szDevice, L"left");
+    current.szDevice[CCHDEVICENAME - 1] = L'!';
+    ASSERT_EQ(ValidateDisplays(s), S_OK);
     MonitorInfo pending{nullptr, current.rcMonitor, current.rcWork, 144, false, s.epoch};
     auto binding = ResolvePublishedBinding(pending, current, s);
     ASSERT_TRUE(binding);
@@ -47,6 +49,8 @@ TEST(ShellMonitorTest, BindOnlyMatchingSourceAndGeneration)
     EXPECT_EQ(binding.Value().key, 0U);
     EXPECT_TRUE(binding.Value().needsRebind);
     (void)wcscpy_s(current.szDevice, L"NEW");
+    EXPECT_EQ(ResolvePublishedBinding(pending, current, s).Error(), kDisplayStale);
+    std::wmemset(current.szDevice, L'X', CCHDEVICENAME);
     EXPECT_EQ(ResolvePublishedBinding(pending, current, s).Error(), kDisplayStale);
 }
 

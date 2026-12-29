@@ -3,6 +3,7 @@
 
 #include "display_binding.h"
 
+#include <cwchar>
 #include <shellscalingapi.h>
 
 namespace gp::engine::shell
@@ -24,6 +25,9 @@ HRESULT ReadPublished(DisplaySnapshot& snapshot) noexcept
 
 const DisplayTarget* Match(const DisplaySnapshot& snapshot, const MONITORINFOEXW& info) noexcept
 {
+    // 调试 CRT 可在终止符之后填充非零字节，不能用缓冲区末字判断字符串是否结束。
+    if (!std::wmemchr(info.szDevice, L'\0', CCHDEVICENAME))
+        return nullptr;
     const auto rect = [](RECT r) { return DisplayRect{r.left, r.top, r.right, r.bottom}; };
     for (uint32_t i = 0; i < snapshot.count; ++i)
     {
@@ -108,7 +112,7 @@ gp::Result<DisplayBinding> ResolveBinding(const MonitorInfo& pending) noexcept
 gp::Result<DisplayBinding> detail::ResolvePublishedBinding(const MonitorInfo& pending, const MONITORINFOEXW& info,
                                                            const DisplaySnapshot& snapshot) noexcept
 {
-    if (pending.epoch != snapshot.epoch || ValidateDisplays(snapshot) != S_OK || info.szDevice[31])
+    if (pending.epoch != snapshot.epoch || ValidateDisplays(snapshot) != S_OK)
         return gp::Fail(kDisplayStale);
     const auto* target = Match(snapshot, info);
     if (!target || pending.dpi != target->dpi || !EqualRect(&pending.rect, &info.rcMonitor) ||

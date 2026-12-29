@@ -94,7 +94,7 @@ BOOL CALLBACK Collect(HMONITOR handle, HDC, LPRECT, LPARAM param) noexcept
     item.bounds = Pixels(info.rcMonitor);
     item.work = Pixels(info.rcWork);
     item.primary = info.dwFlags & MONITORINFOF_PRIMARY;
-    if (info.szDevice[31])
+    if (!std::wmemchr(info.szDevice, L'\0', CCHDEVICENAME))
     {
         surfaces.status = HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
         return FALSE;
@@ -144,6 +144,8 @@ HRESULT Sample(DisplaySnapshot& result)
     {
         DISPLAYCONFIG_SOURCE_DEVICE_NAME source{};
         RETURN_IF_FAILED(DeviceName(source, DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, path.sourceInfo));
+        if (!std::wmemchr(source.viewGdiDeviceName, L'\0', CCHDEVICENAME))
+            return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
         size_t index = 0;
         while (index < surfaces.count && _wcsicmp(surfaces.items[index].source, source.viewGdiDeviceName) != 0)
             ++index;
