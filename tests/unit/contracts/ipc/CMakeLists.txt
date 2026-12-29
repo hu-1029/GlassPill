@@ -4,6 +4,7 @@ gp_add_test(
     NAME contracts_ipc
     SOURCES
         ipc_test.cpp
+        profile_protocol_test.cpp
     DEPS
         gp::contracts_ipc
 )
