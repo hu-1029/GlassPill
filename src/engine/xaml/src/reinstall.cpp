@@ -1,6 +1,5 @@
 #include "reinstall.h"
 
-#include <gp/base/core/scope.h>
 #include <gp/base/core/strings.h>
 #include <gp/base/log/log.h>
 #include <gp/base/os/module.h>
@@ -15,16 +14,19 @@
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.System.h>
+#include <winrt/Windows.UI.Core.h>
 #include <winrt/Windows.UI.Xaml.Hosting.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.Xaml.h>
 
 #include <algorithm>
 #include <atomic>
+#include <mutex>
 #include <roapi.h>
 #include <tlhelp32.h>
 #include <vector>
 #include <winstring.h>
+#include <xamlom.h>
 
 namespace gp::engine::xaml::detail
 {
@@ -36,6 +38,8 @@ using Island = x::Hosting::DesktopWindowXamlSource;
 thread_local std::vector<winrt::weak_ref<Island>> islands;
 using Roots = winrt::Windows::Foundation::Collections::IVectorView<x::XamlRoot>;
 using Queue = winrt::Windows::System::DispatcherQueue;
+std::mutex queueMutex;
+std::vector<winrt::weak_ref<Queue>> knownQueues;
 
 // 仅接受与已核对的系统符号完全一致的接口实现。未识别的系统上不调用私有方法。
 struct __declspec(uuid("91BE536B-9599-428B-9A72-0618F28019E8")) ThreadFactory : ::IInspectable
@@ -148,74 +152,6 @@ HRESULT Replay(const std::shared_ptr<TreeSession>& session)
     return remaining == 4096 ? HRESULT_FROM_WIN32(ERROR_NOT_FOUND) : S_OK;
 }
 
-// 仅在本进程窗口线程领取其队列，消息不携带地址。临时回调不遍历树、不跨线程等待。
-struct Request
-{
-    HWND window;
-    std::weak_ptr<TreeSession> session;
-    std::atomic<bool> queued{false};
-};
-std::atomic<std::shared_ptr<Request>> pending;
-
-LRESULT CALLBACK Receive(int code, WPARAM wp, LPARAM lp) noexcept
-{
-    if (code == HC_ACTION && lp)
-    {
-        const auto* message = reinterpret_cast<const CWPSTRUCT*>(lp);
-        if (message->message == WM_NULL)
-        {
-            const auto current = pending.load();
-            if (current && current->window == message->hwnd && !current->queued.exchange(true))
-            {
-                const auto queueResult = safety::GuardedCall("xaml.local.queue", [&] {
-                    const auto queue = Queue::GetForCurrentThread();
-                    if (!queue || !queue.TryEnqueue([weak = current->session]() noexcept {
-                            if (const auto session = weak.lock(); session && !session->Closed())
-                            {
-                                const HRESULT hr =
-                                    safety::GuardedCall("xaml.local.read", [&] { return Replay(session); });
-                                session->MarkAdvised(hr);
-                                if (FAILED(hr))
-                                    GP_LOG_WARN("xaml", "local replay failed: 0x{:08X}", static_cast<DWORD>(hr));
-                            }
-                        }))
-                        current->queued = false;
-                });
-                if (FAILED(queueResult))
-                    current->queued = false;
-            }
-        }
-    }
-    return ::CallNextHookEx(nullptr, code, wp, lp);
-}
-
-bool Dispatch(HWND hwnd, const std::shared_ptr<TreeSession>& session)
-{
-    DWORD owner{};
-    const auto thread = ::GetWindowThreadProcessId(hwnd, &owner);
-    if (!thread || owner != ::GetCurrentProcessId())
-        return false;
-    const auto request = std::make_shared<Request>();
-    request->window = hwnd;
-    request->session = session;
-    std::shared_ptr<Request> empty;
-    if (!pending.compare_exchange_strong(empty, request))
-        return false;
-    GP_SCOPE_EXIT
-    {
-        pending.store(nullptr);
-    };
-    const auto hook = ::SetWindowsHookExW(WH_CALLWNDPROC, Receive, nullptr, thread);
-    if (!hook)
-        return false;
-    GP_SCOPE_EXIT
-    {
-        ::UnhookWindowsHookEx(hook);
-    };
-    DWORD_PTR result{};
-    (void)::SendMessageTimeoutW(hwnd, WM_NULL, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 100, &result);
-    return request->queued.load();
-}
 } // namespace
 
 void RememberIsland(::IInspectable* target) noexcept
@@ -225,6 +161,14 @@ void RememberIsland(::IInspectable* target) noexcept
         winrt::copy_from_abi(object, target);
         if (auto island = object.try_as<Island>())
         {
+            if (const auto queue = Queue::GetForCurrentThread())
+            {
+                const std::lock_guard lock(queueMutex);
+                std::erase_if(knownQueues, [](const auto& weak) { return !weak.get(); });
+                if (knownQueues.size() < 16 && std::none_of(knownQueues.begin(), knownQueues.end(),
+                                                            [&](const auto& weak) { return weak.get() == queue; }))
+                    knownQueues.push_back(winrt::make_weak(queue));
+            }
             std::erase_if(islands, [](const auto& weak) { return !weak.get(); });
             if (islands.size() < 32 &&
                 std::none_of(islands.begin(), islands.end(), [&](const auto& weak) { return weak.get() == island; }))
@@ -259,15 +203,52 @@ bool NeedsLocalReplay() noexcept
     return false;
 }
 
-HRESULT ReplayCurrentRoots(const std::shared_ptr<TreeSession>& session) noexcept
+HRESULT ReplayCurrentRoots(const std::shared_ptr<TreeSession>& session, IXamlDiagnostics* diagnostics) noexcept
 {
     return safety::GuardedCall("xaml.reinstall", [&]() -> HRESULT {
-        const HWND bar = ::FindWindowW(L"Shell_TrayWnd", nullptr);
-        RETURN_HR_IF(E_HANDLE, !bar);
-        const HWND bridge =
-            ::FindWindowExW(bar, nullptr, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr);
-        RETURN_HR_IF(E_FAIL, !Dispatch(bridge ? bridge : bar, session));
-        return S_OK;
+        // 只用 XAML 自身的调度器。回调不延长会话寿命，卸载后排队的旧请求直接丢弃。
+        const auto replay = [weak = std::weak_ptr<TreeSession>(session)]() noexcept {
+            if (const auto active = weak.lock(); active && !active->Closed())
+            {
+                const auto hr = safety::GuardedCall("xaml.local.read", [&] { return Replay(active); });
+                active->MarkAdvised(hr);
+                if (FAILED(hr))
+                {
+                    GP_LOG_WARN("xaml", "local replay failed: thread={} hr=0x{:08X}", ::GetCurrentThreadId(),
+                                static_cast<DWORD>(hr));
+                }
+            }
+        };
+        std::vector<winrt::weak_ref<Queue>> queues;
+        {
+            const std::lock_guard lock(queueMutex);
+            queues = knownQueues;
+        }
+        bool queued = false;
+        for (const auto& weak : queues)
+        {
+            (void)safety::GuardedCall("xaml.local.queue", [&] {
+                if (const auto queue = weak.get())
+                    queued |= queue.TryEnqueue(replay);
+            });
+        }
+        if (queued)
+            return S_OK;
+
+        // 旧客户端没有保存队列。兼容系统诊断接口返回的两种调度器，不向窗口发送同步消息。
+        winrt::Windows::Foundation::IInspectable dispatcher{nullptr};
+        RETURN_IF_FAILED(diagnostics->GetDispatcher(reinterpret_cast<::IInspectable**>(winrt::put_abi(dispatcher))));
+        if (const auto queue = dispatcher.try_as<Queue>())
+        {
+            return queue.TryEnqueue(replay) ? S_OK : RO_E_CLOSED;
+        }
+        namespace core = winrt::Windows::UI::Core;
+        if (const auto coreDispatcher = dispatcher.try_as<core::CoreDispatcher>())
+        {
+            (void)coreDispatcher.RunAsync(core::CoreDispatcherPriority::Normal, replay);
+            return S_OK;
+        }
+        return E_NOINTERFACE;
     });
 }
 } // namespace gp::engine::xaml::detail

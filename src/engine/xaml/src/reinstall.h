@@ -6,6 +6,8 @@
 #include <memory>
 #include <string_view>
 
+struct IXamlDiagnostics;
+
 namespace gp::engine::xaml::detail
 {
 class TreeSession;
@@ -14,5 +16,5 @@ class TreeSession;
 [[nodiscard]] bool IsLoaderImage(std::wstring_view name) noexcept;
 [[nodiscard]] bool NeedsLocalReplay() noexcept;
 void RememberIsland(::IInspectable* target) noexcept;
-HRESULT ReplayCurrentRoots(const std::shared_ptr<TreeSession>& session) noexcept;
+HRESULT ReplayCurrentRoots(const std::shared_ptr<TreeSession>& session, IXamlDiagnostics* diagnostics) noexcept;
 } // namespace gp::engine::xaml::detail

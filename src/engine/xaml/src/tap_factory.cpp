@@ -79,7 +79,9 @@ HRESULT Listen(const std::shared_ptr<TreeSession>& session, IVisualTreeServiceCa
     if (adviseHr == HRESULT_FROM_WIN32(ERROR_ALREADY_INITIALIZED) && reinstall)
     {
         // 卸载时已经撤销订阅，系统再枚举全桌面可能在其他 UI 线程上终止 Explorer。
-        const HRESULT result = ReplayCurrentRoots(session);
+        winrt::com_ptr<IXamlDiagnostics> diagnostics;
+        const HRESULT resolve = site->reference->Resolve(__uuidof(IXamlDiagnostics), diagnostics.put_void());
+        const HRESULT result = FAILED(resolve) ? resolve : ReplayCurrentRoots(session, diagnostics.get());
         GP_LOG_INFO("xaml", "reinstall without system enumeration: 0x{:08X}", static_cast<DWORD>(result));
         if (FAILED(result))
             session->MarkAdvised(result);
