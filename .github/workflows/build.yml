@@ -531,11 +531,19 @@ jobs:
           path: testkit/
           if-no-files-found: error
 
-      - name: 上传符号文件 (PDB)
+      - name: 加密归档调试符号
+        if: vars.GP_SYMBOL_RECIPIENT != ''
+        env:
+          GP_SYMBOL_RECIPIENT: ${{ vars.GP_SYMBOL_RECIPIENT }}
+          PRESET: ${{ matrix.preset }}
+        run: python scripts/release/archive_symbols.py $env:PRESET
+      - name: 上传加密符号包
+        if: vars.GP_SYMBOL_RECIPIENT != ''
         uses: actions/upload-artifact@v4
         with:
           name: GlassPill-${{ matrix.preset }}-symbols
-          path: build/${{ matrix.preset }}/bin/**/*.pdb
+          path: build/symbols/
+          compression-level: 0
           if-no-files-found: error
 
   integration:

@@ -2,7 +2,6 @@
 
 #include <gp/base/i18n/i18n.h>
 #include <gp/base/log/log.h>
-#include <gp/base/os/registry.h>
 
 #include "resource.h"
 
@@ -34,18 +33,6 @@ constexpr UINT kMenuReload = 1003U;
 constexpr UINT kMenuExportDiagnostics = 1004U;
 constexpr UINT kMenuAbout = 1005U;
 constexpr UINT kMenuQuit = 1006U;
-
-bool IsSystemTaskbarLightTheme() noexcept
-{
-    const auto keyRes = gp::base::os::RegKey::Open(
-        HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", KEY_READ);
-    if (keyRes.Failed())
-    {
-        return false;
-    }
-    const auto valueRes = keyRes.Value().ReadDword(L"SystemUsesLightTheme");
-    return valueRes.Ok() && valueRes.Value() != 0U;
-}
 
 template <size_t N> void CopyText(wchar_t (&dest)[N], std::wstring_view text) noexcept
 {
@@ -122,45 +109,22 @@ void TrayIcon::FlushPendingIcon() noexcept
     m_addPending = false;
     LARGE_INTEGER begin{}, loaded{}, end{};
     ::QueryPerformanceCounter(&begin);
-    (void)ReloadThemeIconHandle();
+    const int width = ::GetSystemMetrics(SM_CXSMICON);
+    const int height = ::GetSystemMetrics(SM_CYSMICON);
+    m_icon.reset(static_cast<HICON>(
+        ::LoadImageW(m_instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, width, height, LR_DEFAULTCOLOR)));
     ::QueryPerformanceCounter(&loaded);
-    const bool added = AddIcon();
+    const bool added = m_icon && AddIcon();
     ::QueryPerformanceCounter(&end);
     GP_LOG_INFO("boot", "host={} event=TrayIconAdd qpc={} loaded={} end={} added={}", ::GetCurrentProcessId(),
                 begin.QuadPart, loaded.QuadPart, end.QuadPart, added);
     if (!added)
     {
-        GP_LOG_WARN("host", "Shell_NotifyIconW(NIM_ADD) failed; will retry on TaskbarCreated");
+        GP_LOG_WARN("host", "failed to load or add tray icon; will retry on TaskbarCreated");
     }
 }
 
-void TrayIcon::RefreshThemeIcon() noexcept
-{
-    if (!ReloadThemeIconHandle() || !m_added || m_hwnd == nullptr)
-    {
-        return;
-    }
-
-    NOTIFYICONDATAW nid = {};
-    nid.cbSize = sizeof(nid);
-    nid.hWnd = m_hwnd;
-    nid.uFlags = NIF_ICON | (m_useGuid ? NIF_GUID : 0U);
-    if (m_useGuid)
-    {
-        nid.guidItem = kTrayIconGuid;
-    }
-    else
-    {
-        nid.uID = kFallbackTrayIconId;
-    }
-    nid.hIcon = m_icon.get();
-    if (::Shell_NotifyIconW(NIM_MODIFY, &nid) == FALSE)
-    {
-        GP_LOG_WARN("host", "failed to update tray icon on theme change");
-    }
-}
-
-void TrayIcon::SetTooltipKey(std::string_view key, bool safeMode) noexcept
+void TrayIcon::SetTooltipKey(std::string_view key) noexcept
 {
     try
     {
@@ -171,12 +135,6 @@ void TrayIcon::SetTooltipKey(std::string_view key, bool safeMode) noexcept
         return;
     }
 
-    if (m_safeMode != safeMode)
-    {
-        m_safeMode = safeMode;
-        if (m_added)
-            RefreshThemeIcon();
-    }
     RefreshTooltip();
 }
 
@@ -185,8 +143,7 @@ void TrayIcon::SetEffectsPaused(bool paused) noexcept
     if (m_effectsPaused == paused)
         return;
     m_effectsPaused = paused;
-    if (m_added && !m_safeMode)
-        RefreshThemeIcon();
+    RefreshTooltip();
 }
 
 void TrayIcon::RefreshTooltip() noexcept
@@ -208,7 +165,7 @@ void TrayIcon::RefreshTooltip() noexcept
     {
         nid.uID = kFallbackTrayIconId;
     }
-    CopyText(nid.szTip, base::i18n::GetString(m_tooltipKey));
+    CopyText(nid.szTip, base::i18n::GetString(CurrentTooltipKey()));
     (void)::Shell_NotifyIconW(NIM_MODIFY, &nid);
 }
 
@@ -281,7 +238,7 @@ bool TrayIcon::AddIcon() noexcept
         nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP | (withGuid ? NIF_GUID : 0U);
         nid.uCallbackMessage = m_callbackMessage;
         nid.hIcon = m_icon.get();
-        CopyText(nid.szTip, base::i18n::GetString(m_tooltipKey));
+        CopyText(nid.szTip, base::i18n::GetString(CurrentTooltipKey()));
         if (withGuid)
         {
             nid.guidItem = kTrayIconGuid;
@@ -309,32 +266,6 @@ bool TrayIcon::AddIcon() noexcept
     }
     // 极少数开发目录移动场景下固定 GUID 可能绑定旧路径，回退到传统 uID 避免托盘不可见。
     return tryAdd(false);
-}
-
-bool TrayIcon::ReloadThemeIconHandle() noexcept
-{
-    if (m_instance == nullptr)
-    {
-        return false;
-    }
-
-    // 浅色任务栏选用深色图标、深色任务栏选用浅色图标，确保清晰可见。
-    const bool darkInk = IsSystemTaskbarLightTheme();
-    UINT iconResource = darkInk ? IDI_TRAY_DARK : IDI_TRAY_LIGHT;
-    if (m_safeMode)
-        iconResource = darkInk ? IDI_TRAY_DARK_SAFE : IDI_TRAY_LIGHT_SAFE;
-    else if (m_effectsPaused)
-        iconResource = darkInk ? IDI_TRAY_DARK_PAUSED : IDI_TRAY_LIGHT_PAUSED;
-    const int iconWidth = ::GetSystemMetrics(SM_CXSMICON);
-    const int iconHeight = ::GetSystemMetrics(SM_CYSMICON);
-    HICON loaded = static_cast<HICON>(
-        ::LoadImageW(m_instance, MAKEINTRESOURCEW(iconResource), IMAGE_ICON, iconWidth, iconHeight, LR_DEFAULTCOLOR));
-    if (loaded == nullptr)
-    {
-        return false;
-    }
-    m_icon.reset(loaded);
-    return true;
 }
 
 void TrayIcon::ShowContextMenu(POINT anchor) noexcept

@@ -10,7 +10,7 @@ GlassPill 采用 [GNU 通用公共许可证第 3 版](LICENSE)，仅适用第 3 
 
 ## 状态
 
-**v1.0 就绪** · [v1.0.0 发布说明](docs/releases/v1.0.0.md) · [发布检查单](docs/releases/release-checklist.md)
+**v1.0.1** · [发布说明](docs/releases/v1.0.1.md) · [发布检查单](docs/releases/release-checklist.md)
 
 正式安装包公开后可在[发布页](https://github.com/hu-1029/GlassPill/releases)下载。实机测试范围与待复验项目见[任务栏验收记录](docs/testing/taskbar_transparency.md)和[性能报告](docs/testing/performance-report.md)。
 

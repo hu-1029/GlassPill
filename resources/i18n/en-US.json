@@ -9,6 +9,7 @@
   "host.tooltip.not_loaded": "GlassPill · Engine Not Loaded",
   "host.tooltip.starting": "GlassPill · Engine Starting",
   "host.tooltip.running": "GlassPill · Engine Running",
+  "host.tooltip.paused": "GlassPill · Effects Paused",
   "host.tooltip.degraded": "GlassPill · Partially Unavailable",
   "host.tooltip.safe_mode": "GlassPill · Safe Mode",
   "host.tooltip.stopping": "GlassPill · Engine Stopping",

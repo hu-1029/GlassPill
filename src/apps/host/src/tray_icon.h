@@ -1,6 +1,6 @@
 #pragma once
 
-// 宿主系统托盘图标与右键菜单管理：NOTIFYICON_VERSION_4、固定 GUID、深浅色主题自适应与 TaskbarCreated 恢复。
+// 宿主系统托盘图标与右键菜单管理：NOTIFYICON_VERSION_4、固定 GUID、TaskbarCreated 恢复。
 
 #include <gp/base/core/noncopyable.h>
 #include <gp/base/core/win32.h>
@@ -45,12 +45,16 @@ class TrayIcon : private gp::base::core::NonCopyable
     void OnTaskbarCreated() noexcept;
     void FlushPendingIcon() noexcept;
 
-    /// 主题切换后重新检测 SystemUsesLightTheme 并刷新深浅色图标。
-    void RefreshThemeIcon() noexcept;
-
     /// 保留当前状态的词条键，切换语言时无需重新查询引擎。
-    void SetTooltipKey(std::string_view key, bool safeMode = false) noexcept;
+    void SetTooltipKey(std::string_view key) noexcept;
     void RefreshTooltip() noexcept;
+    [[nodiscard]] std::string_view CurrentTooltipKey() const noexcept
+    {
+        // 暂停只替代正常运行提示，安全模式、故障和断连等信息优先。
+        if (m_effectsPaused && m_tooltipKey == "host.tooltip.running")
+            return "host.tooltip.paused";
+        return m_tooltipKey;
+    }
 
     /// 同步菜单勾选状态，不向引擎发送命令。
     void SetEffectsPaused(bool paused) noexcept;
@@ -67,7 +71,6 @@ class TrayIcon : private gp::base::core::NonCopyable
 
   private:
     [[nodiscard]] bool AddIcon() noexcept;
-    [[nodiscard]] bool ReloadThemeIconHandle() noexcept;
     void ShowContextMenu(POINT anchor) noexcept;
 
     HINSTANCE m_instance = nullptr;
@@ -77,7 +80,6 @@ class TrayIcon : private gp::base::core::NonCopyable
     bool m_addPending = false;
     bool m_useGuid = true;
     bool m_effectsPaused = false;
-    bool m_safeMode = false;
     std::string m_tooltipKey = "host.dialog.title";
     wil::unique_hicon m_icon;
     TrayIconCallbacks m_callbacks;

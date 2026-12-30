@@ -6,10 +6,20 @@
 
 1. 在 Actions → Release → Run workflow 选择受信任的提交所在分支，输入 `1.0.0`，保留默认的 `dry_run=true`。演练强制使用 `none`，只上传 Actions 产物，不建标签或草稿。
 2. [GitHub 要求手动入口先存在于默认分支](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onworkflow_dispatch)。首次合并前可执行 `gh workflow run build.yml --ref <分支> -f release_dry_run=1.0.0`。此入口只读，调用该分支的同一个 release.yml，不传递签名凭据。
-3. 下载最终的 `GlassPill-v1.0.0-unsigned`，解压后在 Git Bash 运行 `sha256sum --strict -c SHA256SUMS.txt`。用户通过标准 MSI 安装。x64 和 ARM64 各有一个 MSI 和一个调试符号 ZIP，另附完整对应源码包，校验清单共五项。符号包保留该架构 bin 内全部完整 PDB，包括安装辅助 DLL 的符号。Win11 实机校准工具包仅供内部测试，不加入 Release。发布前审查 PDB 中的路径等调试信息。
+3. 在打包任务摘要预览发布页，检查顶部两个安装包链接，在检查任务摘要核对签名状态。按四段版本下载产物，例如 `GlassPill-v1.0.0.123`，解压后在 Git Bash 运行 `sha256sum --strict -c SHA256SUMS.txt`。清单只列 x64 和 ARM64 安装包及完整对应源码包。实机校准工具和调试符号不加入发布页。
 4. 正式发布前限制可创建 `v*` 标签的人员并审查工作流变更。推送对应标签（如 `git push origin v1.0.0`）或关闭演练手动运行。手动运行时确认同名标签不存在或指向同一提交。仅最后的草稿任务有仓库内容写权限。核对草稿提交、附件、签名、校验和后再人工发布。已有同版本发布时先检查，流程不覆盖旧附件。
 
-默认不配置证书。仓库 Settings → Secrets and variables → Actions 的 **Variables** 中 `GP_SIGN_MODE` 未设或为 `none` 时，安装包和符号包文件名带有 `-unsigned`，草稿标题标明“未签名”。其他云端模式缺配置或签名、时间戳、验签失败都会中断。只在 **Secrets** 填写下文的云端参数，禁止把凭据写入 YAML、命令历史、日志或源码。正式对外发布前核对发布者和证书链。
+默认不配置证书。仓库 Settings → Secrets and variables → Actions 的 **Variables** 中 `GP_SIGN_MODE` 未设或为 `none` 时，跳过签名。发布标题统一为 `GlassPill v主.次.修订`，安装包统一为 `GlassPill-四段版本-架构.msi`。请以签名验证结果确认文件的实际签名状态。其他云端模式缺配置或签名、时间戳、验签失败都会中断。只在 **Secrets** 填写下文的云端参数，禁止把凭据写入 YAML、命令历史、日志或源码。正式对外发布前核对发布者和证书链。
+
+## 调试符号归档
+
+公开仓库的工作流产物可供有读取权限的登录用户下载。构建机用仓库变量 `GP_SYMBOL_RECIPIENT` 中的单个 ASCII 格式 OpenPGP 公钥加密每个架构的 PDB 和构建记录。仅上传密文与独立校验清单，发布构建缺公钥会中止，日常构建缺公钥时不上传符号。归档密钥独立于代码签名。私钥只保留在维护者机器上，务必离线备份，切换公钥后保留旧私钥。
+
+发布流水线的加密归档保留 90 天。请在到期前在维护机运行下列命令，参数为发布工作流网址末尾的运行编号。脚本需要 GitHub CLI 和 GnuPG，从 `%LOCALAPPDATA%\GlassPill-ReleaseArchive\gnupg` 读取密钥，在同级的 `run-运行编号` 目录保存密文、摘要与解密后的 ZIP，校验提交、构建号和架构。不要把该目录提交到仓库。
+
+```powershell
+./scripts/release/save-symbols.ps1 -RunId <运行编号>
+```
 
 ## 启用稳定版自动更新
 

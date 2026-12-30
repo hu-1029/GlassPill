@@ -9,6 +9,7 @@
   "host.tooltip.not_loaded": "GlassPill · 引擎未加载",
   "host.tooltip.starting": "GlassPill · 引擎启动中",
   "host.tooltip.running": "GlassPill · 引擎运行中",
+  "host.tooltip.paused": "GlassPill · 已暂停美化",
   "host.tooltip.degraded": "GlassPill · 部分功能不可用",
   "host.tooltip.safe_mode": "GlassPill · 安全模式",
   "host.tooltip.stopping": "GlassPill · 引擎停止中",

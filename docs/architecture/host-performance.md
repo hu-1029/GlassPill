@@ -31,7 +31,7 @@
 | 内核对象 | 引擎状态通知事件 | `Local\GlassPill.EngineStatus.Event.v1`（自动重置 `NamedEvent`，`HostIpc::m_status`） | 仅当 `GlassLoader.dll` 通过 SeqLock 发布新引擎/功能状态后主动 `SetEvent` | `0` |
 | 窗口消息 | `TaskbarCreated` 广播 | 注册消息 `RegisterWindowMessageW(L"TaskbarCreated")`（隐藏顶层广播窗口） | 仅当 `explorer.exe` 启动或崩溃重启并重建任务栏时由系统广播 | `0` |
 | 窗口消息 | 跨实例命令消息 | 注册消息 `GlassPill.HostCommand.v1`（`HWND_MESSAGE` 命令窗口） | 仅当用户再次启动 `GlassPill.exe`（如 `/quit`、`/inject`、`/safe`）转发命令时 | `0` |
-| 窗口消息 | 主题变更广播 | `WM_SETTINGCHANGE`（过滤 `lParam == 0` 或 `ImmersiveColorSet`） | 仅当用户或系统切换深浅色主题时刷新托盘图标 | `0` |
+| 窗口消息 | 主题变更广播 | `WM_SETTINGCHANGE`（过滤 `lParam == 0` 或 `ImmersiveColorSet`） | 托盘固定使用应用图标，主题切换无需刷新 | `0` |
 | 窗口消息 | 托盘用户交互回调 | `WM_APP + 1`（`MessageWindow::kTrayCallbackMessage`） | 仅当用户点击、双击或右键托盘图标时 | `0` |
 | 窗口消息 | 会话结束 / 退出 | `WM_ENDSESSION`、`WM_CLOSE`、`WM_QUIT` | 仅当注销、关机或用户主动退出宿主时 | `0` |
 
