@@ -205,7 +205,9 @@ class Element
 enum class Orientation
 {
     Vertical,
-    Horizontal
+    Horizontal,
+    // 操作组优先横排，容不下时按原顺序纵排并重新测量。
+    Adaptive
 };
 
 class StackPanel final : public Element
@@ -219,6 +221,7 @@ class StackPanel final : public Element
 
   private:
     Orientation m_orientation;
+    bool m_stacked = false;
     float m_spacing;
 };
 

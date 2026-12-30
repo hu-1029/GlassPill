@@ -9,6 +9,7 @@
 #include <gp/contracts/settings/general.h>
 #include <gp/ui/framework/controls/settings_expander.h>
 #include <gp/ui/framework/i18n.h>
+#include <gp/ui/framework/metrics.h>
 #include <gp/version.h>
 
 #include "about/about_page.h"
@@ -117,6 +118,41 @@ TEST(SettingsAppTest, PageRegistryOrderAndSelfTestLayoutSucceed)
     EXPECT_EQ(shell.ActiveIndex(), 0U);
 
     shell.RunSelfTestLayout();
+}
+
+TEST(SettingsAppTest, AppearanceTokensReflowExistingPagesInBothLanguages)
+{
+    using namespace gp::ui::framework::metrics;
+    ConfigStore store(CreateMemoryBackend());
+    AppContext context;
+    context.configStore = &store;
+    context.interactive = false;
+    context.sharedStateName = UniqueObjectName(L"AbsentState");
+    context.statusEventName = UniqueObjectName(L"AbsentEvent");
+    for (const auto language : {LanguagePreference::ZhCN, LanguagePreference::EnUS})
+    {
+        ASSERT_EQ(I18n::Global().LoadFromResources(nullptr, language), S_OK);
+        SettingsShell shell(CreateDefaultPages(context));
+        ASSERT_EQ(shell.PageCount(), 4U);
+        ASSERT_EQ(shell.Children().size(), 2U);
+        for (size_t i = 0; i < shell.PageCount(); ++i)
+        {
+            shell.ActivatePage(i);
+            for (const float width : {1360.f, 1040.f, 800.f, 1360.f})
+            {
+                const TextScaleScope scale(width == 800 ? 2.25f : 1.f);
+                (void)shell.Measure({width, kPageHeight});
+                shell.Arrange({0, 0, width, kPageHeight});
+                EXPECT_EQ(shell.ActiveIndex(), i);
+                const auto nav = shell.Children()[0]->Bounds();
+                const auto body = shell.Children()[1]->Bounds();
+                EXPECT_LE(nav.x + nav.width, body.x);
+                EXPECT_FLOAT_EQ(body.x, Page(width).rail + Page(width).margin);
+                EXPECT_FLOAT_EQ(body.width, Page(width).content);
+                EXPECT_NEAR(width - body.x - body.width, Page(width).margin, 0.001f);
+            }
+        }
+    }
 }
 
 TEST(SettingsAppTest, UpdateViewsWorkOfflineInBothLanguages)

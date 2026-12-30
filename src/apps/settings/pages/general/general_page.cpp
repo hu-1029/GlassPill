@@ -410,7 +410,7 @@ void GeneralPage::BuildContent(Element& root)
     AddChildElement<TextBlock>(root, Tr("settings.general.safe_mode.title"), TextLevel::Subtitle);
     m_safeModeBar = &AddChildElement<InfoBar>(root, Severity::Info, L"");
     m_safeModeCard = &AddChildElement<SettingsCard>(root, L"\uE7BA", Tr("settings.general.safe_mode.title"));
-    auto& safeActions = AddChildElement<StackPanel>(*m_safeModeCard, Orientation::Horizontal, kGap);
+    auto& safeActions = AddChildElement<StackPanel>(*m_safeModeCard, Orientation::Adaptive, kGap);
     m_exitSafeModeButton = &AddChildElement<Button>(safeActions, Tr("settings.general.safe_mode.exit"));
     m_exitSafeModeButton->onClick = [this] { HandleExitSafeMode(); };
     m_restartExplorerButton =

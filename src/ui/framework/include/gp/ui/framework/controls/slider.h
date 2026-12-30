@@ -23,5 +23,6 @@ class Slider : public RangeControl
 
   private:
     bool m_dragging{};
+    float m_valueWidth{metrics::kValueWidth}, m_valueHeight{metrics::kCheck};
 };
 } // namespace gp::ui::framework

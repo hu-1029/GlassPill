@@ -152,7 +152,7 @@ void DiagnosticsPage::BuildContent(Element& root)
 {
     AddChildElement<TextBlock>(root, Tr("settings.diagnostics.title"), TextLevel::Title);
 
-    auto& actions = AddChildElement<StackPanel>(root, Orientation::Horizontal, kGap);
+    auto& actions = AddChildElement<StackPanel>(root, Orientation::Adaptive, kGap);
     auto& openLogsBtn = AddChildElement<Button>(actions, Tr("settings.common.open_logs"));
     openLogsBtn.onClick = [this] { HandleOpenLogs(); };
     auto& copyBtn = AddChildElement<Button>(actions, Tr("settings.diagnostics.copy_info"));
@@ -180,26 +180,26 @@ void DiagnosticsPage::BuildContent(Element& root)
 
     AddChildElement<TextBlock>(root, Tr("settings.diagnostics.subtitle_runtime"), TextLevel::Subtitle);
     auto& statusCard = AddChildElement<SettingsCard>(root, L"\uE9D9", Tr("settings.diagnostics.engine_status"));
-    m_engineStatusText = &AddChildElement<TextBlock>(statusCard, L"-", TextLevel::Body, false);
+    m_engineStatusText = &AddChildElement<TextBlock>(statusCard, L"-", TextLevel::Body, true, false);
 
     auto& loadPathCard = AddChildElement<SettingsCard>(root, L"\uE8B7", Tr("settings.diagnostics.load_path"));
-    m_loadPathText = &AddChildElement<TextBlock>(loadPathCard, L"-", TextLevel::Body, false);
+    m_loadPathText = &AddChildElement<TextBlock>(loadPathCard, L"-", TextLevel::Body, true, false);
 
     auto& versionCard = AddChildElement<SettingsCard>(root, L"\uE946", Tr("settings.diagnostics.version"));
-    m_engineVersionText = &AddChildElement<TextBlock>(versionCard, L"-", TextLevel::Body, false);
+    m_engineVersionText = &AddChildElement<TextBlock>(versionCard, L"-", TextLevel::Body, true, false);
 
     auto& lastErrorCard = AddChildElement<SettingsCard>(root, L"\uEA39", Tr("settings.diagnostics.last_error"));
-    m_lastErrorText = &AddChildElement<TextBlock>(lastErrorCard, L"-", TextLevel::Body, false);
+    m_lastErrorText = &AddChildElement<TextBlock>(lastErrorCard, L"-", TextLevel::Body, true, false);
 
     AddChildElement<TextBlock>(root, Tr("settings.diagnostics.subtitle_features"), TextLevel::Subtitle);
     m_featuresList = &AddChildElement<StackPanel>(root, Orientation::Vertical, kGap);
 
     AddChildElement<TextBlock>(root, Tr("settings.diagnostics.subtitle_environment"), TextLevel::Subtitle);
     auto& conflictsCard = AddChildElement<SettingsCard>(root, L"\uE7BA", Tr("settings.diagnostics.conflicts"));
-    m_conflictsText = &AddChildElement<TextBlock>(conflictsCard, L"-", TextLevel::Body, false);
+    m_conflictsText = &AddChildElement<TextBlock>(conflictsCard, L"-", TextLevel::Body, true, false);
 
     auto& sysVerCard = AddChildElement<SettingsCard>(root, L"\uE770", Tr("settings.diagnostics.system_version"));
-    m_systemVersionText = &AddChildElement<TextBlock>(sysVerCard, L"-", TextLevel::Body, false);
+    m_systemVersionText = &AddChildElement<TextBlock>(sysVerCard, L"-", TextLevel::Body, true, false);
 
     Refresh();
 }

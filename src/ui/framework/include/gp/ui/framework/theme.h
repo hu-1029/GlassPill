@@ -5,6 +5,11 @@ namespace gp::ui::framework
 {
 using Color = base::config::Color;
 
+struct ContrastColors
+{
+    Color window, text, highlight, highlightedText, disabled;
+};
+
 struct Theme
 {
     bool dark;
@@ -24,8 +29,13 @@ struct Theme
         Color fill, icon;
     };
     Status info, success, warning, error;
+    Color sidebar{}, selectedText{}, primary{}, primaryHover{}, primaryPressed{}, onPrimary{};
+    float textScale = 1;
+    bool highContrast = false;
+    bool animations = true;
 
     [[nodiscard]] static Theme Derive(bool dark, Color accent) noexcept;
+    [[nodiscard]] static Theme Appearance(bool dark, const ContrastColors* contrast = nullptr) noexcept;
     [[nodiscard]] static Theme FromSystem() noexcept;
 };
 } // namespace gp::ui::framework

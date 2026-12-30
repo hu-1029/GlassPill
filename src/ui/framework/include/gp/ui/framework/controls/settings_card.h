@@ -6,7 +6,7 @@
 
 namespace gp::ui::framework
 {
-// 卡片的唯一子项放在右侧，折叠卡片的唯一子项放在标题下方。
+// 操作区域宽度不足时移到文字下方。折叠卡片的子项始终位于标题下方。
 class SettingsCard : public Control
 {
   public:
@@ -44,5 +44,7 @@ class SettingsCard : public Control
     std::wstring m_icon, m_title, m_description;
     float m_headerHeight{metrics::kCard};
     float m_right{};
+    float m_titleHeight{}, m_detailHeight{}, m_labelWidth{};
+    bool m_stacked = false;
 };
 } // namespace gp::ui::framework

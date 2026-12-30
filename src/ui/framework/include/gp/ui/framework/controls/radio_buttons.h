@@ -24,6 +24,7 @@ class RadioButtons : public Control
         return m_selected;
     }
     HRESULT Select(size_t index);
+    [[nodiscard]] size_t RowAt(Point point) const noexcept;
     std::function<void(size_t)> onChanged;
     bool OnKey(const KeyEvent& event) override;
     bool OnMouse(const MouseEvent& event) override;
@@ -34,6 +35,7 @@ class RadioButtons : public Control
     void Invoke(const Point* point) override;
     Rect FocusRect() const noexcept override;
     Rect Row(size_t index) const noexcept;
+    float m_rowHeight{metrics::kRow};
     std::vector<Choice> m_items;
     size_t m_hot{};
     Animation m_indicator;

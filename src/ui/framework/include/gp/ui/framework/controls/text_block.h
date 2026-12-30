@@ -9,7 +9,8 @@ enum class TextLevel
     Title,
     Subtitle,
     Body,
-    Caption
+    Caption,
+    Brand
 };
 class TextBlock final : public Element
 {

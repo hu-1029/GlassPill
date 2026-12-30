@@ -48,6 +48,7 @@ class SettingsShell final : public ui::framework::Element
 
   private:
     std::vector<std::unique_ptr<IPage>> m_pages;
+    ui::framework::Element* m_brand = nullptr;
     ui::framework::NavigationView* m_nav = nullptr;
     ui::framework::Element* m_pagesHost = nullptr;
     size_t m_activeIndex = static_cast<size_t>(-1);

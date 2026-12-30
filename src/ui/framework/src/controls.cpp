@@ -101,10 +101,12 @@ void Control::OnRender(Canvas& canvas, const Theme& theme)
 TextBlock::TextBlock(std::wstring text, TextLevel level, bool wrap, bool ellipsis)
     : m_text(std::move(text)),
       m_style{level == TextLevel::Title      ? kTitle
+              : level == TextLevel::Brand    ? kBrand
               : level == TextLevel::Subtitle ? kSubtitle
               : level == TextLevel::Caption  ? kCaption
                                              : kBody,
-              false, wrap, ellipsis, level == TextLevel::Title || level == TextLevel::Subtitle},
+              false, wrap, ellipsis,
+              level == TextLevel::Title || level == TextLevel::Subtitle || level == TextLevel::Brand},
       m_secondary(level == TextLevel::Caption)
 {
     SetAccessibleName(m_text);
@@ -138,9 +140,11 @@ HyperlinkButton::HyperlinkButton(std::wstring text) : Button(std::move(text), Bu
 
 Size Button::OnMeasure(Size available)
 {
-    const auto width =
-        MeasureText(m_defaultName ? AccessibleName() : std::wstring_view(m_text), available, {kBody}).width;
-    return {std::min(available.width, std::max(kButtonMin, width + 2 * kPadding)), kButton};
+    const auto label =
+        MeasureText(m_defaultName ? AccessibleName() : std::wstring_view(m_text),
+                    {std::max(0.f, available.width - 2 * kGap), available.height}, {kButtonText, true, true, false});
+    return {std::min(available.width, std::max(kButtonMin, label.width + 2 * kPadding)),
+            std::max(kButton, label.height + 2 * kSmall)};
 }
 
 void Button::Invoke(const Point*)
@@ -154,12 +158,18 @@ void Button::Draw(Canvas& canvas, const Theme& theme)
     const bool accent = m_style == ButtonStyle::Accent;
     const bool link = m_style == ButtonStyle::Link;
     if (!link)
-        canvas.Rounded(Bounds(), kRadius, Surface(theme, accent), theme.cardBorder, kStroke);
+    {
+        const auto fill = accent && Enabled() ? (Pressed()   ? theme.primaryPressed
+                                                 : Hovered() ? theme.primaryHover
+                                                             : theme.primary)
+                                              : Surface(theme);
+        canvas.Rounded(Bounds(), kRadius, fill, theme.cardBorder, kStroke);
+    }
     else if (Hovered() || Pressed())
-        canvas.Rounded(Bounds(), kRadius, Pressed() ? theme.controlPressed : theme.selection);
-    const Color text = !Enabled() ? theme.disabledText : link ? theme.link : accent ? theme.onAccent : theme.text;
-    canvas.Label(m_defaultName ? AccessibleName() : std::wstring_view(m_text), Inset(Bounds(), kGap, 0), {kBody, true},
-                 text);
+        canvas.Rounded(Bounds(), kRadius, Pressed() ? theme.controlPressed : theme.controlHover);
+    const Color text = !Enabled() ? theme.disabledText : link ? theme.link : accent ? theme.onPrimary : theme.text;
+    canvas.Label(m_defaultName ? AccessibleName() : std::wstring_view(m_text), Inset(Bounds(), kGap, 0),
+                 {kButtonText, true, true, false}, text);
 }
 
 ToggleSwitch::ToggleSwitch(std::wstring label, bool checked)
@@ -191,26 +201,35 @@ bool ToggleSwitch::OnAdvance(float seconds)
 
 Size ToggleSwitch::OnMeasure(Size available)
 {
-    const float label = m_label.empty() ? 0 : MeasureText(m_label, available, {kBody}).width + kGap;
-    return {std::min(available.width, MarkWidth() + label + 2 * kSmall), kButton};
+    const float fixed = MarkWidth() + 2 * kSmall + (m_label.empty() ? 0 : kGap);
+    const auto label = m_label.empty()
+                           ? Size{}
+                           : MeasureText(m_label, {std::max(0.f, available.width - fixed), available.height},
+                                         {kBody, false, true, false});
+    return {std::min(available.width, fixed + label.width), std::max(kToggleHeight, label.height + 2 * kSmall)};
 }
 
 void ToggleSwitch::Draw(Canvas& canvas, const Theme& theme)
 {
     auto rect = Inset(Bounds(), kSmall, 0);
-    DrawMark(canvas, {rect.x, rect.y + (rect.height - kCheck) / 2, MarkWidth(), kCheck}, theme);
+    const float height = MarkWidth() == kTrack ? kTrackHeight : kCheck;
+    DrawMark(canvas, {rect.x, rect.y + (rect.height - height) / 2, MarkWidth(), height}, theme);
+    if (m_label.empty())
+        return;
     rect.x += MarkWidth() + kGap;
     rect.width -= MarkWidth() + kGap;
-    canvas.Label(m_label, rect, {kBody}, Enabled() ? theme.text : theme.disabledText);
+    constexpr TextStyle style{kBody, false, true, false};
+    const auto label = MeasureText(m_label, {std::max(0.f, rect.width), rect.height}, style);
+    canvas.Label(m_label, Center(rect, rect.width, label.height), style, Enabled() ? theme.text : theme.disabledText);
 }
 
 void ToggleSwitch::DrawMark(Canvas& canvas, Rect rect, const Theme& theme)
 {
-    canvas.Rounded(rect, kCheck / 2, Surface(theme, Checked()), Checked() ? theme.cardBorder : theme.controlBorder,
+    canvas.Rounded(rect, rect.height / 2, Surface(theme, Checked()), Checked() ? theme.cardBorder : theme.controlBorder,
                    kStroke);
     const float diameter = Pressed() ? kIcon : Hovered() ? kLargeThumb : kThumb;
-    const float center = rect.x + kCheck / 2 + (kTrack - kCheck) * m_thumb.Value();
-    canvas.Rounded({center - diameter / 2, rect.y + (kCheck - diameter) / 2, diameter, diameter}, diameter / 2,
+    const float center = rect.x + rect.height / 2 + (rect.width - rect.height) * m_thumb.Value();
+    canvas.Rounded({center - diameter / 2, rect.y + (rect.height - diameter) / 2, diameter, diameter}, diameter / 2,
                    !Enabled()  ? theme.disabledText
                    : Checked() ? theme.onAccent
                                : theme.textSecondary);

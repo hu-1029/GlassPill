@@ -76,16 +76,16 @@ void AboutPage::BuildContent(Element& root)
     }
 
     auto& versionCard = AddChildElement<SettingsCard>(root, L"\uE946", Tr("settings.about.version"));
-    AddChildElement<TextBlock>(versionCard, std::move(versionText), TextLevel::Body, false);
+    AddChildElement<TextBlock>(versionCard, std::move(versionText), TextLevel::Body, true, false);
 
     AddUpdatePanel(root, m_context);
 
     auto& commitCard = AddChildElement<SettingsCard>(root, L"\uE943", Tr("settings.about.commit"));
-    AddChildElement<TextBlock>(commitCard, base::core::Utf8ToWide(GP_GIT_COMMIT), TextLevel::Body, false);
+    AddChildElement<TextBlock>(commitCard, base::core::Utf8ToWide(GP_GIT_COMMIT), TextLevel::Body, true, false);
 
     // 官网和反馈链接占位
     AddChildElement<TextBlock>(root, Tr("settings.about.links"), TextLevel::Subtitle);
-    auto& linkRow = AddChildElement<StackPanel>(root, Orientation::Horizontal, kGap);
+    auto& linkRow = AddChildElement<StackPanel>(root, Orientation::Adaptive, kGap);
     auto& websiteLink = AddChildElement<HyperlinkButton>(linkRow, Tr("settings.about.website"));
     auto& feedbackLink = AddChildElement<HyperlinkButton>(linkRow, Tr("settings.about.feedback"));
 

@@ -9,6 +9,7 @@ class NavigationView final : public RadioButtons
     using RadioButtons::RadioButtons;
 
   protected:
+    Size OnMeasure(Size available) override;
     void Draw(Canvas& canvas, const Theme& theme) override;
     bool OnAdvance(float seconds) override
     {

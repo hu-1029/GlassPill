@@ -268,7 +268,7 @@ void TaskbarTransparencyPage::BuildContent(Element& root)
 
     auto& transitionCard = AddChildElement<SettingsCard>(root, L"\uE916", Tr("settings.taskbar.transition_ms.title"),
                                                          Tr("settings.taskbar.transition_ms.desc"));
-    m_transitionValue = &AddChildElement<TextBlock>(transitionCard, L"167 ms", TextLevel::Body, false);
+    m_transitionValue = &AddChildElement<TextBlock>(transitionCard, L"167 ms", TextLevel::Body, true, false);
     const double transMin = static_cast<double>(tt::kTransitionMsMin);
     const double transMax = static_cast<double>(tt::kTransitionMsMax);
     const double transDef = static_cast<double>(tt::kTransitionMs.defaultValue);
@@ -295,7 +295,7 @@ void TaskbarTransparencyPage::BuildContent(Element& root)
     };
 
     // 5. 底部：「恢复默认」按钮
-    auto& footer = AddChildElement<StackPanel>(root, Orientation::Horizontal, kGap);
+    auto& footer = AddChildElement<StackPanel>(root, Orientation::Adaptive, kGap);
     auto& resetButton = AddChildElement<Button>(footer, Tr("settings.taskbar.reset_defaults"));
     resetButton.onClick = [this] {
         CancelThrottleTimer();

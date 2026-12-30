@@ -69,7 +69,7 @@ class UpdatePanel final : public Element
     {
         auto& column = AddChildElement<StackPanel>(*this, Orientation::Vertical, kGap);
         m_card = &AddChildElement<SettingsCard>(column, L"\uE895", Tr("settings.update.title"));
-        auto& actions = AddChildElement<StackPanel>(*m_card, Orientation::Horizontal);
+        auto& actions = AddChildElement<StackPanel>(*m_card, Orientation::Adaptive);
         m_check = &AddChildElement<Button>(actions, Tr("settings.update.check"));
         m_download = &AddChildElement<Button>(actions, Tr("settings.update.download"), ButtonStyle::Accent);
         m_progress = &AddChildElement<ProgressBar>(column);

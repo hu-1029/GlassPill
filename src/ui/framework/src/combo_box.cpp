@@ -29,6 +29,7 @@ struct ComboBox::Popup
     HWND m_window{};
     Dpi m_dpi{};
     size_t m_first{}, m_rows{};
+    float m_rowHeight{kRow};
     Theme m_theme{};
     wil::com_ptr<ID2D1Factory> m_factory;
     wil::com_ptr<ID2D1DCRenderTarget> m_surface;
@@ -50,6 +51,7 @@ struct ComboBox::Popup
             THROW_IF_WIN32_BOOL_FALSE(::SetLayeredWindowAttributes(m_window, 0, 255, LWA_ALPHA));
         }
         m_theme = Theme::FromSystem();
+        m_rowHeight = std::max(kRow, m_owner.Bounds().height);
         m_dpi.value = ::GetDpiForWindow(parent);
         const auto anchor = m_owner.Bounds();
         POINT origin{m_dpi.ToPixels(anchor.x), m_dpi.ToPixels(anchor.y)};
@@ -61,9 +63,9 @@ struct ComboBox::Popup
         const LONG below = origin.y + m_dpi.ToPixels(anchor.height + kSmall);
         const LONG above = origin.y - m_dpi.ToPixels(kSmall);
         const LONG space = std::max(work.bottom - below, above - work.top);
-        const int fit = std::max(1, static_cast<int>((m_dpi.ToDip(space) - 2 * kSmall) / kRow));
+        const int fit = std::max(1, static_cast<int>((m_dpi.ToDip(space) - 2 * kSmall) / m_rowHeight));
         m_rows = std::min({m_owner.m_items.size(), static_cast<size_t>(kPopupRows), static_cast<size_t>(fit)});
-        const LONG height = m_dpi.ToPixels(kRow * static_cast<float>(m_rows) + 2 * kSmall);
+        const LONG height = m_dpi.ToPixels(m_rowHeight * static_cast<float>(m_rows) + 2 * kSmall);
         const LONG width = std::min<LONG>(work.right - work.left, m_dpi.ToPixels(std::max(kComboMin, anchor.width)));
         const LONG y = below + height <= work.bottom ? below : std::max(work.top, above - height);
         const LONG x = std::clamp(origin.x, work.left, work.right - width);
@@ -112,25 +114,26 @@ struct ComboBox::Popup
         wil::com_ptr<ID2D1SolidColorBrush> brush;
         THROW_IF_FAILED(target->CreateSolidColorBrush(color(m_theme.text), brush.put()));
         const auto width = m_dpi.ToDip(rect.right);
+        const TextScaleScope scale(m_theme.textScale);
         target->BeginDraw();
         target->Clear(color(m_theme.popup));
         for (size_t i = 0; i < m_rows; ++i)
         {
             const auto index = m_first + i;
-            const auto y = kSmall + kRow * static_cast<float>(i);
+            const auto y = kSmall + m_rowHeight * static_cast<float>(i);
             if (index == m_owner.Highlighted())
             {
                 brush->SetColor(color(m_theme.selection));
-                target->FillRoundedRectangle(D2D1::RoundedRect({kSmall, y, width - kSmall, y + kRow}, kRadius, kRadius),
-                                             brush.get());
+                target->FillRoundedRectangle(
+                    D2D1::RoundedRect({kSmall, y, width - kSmall, y + m_rowHeight}, kRadius, kRadius), brush.get());
             }
             if (index == m_owner.Selected())
             {
-                brush->SetColor(color(m_theme.accent));
-                target->FillRectangle({kSmall, y + kGap, kSmall + kIndicator, y + kRow - kGap}, brush.get());
+                brush->SetColor(color(index == m_owner.Highlighted() ? m_theme.selectedText : m_theme.accent));
+                target->FillRectangle({kSmall, y + kGap, kSmall + kIndicator, y + m_rowHeight - kGap}, brush.get());
             }
-            brush->SetColor(color(m_theme.text));
-            const auto label = LayoutText(m_owner.m_items[index], {width - 2 * kPadding, kRow}, {kBody});
+            brush->SetColor(color(index == m_owner.Highlighted() ? m_theme.selectedText : m_theme.text));
+            const auto label = LayoutText(m_owner.m_items[index], {width - 2 * kPadding, m_rowHeight}, {kBody});
             target->DrawTextLayout({kPadding, y}, label.get(), brush.get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
         THROW_IF_FAILED(target->EndDraw());
@@ -150,6 +153,11 @@ struct ComboBox::Popup
             {
             case WM_MOUSEACTIVATE:
                 return MA_NOACTIVATE;
+            case WM_SETTINGCHANGE:
+            case WM_SYSCOLORCHANGE:
+            case WM_THEMECHANGED:
+                owner.Close();
+                break;
             case WM_ERASEBKGND:
                 return 1;
             case WM_PAINT:
@@ -161,9 +169,9 @@ struct ComboBox::Popup
             case WM_MOUSEMOVE:
             case WM_LBUTTONDOWN: {
                 const float y = self->m_dpi.ToDip(GET_Y_LPARAM(lParam)) - kSmall;
-                if (y >= 0 && y < static_cast<float>(self->m_rows) * kRow)
+                if (y >= 0 && y < static_cast<float>(self->m_rows) * self->m_rowHeight)
                 {
-                    const auto index = self->m_first + static_cast<size_t>(y / kRow);
+                    const auto index = self->m_first + static_cast<size_t>(y / self->m_rowHeight);
                     if (message == WM_MOUSEMOVE)
                         owner.Highlight(index);
                     else
@@ -203,8 +211,9 @@ RECT ComboBox::ItemScreenBounds(size_t index) const noexcept
     if (!m_open || !m_popup || index < m_popup->m_first || index >= m_popup->m_first + m_popup->m_rows ||
         !::GetWindowRect(m_popup->m_window, &rect))
         return {};
-    rect.top += m_popup->m_dpi.ToPixels(kSmall + kRow * static_cast<float>(index - m_popup->m_first));
-    rect.bottom = rect.top + m_popup->m_dpi.ToPixels(kRow);
+    const float top = kSmall + m_popup->m_rowHeight * static_cast<float>(index - m_popup->m_first);
+    rect.bottom = rect.top + m_popup->m_dpi.ToPixels(top + m_popup->m_rowHeight);
+    rect.top += m_popup->m_dpi.ToPixels(top);
     return rect;
 }
 
@@ -324,7 +333,15 @@ bool ComboBox::OnKey(const KeyEvent& event)
 
 Size ComboBox::OnMeasure(Size available)
 {
-    return {std::min(kComboMin, available.width), kButton};
+    Size desired{kComboMin, kButton};
+    for (const auto& item : m_items)
+    {
+        const auto label = MeasureText(item, available, {kBody});
+        desired.width = std::max(desired.width, label.width + 2 * kInset + kSection);
+        desired.height = std::max(desired.height, label.height + 2 * kSmall);
+    }
+    desired.width = std::min(desired.width, available.width);
+    return desired;
 }
 
 void ComboBox::OnArrange(Rect bounds)

@@ -4,25 +4,28 @@
 
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.UI.ViewManagement.h>
-#include <winrt/Windows.UI.h>
 
 namespace gp::ui::framework
 {
 namespace
 {
-Color Accent() noexcept
+float TextScale() noexcept
 {
     try
     {
         using namespace winrt::Windows::UI::ViewManagement;
-        const auto color = UISettings{}.GetColorValue(UIColorType::Accent);
-        return {color.R, color.G, color.B, color.A};
+        return static_cast<float>(UISettings{}.TextScaleFactor());
     }
     catch (...)
     {
-        // 无交互会话或 WinRT 不可用时保留可读的默认强调色。
-        return {0, 120, 212, 255};
+        return 1;
     }
+}
+
+Color SystemColor(int index) noexcept
+{
+    const auto value = ::GetSysColor(index);
+    return {GetRValue(value), GetGValue(value), GetBValue(value), 255};
 }
 } // namespace
 
@@ -61,7 +64,55 @@ Theme Theme::Derive(bool dark, Color accent) noexcept
             {palette(0xFFEAF3FFU, 0xFF20364DU), palette(0xFF0067C0U, 0xFF60CDFFU)},
             {palette(0xFFDFF6DDU, 0xFF263D2AU), palette(0xFF0F7B0FU, 0xFF6CCB5FU)},
             {palette(0xFFFFF4CEU, 0xFF433B22U), palette(0xFF9D5D00U, 0xFFFCE100U)},
-            {palette(0xFFFDE7E9U, 0xFF48272DU), palette(0xFFC42B1CU, 0xFFFF99A4U)}};
+            {palette(0xFFFDE7E9U, 0xFF48272DU), palette(0xFFC42B1CU, 0xFFFF99A4U)},
+            palette(0xFFF3F3F3U, 0xFF202020U),
+            palette(0xFF141414U, 0xFFFFFFFFU),
+            accent,
+            tint(10),
+            tint(20),
+            foreground};
+}
+
+Theme Theme::Appearance(bool dark, const ContrastColors* contrast) noexcept
+{
+    if (contrast)
+    {
+        const auto& c = *contrast;
+        Theme t{};
+        t.dark = dark;
+        t.highContrast = true;
+        t.background = t.sidebar = t.cardBackground = t.popup = t.controlFill = t.controlHover = t.controlPressed =
+            t.disabledFill = c.window;
+        t.cardBorder = t.controlBorder = t.text = t.textSecondary = t.link = t.focus = c.text;
+        t.disabledText = c.disabled;
+        t.accent = t.accentHover = t.accentPressed = t.primary = t.primaryHover = t.primaryPressed = t.selection =
+            c.highlight;
+        t.onAccent = t.onPrimary = t.selectedText = c.highlightedText;
+        t.info = t.success = t.warning = t.error = {c.window, c.text};
+        return t;
+    }
+    const auto rgb = [dark](uint32_t light, uint32_t night) {
+        return base::config::ColorFromArgb(0xFF000000U | (dark ? night : light));
+    };
+    auto t = Derive(dark, rgb(0x405FEB, 0x869DFF));
+    t.background = rgb(0xF6F8FC, 0x171921);
+    t.sidebar = rgb(0xEFF3FB, 0x1C202A);
+    t.popup = t.cardBackground = rgb(0xFFFFFF, 0x222631);
+    t.cardBorder = rgb(0xE1E5EF, 0x393F50);
+    t.controlBorder = rgb(0x798298, 0x858EA5);
+    t.controlFill = rgb(0xFFFFFF, 0x2B303F);
+    t.controlHover = rgb(0xE9EEFC, 0x30394F);
+    t.controlPressed = rgb(0xDFE7FF, 0x364573);
+    t.text = rgb(0x1A2030, 0xF1F4FC);
+    t.textSecondary = rgb(0x696F81, 0xBBC0CE);
+    t.selection = rgb(0xDFE7FF, 0x364573);
+    t.selectedText = t.focus = t.link = rgb(0x354FCC, 0xA7BBFF);
+    t.primary = rgb(0x405FED, 0x405FED);
+    t.primaryHover = rgb(0x354FCC, 0x354FCC);
+    t.primaryPressed = rgb(0x2D43AF, 0x2D43AF);
+    t.onPrimary = rgb(0xFFFFFF, 0xFFFFFF);
+    t.success.icon = rgb(0x147953, 0x2DBE86);
+    return t;
 }
 
 Theme Theme::FromSystem() noexcept
@@ -69,6 +120,16 @@ Theme Theme::FromSystem() noexcept
     const auto key = base::os::RegKey::Open(
         HKEY_CURRENT_USER, LR"(Software\Microsoft\Windows\CurrentVersion\Themes\Personalize)", KEY_QUERY_VALUE);
     const bool dark = key && key.Value().ReadDword(L"AppsUseLightTheme").ValueOr(1U) == 0;
-    return Derive(dark, Accent());
+    HIGHCONTRASTW hc{};
+    hc.cbSize = sizeof(hc);
+    const bool system =
+        !::SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) || (hc.dwFlags & HCF_HIGHCONTRASTON) != 0;
+    const ContrastColors colors{SystemColor(COLOR_WINDOW), SystemColor(COLOR_WINDOWTEXT), SystemColor(COLOR_HIGHLIGHT),
+                                SystemColor(COLOR_HIGHLIGHTTEXT), SystemColor(COLOR_GRAYTEXT)};
+    auto theme = Appearance(dark, system ? &colors : nullptr);
+    theme.textScale = TextScale();
+    BOOL animate = FALSE;
+    theme.animations = ::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0) && animate;
+    return theme;
 }
 } // namespace gp::ui::framework

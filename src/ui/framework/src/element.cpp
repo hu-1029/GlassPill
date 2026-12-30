@@ -314,19 +314,24 @@ StackPanel::StackPanel(Orientation orientation, float spacing) noexcept
 
 Size StackPanel::OnMeasure(Size available)
 {
-    const bool vertical = m_orientation == Orientation::Vertical;
-    (vertical ? available.height : available.width) = kUnbounded;
-    float length = 0, breadth = 0, gap = 0;
-    for (const auto& child : Children())
-    {
-        const auto size = child->Measure(available);
-        if (!child->Visible())
-            continue;
-        length += gap + (vertical ? size.height : size.width);
-        breadth = std::max(breadth, vertical ? size.width : size.height);
-        gap = m_spacing;
-    }
-    return vertical ? Size{breadth, length} : Size{length, breadth};
+    const auto measure = [&](bool vertical) {
+        auto area = available;
+        (vertical ? area.height : area.width) = kUnbounded;
+        float length = 0, breadth = 0, gap = 0;
+        for (const auto& child : Children())
+        {
+            const auto size = child->Measure(area);
+            if (!child->Visible())
+                continue;
+            length += gap + (vertical ? size.height : size.width);
+            breadth = std::max(breadth, vertical ? size.width : size.height);
+            gap = m_spacing;
+        }
+        return vertical ? Size{breadth, length} : Size{length, breadth};
+    };
+    auto size = measure(m_orientation == Orientation::Vertical);
+    m_stacked = m_orientation == Orientation::Adaptive && size.width > available.width;
+    return m_stacked ? measure(true) : size;
 }
 
 void StackPanel::OnArrange(Rect bounds)
@@ -334,7 +339,7 @@ void StackPanel::OnArrange(Rect bounds)
     for (const auto& child : Children())
     {
         const auto size = child->DesiredSize();
-        if (m_orientation == Orientation::Vertical)
+        if (m_orientation == Orientation::Vertical || m_stacked)
         {
             child->Arrange({bounds.x, bounds.y, bounds.width, size.height});
             if (child->Visible())

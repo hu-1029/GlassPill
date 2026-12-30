@@ -103,9 +103,9 @@ Slider::Slider(double minimum, double maximum, double step, double value) : Rang
 Rect Slider::Track() const noexcept
 {
     auto rect = Inset(Bounds(), kInset, 0);
-    rect.y += rect.height - kCheck;
+    rect.y += rect.height - std::max(kCheck, m_valueHeight / 2 + kSmall);
     rect.height = kSmall;
-    rect.width = std::max(0.f, rect.width - kValueWidth);
+    rect.width = std::max(0.f, rect.width - m_valueWidth);
     return rect;
 }
 
@@ -141,7 +141,10 @@ void Slider::CancelInput() noexcept
 
 Size Slider::OnMeasure(Size available)
 {
-    return {std::min(kPickerWidth, available.width), kSliderHeight};
+    const auto factor = TextScaleScope::Factor();
+    m_valueWidth = kValueWidth * factor;
+    m_valueHeight = kCheck * factor;
+    return {std::min(kPickerWidth * factor, available.width), std::max(kSliderHeight, m_valueHeight * 2 + kGap)};
 }
 
 void Slider::Draw(Canvas& canvas, const Theme& theme)
@@ -163,14 +166,16 @@ void Slider::Draw(Canvas& canvas, const Theme& theme)
     const float dot = m_dragging ? kGap : Hovered() ? kLargeThumb : kThumb;
     canvas.Rounded(Center(thumb, dot, dot), dot / 2, accent);
     const auto label = std::format(L"{:.8g}", Value());
-    canvas.Label(label, {track.x + track.width + kInset, thumb.y, kValueWidth, kCheck}, {kBody, true},
-                 Enabled() ? theme.text : theme.disabledText);
+    canvas.Label(
+        label,
+        {track.x + track.width + kInset, thumb.y + (thumb.height - m_valueHeight) / 2, m_valueWidth, m_valueHeight},
+        {kBody, true}, Enabled() ? theme.text : theme.disabledText);
     if (m_dragging)
     {
         const auto bounds = Bounds();
-        const float width = std::min(bounds.width, kButtonMin);
+        const float width = std::min(bounds.width, std::max(kButtonMin, m_valueWidth));
         const Rect bubble{std::clamp(x - width / 2, bounds.x, bounds.x + (bounds.width - width)), bounds.y, width,
-                          kSection};
+                          std::max(kSection, m_valueHeight)};
         canvas.Rounded(bubble, kRadius, theme.popup, theme.controlBorder, kStroke);
         canvas.Label(label, bubble, {kCaption, true}, theme.text);
     }
@@ -259,7 +264,8 @@ void NumberBox::Invoke(const Point* point)
 
 Size NumberBox::OnMeasure(Size available)
 {
-    return {std::min(available.width, kComboMin), kRow};
+    return {std::min(available.width, kComboMin * TextScaleScope::Factor()),
+            std::max(kRow, kCheck * TextScaleScope::Factor() + 2 * kSmall)};
 }
 
 void NumberBox::Draw(Canvas& canvas, const Theme& theme)

@@ -67,6 +67,7 @@ struct AppWindow::Impl
     bool m_animating{};
     Clock::time_point m_lastFrame{};
     Dpi m_dpi{};
+    WindowLength m_width, m_height;
     Theme m_theme{};
     std::wstring m_title;
     std::unique_ptr<Element> m_root;
@@ -88,10 +89,11 @@ struct AppWindow::Impl
         m_theme = Theme::FromSystem();
         const BOOL dark = m_theme.dark;
         ::DwmSetWindowAttribute(m_window, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
-        constexpr MARGINS margins{-1, -1, -1, -1};
-        constexpr auto backdrop = DWMSBT_MAINWINDOW;
-        m_mica = SUCCEEDED(::DwmExtendFrameIntoClientArea(m_window, &margins)) &&
-                 SUCCEEDED(::DwmSetWindowAttribute(m_window, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop, sizeof(backdrop)));
+        const auto margins = m_theme.highContrast ? MARGINS{} : MARGINS{-1, -1, -1, -1};
+        const auto backdrop = m_theme.highContrast ? DWMSBT_NONE : DWMSBT_MAINWINDOW;
+        const auto frame = ::DwmExtendFrameIntoClientArea(m_window, &margins);
+        const auto effect = ::DwmSetWindowAttribute(m_window, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop, sizeof(backdrop));
+        m_mica = !m_theme.highContrast && SUCCEEDED(frame) && SUCCEEDED(effect);
         ::InvalidateRect(m_window, nullptr, FALSE);
     }
 
@@ -115,7 +117,7 @@ struct AppWindow::Impl
             m_lastFrame = now;
             const Size size{m_dpi.ToDip(client.right), std::max(0.0f, m_dpi.ToDip(client.bottom) - kTitleHeight)};
             m_root->Measure(size);
-            const bool active = m_root->Advance(elapsed);
+            const bool active = m_root->Advance(m_theme.animations ? elapsed : 1.f) && m_theme.animations;
             m_root->Arrange({0, kTitleHeight, size.width, size.height});
             if (active && !m_animating)
                 THROW_LAST_ERROR_IF(!::SetTimer(m_window, kAnimationTimer, 16, nullptr));
@@ -216,6 +218,8 @@ struct AppWindow::Impl
 
     LRESULT Dispatch(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
     {
+        // 取色器轨道等命中几何和绘制必须处于同一文字缩放作用域。
+        const metrics::TextScaleScope scale(m_theme.textScale);
         LRESULT result{};
         if (::DwmDefWindowProc(window, message, wParam, lParam, &result))
             return result;
@@ -255,7 +259,20 @@ struct AppWindow::Impl
             }
             ::InvalidateRect(window, nullptr, FALSE);
             return 0;
+        case WM_GETDPISCALEDSIZE: {
+            if (!lParam || !wParam || ::IsZoomed(window) || ::IsIconic(window))
+                break;
+            auto& size = *reinterpret_cast<SIZE*>(lParam);
+            if (size.cx <= 0 || size.cy <= 0)
+                break;
+            const Dpi target{static_cast<UINT>(wParam)};
+            size.cx = m_width.ScaleTo(size.cx, m_dpi, target);
+            size.cy = m_height.ScaleTo(size.cy, m_dpi, target);
+            return TRUE;
+        }
         case WM_DPICHANGED: {
+            if (m_root && m_root->Focused())
+                m_root->Focused()->CancelInput();
             m_dpi.value = HIWORD(wParam);
             const auto& rect = *reinterpret_cast<RECT*>(lParam);
             THROW_IF_WIN32_BOOL_FALSE(::SetWindowPos(window, nullptr, rect.left, rect.top, rect.right - rect.left,
@@ -264,9 +281,7 @@ struct AppWindow::Impl
             return 0;
         }
         case WM_SETTINGCHANGE:
-            if (!lParam || std::wstring_view(reinterpret_cast<const wchar_t*>(lParam)) != L"ImmersiveColorSet")
-                break;
-            [[fallthrough]];
+        case WM_SYSCOLORCHANGE:
         case WM_DWMCOMPOSITIONCHANGED:
         case WM_THEMECHANGED:
             RefreshTheme();
@@ -282,12 +297,16 @@ struct AppWindow::Impl
             if (m_root)
                 m_root->UpdateHover(nullptr);
             return 0;
+        case WM_ENTERSIZEMOVE:
+            // 移动到另一块屏幕时撤销未完成的输入，保留键盘焦点。
+            if (m_root && m_root->Focused())
+                m_root->Focused()->CancelInput();
+            break;
         case WM_CAPTURECHANGED:
             if (!lParam)
                 break;
             [[fallthrough]];
         case WM_CANCELMODE:
-        case WM_ENTERSIZEMOVE:
         case WM_KILLFOCUS:
             if (m_root)
             {

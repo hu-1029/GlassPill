@@ -58,14 +58,17 @@ class ColorBar final : public Slider
     }
 
   private:
-    static constexpr float kLabelWidth = kValueWidth + kPadding;
+    static float LabelWidth() noexcept
+    {
+        return (kValueWidth + kPadding) * TextScaleScope::Factor();
+    }
     Channel m_channel;
     const Hsv& m_model;
     Rect Track() const noexcept override
     {
         const auto rect = Bounds();
-        return {rect.x + kLabelWidth, rect.y + (rect.height - kPadding) / 2,
-                std::max(0.f, rect.width - kLabelWidth - kValueWidth), kPadding};
+        return {rect.x + LabelWidth(), rect.y + (rect.height - kPadding) / 2,
+                std::max(0.f, rect.width - LabelWidth() - kValueWidth), kPadding};
     }
     Color Sample(double fraction) const noexcept
     {
@@ -99,7 +102,7 @@ class ColorBar final : public Slider
         const Rect mark{track.x + Fraction() * track.width - kSmall, track.y - kSmall, kGap, track.height + 2 * kSmall};
         canvas.Rounded(mark, kRadius, theme.popup, theme.focus, kFocus);
         auto label = Bounds();
-        label.width = kLabelWidth;
+        label.width = LabelWidth();
         canvas.Label(AccessibleName(), label, {kCaption}, theme.text);
         label.x = track.x + track.width;
         label.width = kValueWidth;
@@ -323,7 +326,7 @@ struct ColorPicker::Panel final : Element
             bar->Arrange(line);
             line.y += row;
         }
-        const float action = std::min(kButtonMin, line.width / 3);
+        const float action = std::min(kButtonMin * TextScaleScope::Factor(), line.width / 3);
         m_hex->Arrange({line.x, line.y, std::max(0.f, line.width - action - kGap), row});
         m_done->Arrange({line.x + line.width - action, line.y, action, row});
         line.y += 2 * row;
@@ -421,7 +424,8 @@ void ColorPicker::Invoke(const Point*)
 
 Size ColorPicker::OnMeasure(Size available)
 {
-    return {std::min(kComboMin, available.width), kButton};
+    const float factor = TextScaleScope::Factor();
+    return {std::min(kComboMin * factor, available.width), std::max(kButton, kCheck * factor + 2 * kSmall)};
 }
 
 void ColorPicker::OnArrange(Rect bounds)
@@ -432,8 +436,9 @@ void ColorPicker::OnArrange(Rect bounds)
     while (root->Parent())
         root = root->Parent();
     const auto view = root->Bounds();
-    const float width = std::min(kPickerWidth, view.width);
-    const float height = std::min(7 * kRow + 2 * kPadding, view.height);
+    const float factor = TextScaleScope::Factor();
+    const float width = std::min(kPickerWidth * factor, view.width);
+    const float height = std::min(7 * std::max(kRow, kCheck * factor + 2 * kSmall) + 2 * kPadding, view.height);
     const float below = bounds.y + bounds.height + kSmall;
     const float y = below + height <= view.y + view.height ? below : bounds.y - kSmall - height;
     Popup().Arrange({std::clamp(bounds.x, view.x, view.x + (view.width - width)),

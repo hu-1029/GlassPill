@@ -30,8 +30,9 @@ using namespace ui::framework::metrics;
 
 SettingsShell::SettingsShell(std::vector<std::unique_ptr<IPage>> pages) : m_pages(std::move(pages))
 {
-    auto& rail = AddChildElement<StackPanel>(*this, Orientation::Vertical, kSection);
-    AddChildElement<TextBlock>(rail, L"GlassPill", TextLevel::Subtitle);
+    auto& viewport = AddChildElement<ScrollViewer>(*this);
+    auto& rail = AddChildElement<StackPanel>(viewport, Orientation::Vertical, kSection);
+    m_brand = &AddChildElement<TextBlock>(rail, L"GlassPill", TextLevel::Brand);
 
     std::vector<Choice> choices;
     choices.reserve(m_pages.size());
@@ -121,9 +122,11 @@ Size SettingsShell::OnMeasure(Size available)
     {
         return available;
     }
-    (void)Children()[0]->Measure({kSidebar - kSection, available.height});
-    (void)Children()[1]->Measure({std::max(0.0f, available.width - kSidebar - 2.0f * kSection),
-                                  std::max(0.0f, available.height - 2.0f * kSection)});
+    const auto layout = Page(available.width);
+    const float height = std::max(0.f, available.height - 2 * kSection);
+    m_brand->SetVisible(layout.rail != kCompactRail);
+    (void)Children()[0]->Measure({layout.rail - 2 * kInset, height});
+    (void)Children()[1]->Measure({layout.content, height});
     return available;
 }
 
@@ -134,16 +137,18 @@ void SettingsShell::OnArrange(Rect rect)
         return;
     }
     const float height = std::max(0.0f, rect.height - 2.0f * kSection);
-    Children()[0]->Arrange({rect.x + kPadding, rect.y + kSection, kSidebar - kSection, height});
-    Children()[1]->Arrange({rect.x + kSidebar + kSection, rect.y + kSection,
-                            std::max(0.0f, rect.width - kSidebar - 2.0f * kSection), height});
+    const auto layout = Page(rect.width);
+    Children()[0]->Arrange({rect.x + kInset, rect.y + kSection, layout.rail - 2 * kInset, height});
+    Children()[1]->Arrange({rect.x + layout.rail + layout.margin, rect.y + kSection, layout.content, height});
 }
 
 void SettingsShell::OnRender(Canvas& canvas, const Theme& theme)
 {
     const Rect rect = Bounds();
-    canvas.Rounded({rect.x + kSidebar, rect.y, std::max(0.0f, rect.width - kSidebar), rect.height}, kCardRadius,
-                   theme.cardBackground, theme.cardBorder, kStroke);
+    const auto layout = Page(rect.width);
+    canvas.Fill(rect, theme.background);
+    canvas.Fill({rect.x, rect.y, layout.rail, rect.height}, theme.sidebar);
+    canvas.Fill({rect.x + layout.rail - kStroke, rect.y, kStroke, rect.height}, theme.cardBorder);
 }
 
 } // namespace gp::apps::settings

@@ -658,9 +658,9 @@ class WindowProvider final : public Provider<Root>
         if (!hit)
             return S_OK;
         AutomationNode node(*hit);
-        if (node.As<RadioButtons>())
+        if (const auto* radio = node.As<RadioButtons>())
         {
-            const auto row = static_cast<size_t>((point.y - hit->Bounds().y) / metrics::kRow);
+            const auto row = radio->RowAt(point);
             if (row < node.Count())
                 node.item = row;
         }
