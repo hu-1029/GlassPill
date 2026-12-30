@@ -58,14 +58,20 @@ HRESULT ReadRoots(Roots& roots)
         __uuidof(ThreadFactory), factory.put_void()));
     // Windows.UI.Xaml.pdb 699BB313130EC7AC1B03963AF9ACF5611。先比对函数地址，绝不调用未知槽位。
     const auto methods = *reinterpret_cast<const BYTE* const* const*>(factory.get());
+    RETURN_HR_IF(E_NOTIMPL, reinterpret_cast<const BYTE*>(methods) != module + 0xe666f8);
     RETURN_HR_IF(E_NOTIMPL, methods[6] != module + 0xaad4f0);
     winrt::com_ptr<IUnknown> hooks;
     RETURN_IF_FAILED(factory->GetForCurrentThread(hooks.put()));
     RETURN_HR_IF(E_NOINTERFACE, !hooks);
-    const auto slots = *reinterpret_cast<const BYTE* const* const*>(hooks.get());
+    // 工厂返回的默认接口只标识对象，读取根节点需要单独查询内部接口。
+    constexpr GUID readerId{0xf96d6d82, 0x6e05, 0x4c67, {0xbc, 0x47, 0x7c, 0xd8, 0xf7, 0xb4, 0x02, 0x97}};
+    winrt::com_ptr<IUnknown> reader;
+    RETURN_IF_FAILED(hooks->QueryInterface(readerId, reader.put_void()));
+    const auto slots = *reinterpret_cast<const BYTE* const* const*>(reader.get());
+    RETURN_HR_IF(E_NOTIMPL, reinterpret_cast<const BYTE*>(slots) != module + 0xe47750);
     RETURN_HR_IF(E_NOTIMPL, slots[138] != module + 0x8ffcf0);
     using Read = void(STDMETHODCALLTYPE*)(IUnknown*, void**);
-    reinterpret_cast<Read>(const_cast<BYTE*>(slots[138]))(hooks.get(), winrt::put_abi(roots));
+    reinterpret_cast<Read>(const_cast<BYTE*>(slots[138]))(reader.get(), winrt::put_abi(roots));
     return roots ? S_OK : E_FAIL;
 #else
     (void)roots;
@@ -133,14 +139,7 @@ HRESULT Replay(const std::shared_ptr<TreeSession>& session)
     for (auto& content : contents)
     {
         (void)safety::GuardedCall("xaml.local.root", [&] {
-            using Visual = x::Media::VisualTreeHelper;
-            for (unsigned i = 0; i < 12; ++i)
-            {
-                const auto parent = Visual::GetParent(content);
-                if (!parent)
-                    break;
-                content = parent;
-            }
+            // 从内容开始，避免走入同线程的弹窗层或已脱离的诊断根。
             runtime::MarkStartup(runtime::StartupEvent::FirstAdd);
             Walk(session, content, 0, 0, remaining);
         });
@@ -168,19 +167,22 @@ LRESULT CALLBACK Receive(int code, WPARAM wp, LPARAM lp) noexcept
             const auto current = pending.load();
             if (current && current->window == message->hwnd && !current->queued.exchange(true))
             {
-                (void)safety::GuardedCall("xaml.local.queue", [&] {
+                const auto queueResult = safety::GuardedCall("xaml.local.queue", [&] {
                     const auto queue = Queue::GetForCurrentThread();
                     if (!queue || !queue.TryEnqueue([weak = current->session]() noexcept {
                             if (const auto session = weak.lock(); session && !session->Closed())
                             {
                                 const HRESULT hr =
                                     safety::GuardedCall("xaml.local.read", [&] { return Replay(session); });
+                                session->MarkAdvised(hr);
                                 if (FAILED(hr))
                                     GP_LOG_WARN("xaml", "local replay failed: 0x{:08X}", static_cast<DWORD>(hr));
                             }
                         }))
                         current->queued = false;
                 });
+                if (FAILED(queueResult))
+                    current->queued = false;
             }
         }
     }

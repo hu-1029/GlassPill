@@ -81,7 +81,8 @@ HRESULT Listen(const std::shared_ptr<TreeSession>& session, IVisualTreeServiceCa
         // 卸载时已经撤销订阅，系统再枚举全桌面可能在其他 UI 线程上终止 Explorer。
         const HRESULT result = ReplayCurrentRoots(session);
         GP_LOG_INFO("xaml", "reinstall without system enumeration: 0x{:08X}", static_cast<DWORD>(result));
-        session->MarkAdvised(result);
+        if (FAILED(result))
+            session->MarkAdvised(result);
         session->WaitForClose();
         return S_OK;
     }
