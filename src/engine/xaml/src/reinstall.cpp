@@ -13,19 +13,27 @@
 #include <wil/resource.h>
 #include <wil/result.h>
 #include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.System.h>
+#include <winrt/Windows.UI.Xaml.Hosting.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.Xaml.h>
 
+#include <algorithm>
 #include <atomic>
-#include <mutex>
+#include <roapi.h>
 #include <tlhelp32.h>
+#include <vector>
+#include <winstring.h>
 
 namespace gp::engine::xaml::detail
 {
 namespace
 {
 namespace x = winrt::Windows::UI::Xaml;
+using Island = x::Hosting::DesktopWindowXamlSource;
+// 只保存当前 UI 线程上的弱引用。独立卸载仍撤销所有通知，关闭窗口后不会延长其生命周期。
+thread_local std::vector<winrt::weak_ref<Island>> islands;
 using Roots = winrt::Windows::Foundation::Collections::IVectorView<x::XamlRoot>;
 using Queue = winrt::Windows::System::DispatcherQueue;
 
@@ -97,15 +105,34 @@ void Walk(const std::shared_ptr<TreeSession>& session, const x::DependencyObject
 
 HRESULT Replay(const std::shared_ptr<TreeSession>& session)
 {
-    Roots roots{nullptr};
-    RETURN_IF_FAILED(ReadRoots(roots));
+    std::vector<x::DependencyObject> contents;
+    for (const auto& weak : islands)
+    {
+        (void)safety::GuardedCall("xaml.local.content", [&] {
+            if (auto island = weak.get())
+            {
+                if (auto content = island.Content())
+                    contents.push_back(content);
+            }
+        });
+    }
+    const bool cached = !contents.empty();
+    if (!cached)
+    {
+        Roots roots{nullptr};
+        RETURN_IF_FAILED(ReadRoots(roots));
+        for (const auto& root : roots)
+        {
+            (void)safety::GuardedCall("xaml.local.content", [&] {
+                if (auto content = root.Content())
+                    contents.push_back(content);
+            });
+        }
+    }
     unsigned remaining = 4096;
-    for (const auto& root : roots)
+    for (auto& content : contents)
     {
         (void)safety::GuardedCall("xaml.local.root", [&] {
-            auto content = root.Content().try_as<x::DependencyObject>();
-            if (!content)
-                return;
             using Visual = x::Media::VisualTreeHelper;
             for (unsigned i = 0; i < 12; ++i)
             {
@@ -118,7 +145,7 @@ HRESULT Replay(const std::shared_ptr<TreeSession>& session)
             Walk(session, content, 0, 0, remaining);
         });
     }
-    GP_LOG_INFO("xaml", "local replay: roots={} nodes={}", roots.Size(), 4096U - remaining);
+    GP_LOG_INFO("xaml", "local replay: roots={} nodes={} cached={}", contents.size(), 4096U - remaining, cached);
     return remaining == 4096 ? HRESULT_FROM_WIN32(ERROR_NOT_FOUND) : S_OK;
 }
 
@@ -188,6 +215,21 @@ bool Dispatch(HWND hwnd, const std::shared_ptr<TreeSession>& session)
     return request->queued.load();
 }
 } // namespace
+
+void RememberIsland(::IInspectable* target) noexcept
+{
+    (void)safety::GuardedCall("xaml.island.remember", [&] {
+        winrt::Windows::Foundation::IInspectable object{nullptr};
+        winrt::copy_from_abi(object, target);
+        if (auto island = object.try_as<Island>())
+        {
+            std::erase_if(islands, [](const auto& weak) { return !weak.get(); });
+            if (islands.size() < 32 &&
+                std::none_of(islands.begin(), islands.end(), [&](const auto& weak) { return weak.get() == island; }))
+                islands.push_back(winrt::make_weak(island));
+        }
+    });
+}
 
 bool IsLoaderImage(std::wstring_view name) noexcept
 {

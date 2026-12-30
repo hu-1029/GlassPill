@@ -232,6 +232,10 @@ struct Tap : winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCallback2
                 {
                     node.name.assign(element.Name, ::SysStringLen(element.Name));
                 }
+                if (!node.parent && target && node.type == L"Windows.UI.Xaml.Hosting.DesktopWindowXamlSource")
+                {
+                    RememberIsland(target);
+                }
                 CaptureElementContext(node, target);
                 const auto index = node.parent ? std::optional<uint32_t>(relation.ChildIndex) : std::nullopt;
                 RETURN_IF_FAILED(session->Post(TreeChange::Kind::Add, std::move(node), index));
