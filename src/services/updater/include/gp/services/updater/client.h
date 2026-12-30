@@ -19,10 +19,6 @@ inline constexpr auto kCheckInterval = std::chrono::hours(24);
 [[nodiscard]] Result<std::optional<AvailableUpdate>> CheckStable(base::config::ConfigStore& store,
                                                                  std::stop_token token) noexcept;
 [[nodiscard]] bool HasUpdateHint(const base::config::ConfigStore& store) noexcept;
-[[nodiscard]] bool CanInstallUpdates() noexcept;
-[[nodiscard]] HRESULT DownloadAndInstall(const AvailableUpdate& update, const ProgressCallback& progress,
-                                         std::stop_token token) noexcept;
-
 /// 设置页持有一次下载，稍后安装不重复联网。关闭页面实例时清理未使用的安装包。
 class UpdateSession
 {

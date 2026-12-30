@@ -1,4 +1,3 @@
-#include <gp/base/core/strings.h>
 #include <gp/base/log/log.h>
 #include <gp/contracts/settings/general.h>
 #include <gp/contracts/settings/updates.h>
@@ -89,26 +88,6 @@ bool HasUpdateHint(const ConfigStore& store) noexcept
 {
     return store.Get(general::kCheckUpdates) && store.Get(updates::kAvailableFor) == GP_VERSION_WSTRING;
 }
-
-bool CanInstallUpdates() noexcept
-{
-    return !base::core::Trim(GP_UPDATE_PUBLISHER).empty();
-}
-
-HRESULT DownloadAndInstall(const AvailableUpdate& update, const ProgressCallback& progress,
-                           std::stop_token token) noexcept
-try
-{
-    UpdateService service(GP_UPDATE_PUBLISHER);
-    const auto path = service.DownloadAndVerifyAsync(update, progress, token);
-    if (!path)
-        return path.Error();
-    const HRESULT hr = service.LaunchInstaller(path.Value(), false, token);
-    if (FAILED(hr))
-        LOG_IF_WIN32_BOOL_FALSE(::DeleteFileW(path.Value().c_str()));
-    return hr;
-}
-CATCH_RETURN()
 
 UpdateSession::UpdateSession() : m_service(GP_UPDATE_PUBLISHER) {}
 

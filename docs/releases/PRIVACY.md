@@ -9,10 +9,10 @@ GlassPill 在本机调整 Windows 11 任务栏外观。程序没有自建遥测�
 | 场景 | 连接和用途 | 如何控制 |
 | --- | --- | --- |
 | 系统符号 | 功能需要定位系统模块且本地没有可用符号时，宿主可自动向 `https://msdl.microsoft.com/download/symbols` 请求 PDB。路径包含 PDB 文件名、GUID 和 Age，用来选择匹配版本。下载的符号和解析结果缓存在本机。 | 缓存命中时复用。此请求独立于更新开关，当前没有单独的符号下载开关。离线时依赖这些符号的功能可能不可用。 |
-| 版本检查 | 宿主启动约 5 分钟后检查是否到期，通常每 24 小时最多尝试一次。默认通过 HTTPS 读取 [GitHub Releases 更新清单](https://github.com/hu-1029/GlassPill/releases/latest/download/manifest.json)，在本机比较版本、Windows 内部版本和架构。 | 关闭“自动检查更新”可阻止后续后台检查。“检查更新”仍可手动使用。检查本身不下载 MSI。 |
-| 下载并更新 | 用户点击“下载并更新”后，设置中心向清单指定的 HTTPS 地址请求对应架构的 MSI，核对大小、SHA-256、签名和发布者，复核后启动 Windows Installer。Windows 在验证证书时可能联网检查吊销状态。 | 未配置受信任发布者的版本只能检查更新。 |
+| 版本检查 | 宿主启动约 5 分钟后检查是否到期，通常每 24 小时最多尝试一次。默认通过 HTTPS 读取 [GitHub 最新正式版](https://api.github.com/repos/hu-1029/GlassPill/releases/latest)，在本机比较版本、Windows 内部版本和架构。 | 关闭“自动检查更新”可阻止后续后台检查。“检查更新”仍可手动使用。检查本身不下载 MSI。 |
+| 下载与安装 | 点击“立即下载”后，设置中心从 GitHub 下载对应架构的 MSI，核对独立签名、文件大小和 SHA-256。 | 只有确认“立即安装”才复核并启动 Windows Installer。选择稍后安装时，关闭设置将清理待安装文件。 |
 
-这些请求由宿主或设置中心发起。加载到 Explorer 的 GlassLoader 不自行联网。服务器、下载重定向服务和代理可能看到 IP 地址、请求时间、目标路径和客户端标识。上述请求不附带设置、日志或诊断包。自行编译的版本可以指定其他更新清单地址。
+这些请求由宿主或设置中心发起。加载到 Explorer 的 GlassLoader 不自行联网。服务器、下载重定向服务和代理可能看到 IP 地址、请求时间、目标路径和客户端标识。上述请求不附带设置、日志或诊断包。
 
 ### 本机数据与保留
 
@@ -36,10 +36,10 @@ GlassPill customizes the Windows 11 taskbar locally. It has no telemetry or auto
 | Trigger | Destination and purpose | Your choices |
 | --- | --- | --- |
 | System symbols | If a feature needs system module information and usable symbols are missing, the host may fetch a matching PDB from `https://msdl.microsoft.com/download/symbols`. The request path contains the PDB name, GUID and age. Symbols and resolved offsets are cached locally. | Cached symbols are reused. This is independent of updates and has no separate switch. Features that need uncached symbols may be unavailable offline. |
-| Update checks | About five minutes after startup, the host checks whether an attempt is due, normally at most once every 24 hours. It fetches the [GitHub Releases manifest](https://github.com/hu-1029/GlassPill/releases/latest/download/manifest.json) over HTTPS and compares versions, OS build and architecture locally. | Disable **Check automatically** to stop future background checks. **Check for updates** still works manually. A check does not download an installer. |
-| Download and update | After you choose this action, Settings fetches the matching MSI from the HTTPS address in the manifest, checks size, SHA-256, signature and publisher, then rechecks it before launching Windows Installer. Windows may contact certificate revocation services. | Builds without a configured trusted publisher only support checking for updates. |
+| Update checks | About five minutes after startup, the host checks whether an attempt is due, normally at most once every 24 hours. It fetches the [latest GitHub release](https://api.github.com/repos/hu-1029/GlassPill/releases/latest) over HTTPS and compares versions, OS build and architecture locally. | Disable **Check automatically** to stop future background checks. **Check for updates** still works manually. A check does not download an installer. |
+| Download and install | Choosing Download now fetches the matching MSI from GitHub. Settings verifies the independent update signature, length and SHA-256. | Only Install now initiates revalidation and starts Windows Installer. If you defer, closing Settings discards the pending download. |
 
-The host and Settings make these requests. GlassLoader does not initiate network connections inside Explorer. Servers, redirect destinations and proxies may observe your IP address, request time, path and client identifier. The requests do not include your settings, logs or diagnostic archive. Custom builds may use another manifest URL.
+The host and Settings make these requests. GlassLoader does not initiate network connections inside Explorer. Servers, redirect destinations and proxies may observe your IP address, request time, path and client identifier. The requests do not include your settings, logs or diagnostic archive.
 
 ### Local data and retention
 
