@@ -5,6 +5,7 @@ gp_add_library(
     SOURCES
         src/early_attach.cpp
         src/element_mirror.cpp
+        src/reinstall.cpp
         src/rule_engine.cpp
         src/rule_store.cpp
         src/selector.cpp

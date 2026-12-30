@@ -1,3 +1,4 @@
+#include "reinstall.h"
 #include "tree_relay.h"
 
 #include <gtest/gtest.h>
@@ -94,7 +95,8 @@ TEST(TreeRelayTest, UpgradeReplaysLiveNodesOnOriginalQueueWithoutSecondSystemEnu
     ASSERT_EQ(S_OK, first->Suspend());
     notify(1, VisualMutationType::Remove);
     notify(2, VisualMutationType::Add);
-    ASSERT_EQ(S_FALSE, SubscribeTree(newSink.get(), second, subscribe, unsubscribe));
+    ASSERT_EQ(S_FALSE,
+              SubscribeTree(newSink.get(), second, subscribe, unsubscribe, {}, std::chrono::seconds(30), true));
     notify(0, VisualMutationType::Add);
     EXPECT_EQ(1, oldSink->calls.load());
     EXPECT_EQ(1, newSink->calls.load());
@@ -114,6 +116,30 @@ TEST(TreeRelayTest, UpgradeReplaysLiveNodesOnOriginalQueueWithoutSecondSystemEnu
     EXPECT_EQ(1, subscribed);
     EXPECT_EQ(1, revoked);
     controller.ShutdownQueueAsync().get();
+}
+
+TEST(TreeRelayTest, ReinstallAfterUnsubscribeNeverEnumeratesExistingDesktop)
+{
+    Apartment apartment;
+    EXPECT_TRUE(IsLoaderImage(L"GlassLoader.dll"));
+    EXPECT_TRUE(IsLoaderImage(L"GLASSLOADER.1.0.2.12.DLL"));
+    EXPECT_FALSE(IsLoaderImage(L"OtherGlassLoader.dll"));
+    EXPECT_FALSE(IsLoaderImage(L"GlassLoader.dll.bak"));
+    auto sink = winrt::make_self<Sink>();
+    winrt::com_ptr<ITreeRelay> relay;
+    int calls = 0;
+    auto advise = [&](auto*) {
+        ++calls;
+        return S_OK;
+    };
+    auto revoke = [](auto*) { return S_OK; };
+    ASSERT_EQ(S_OK, SubscribeTree(sink.get(), relay, advise, revoke));
+    ASSERT_EQ(S_OK, relay->Stop());
+    relay = nullptr;
+    EXPECT_EQ(HRESULT_FROM_WIN32(ERROR_ALREADY_INITIALIZED),
+              SubscribeTree(sink.get(), relay, advise, revoke, {}, std::chrono::seconds(30), true));
+    EXPECT_FALSE(relay);
+    EXPECT_EQ(1, calls);
 }
 
 TEST(TreeRelayTest, InterruptedUpgradeRevokesSubscriptionOnce)

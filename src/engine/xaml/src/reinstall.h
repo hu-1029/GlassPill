@@ -1,0 +1,16 @@
+#pragma once
+
+#include <gp/base/core/win32.h>
+
+#include <memory>
+#include <string_view>
+
+namespace gp::engine::xaml::detail
+{
+class TreeSession;
+
+// 已卸载的旧版会固定在当前桌面。名称只用来识别历史会话，不用于加载 DLL。
+[[nodiscard]] bool IsLoaderImage(std::wstring_view name) noexcept;
+[[nodiscard]] bool NeedsLocalReplay() noexcept;
+HRESULT ReplayCurrentRoots(const std::shared_ptr<TreeSession>& session) noexcept;
+} // namespace gp::engine::xaml::detail
