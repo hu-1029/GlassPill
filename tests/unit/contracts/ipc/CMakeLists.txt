@@ -3,6 +3,7 @@
 gp_add_test(
     NAME contracts_ipc
     SOURCES
+        activity_test.cpp
         ipc_test.cpp
         catalog_test.cpp
         display_snapshot_test.cpp

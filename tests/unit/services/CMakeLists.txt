@@ -1,3 +1,4 @@
+add_subdirectory(activity)
 add_subdirectory(autostart)
 add_subdirectory(catalog)
 add_subdirectory(displays)
