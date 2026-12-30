@@ -60,12 +60,18 @@ def parse_board(path):
         s['work'] = s['desc'].removesuffix('。')
         for v in [s['owner'], s['iface'], s['undo'], *s['checks'].split('。')]:
             require(v in q, f'{key} 元数据与执行指令不符：{v}')
-        require((mark == '🟡✓') == (bool(s.get('retest')) and not s['done']), f'{key} 复验标记')
-        if s.get('retest'):
-            s['deferred'] = not s['done']
-        else:
-            s['proposed'] = True
         evidence = re.search('^> 证据　(.+)$', block, re.M)[1].strip()
+        # retest 只标识迁入的两项历史复验。新版步骤的黄标另附缺测说明和已有证据。
+        note = re.search('^> 待复验　(.+)$', block, re.M)
+        if note:
+            require(mark == '🟡✓' and note[1].strip() not in ('', '—') and evidence not in ('', '—'),
+                    f'{key} 复验说明或证据无效')
+            s['pendingNote'] = note[1].strip()
+        require((mark == '🟡✓') == (bool(s.get('retest') or note) and not s['done']), f'{key} 复验标记')
+        if not s.get('retest'):
+            s['proposed'] = True
+        if mark == '🟡✓':
+            s['deferred'] = True
         if s['done']:
             require(evidence not in ('', '—'), f'{key} 缺验收证据')
             s['evidence'] = evidence

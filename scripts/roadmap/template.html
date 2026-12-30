@@ -927,7 +927,7 @@ const state={view:'boards',phase:'new',modelFilter:'all',status:'all',boardFilte
 let volatile=false;
 const has=s=>!!(s.proposed||s.retest);
 const isStepDone=s=>s.done===true||!!state.manualChecks[s.id];
-const isDeferred=s=>!!s.retest&&!isStepDone(s);
+const isDeferred=s=>!!s.deferred&&!settled(s.id);
 const isLocallyOverridden=s=>!!(state.manualChecks[s.id]||state.exclusions[s.id]);
 const held=k=>byId[k].excluded||state.exclusions[k];
 const settled=k=>isStepDone(byId[k])||!!held(k);
@@ -1036,7 +1036,7 @@ const btn=(label,fn,act=false)=>'<button class="pill-btn '+(act?'active':'')+'" 
 const target=k=>'<button class="target" title="'+escapeHtml(byId[k].title)+'" onclick="jumpToStep(\''+k+'\')">'+k+(isStepDone(byId[k])?' ✓':held(k)?' 延':'')+'</button>';
 const links=a=>a.map(target).join(' ');
 function label(s){
- return isStepDone(s)?'已验收':held(s.id)?'已延期':ready(s)?'可开始':'待前置';
+ return isStepDone(s)?'已验收':held(s.id)?'已延期':isDeferred(s)?'待复验':ready(s)?'可开始':'待前置';
 }
 
 const shotNames=['主题中心 · 浅色','主题中心 · 深色','任务栏 · 开始菜单','程序坞 · 独立入口','窄窗 · 图标导航'];
@@ -1077,7 +1077,7 @@ function scope(s){
 }
 function matches(s){
  if(state.modelFilter!=='all'&&state.modelFilter!==s.modelTier)return false;
- if(state.search.trim()&&![s.id,s.title,s.desc,s.version,s.iface,s.checks,s.owner,s.undo].join(' ').toLowerCase().includes(state.search.trim().toLowerCase()))return false;
+ if(state.search.trim()&&![s.id,s.title,s.desc,s.version,s.iface,s.checks,s.owner,s.undo,s.pendingNote].join(' ').toLowerCase().includes(state.search.trim().toLowerCase()))return false;
  return {all:true,done:isStepDone(s),todo:!settled(s.id),deferred:isDeferred(s),ready:ready(s),blocked:has(s)&&!settled(s.id)&&!ready(s),held:!!held(s.id)}[state.status];
 }
 function renderMain(){
@@ -1145,6 +1145,7 @@ function renderMain(){
                 ${getModelBadgeHtml(s)}
                 ${localDiff ? '<span class="tag tag-local" title="浏览器本地勾选状态与仓库记录不同">本地标记</span>' : ''}
               </div>
+              ${deferred && s.pendingNote ? '<div class="step-desc">'+escapeHtml(s.pendingNote)+'</div>' : ''}
               <div class="step-meta">
                 <span><strong>前置：</strong>${escapeHtml(s.prereq || '无')}</span>
                 <span><strong>产出：</strong>${escapeHtml(s.output || '—')}</span>

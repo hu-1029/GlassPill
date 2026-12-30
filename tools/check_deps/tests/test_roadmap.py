@@ -66,10 +66,12 @@ class RoadmapTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / source.name
 
-            def parse(key, mark, evidence):
+            def parse(key, mark, evidence, note=None):
                 block = next(p for p in parts[1:] if f"**{key}**" in p.splitlines()[0])
                 block = re.sub(r"^- .*? \*\*", "- " + mark + " **", block)
                 block = re.sub(r"^> 证据　.*$", "> 证据　" + evidence, block, flags=re.M)
+                if note is not None:
+                    block = block.replace("> 证据　", f"> 待复验　{note}\n> 证据　", 1)
                 path.write_text(parts[0] + block, encoding="utf-8")
                 return render.parse_board(path)["steps"][0]
 
@@ -84,6 +86,16 @@ class RoadmapTest(unittest.TestCase):
             self.assertFalse(held["done"])
             self.assertEqual(held["excluded"], reason)
             self.assertEqual(parse("B00-S1", "[x]", "样本记录")["evidence"], "样本记录")
+            note = "代码已完成，待 Win11 实测"
+            pending = parse("B00-S1", "🟡✓", "构建记录", note)
+            self.assertTrue(pending["proposed"] and pending["deferred"])
+            self.assertEqual(pending["pendingNote"], note)
+            self.assertFalse(pending["done"])
+            self.assertNotIn("retest", pending)
+            self.assertNotIn("evidence", pending)
+            for mark, evidence, detail in [("🟡✓", "—", note), ("🟡✓", "构建记录", None), ("[x]", "构建记录", note)]:
+                with self.assertRaises(ValueError):
+                    parse("B00-S1", mark, evidence, detail)
 
     def test_rebuild_and_revision_guard(self):
         self.assertEqual(render.build(), (self.readme, self.html))
