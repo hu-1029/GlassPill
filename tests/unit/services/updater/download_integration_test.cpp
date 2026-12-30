@@ -1,9 +1,14 @@
 #include <gp/base/os/paths.h>
 #include <gp/services/updater/updater.h>
+#include <gp/services/updater/verifier.h>
+#include <gp/version.h>
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <filesystem>
+#include <fstream>
+#include <nlohmann/json.hpp>
 #include <set>
 
 namespace gp::services::updater
@@ -23,6 +28,40 @@ std::set<std::filesystem::path> Packages(const std::filesystem::path& directory)
             if (entry.path().extension() == L".msi")
                 result.insert(entry.path());
     return result;
+}
+
+// 在发布前使用下载草稿的原始 API JSON 复验正式签名，绝不调用安装入口。
+TEST(UpdaterReleaseIntegration, ValidatesCandidateOrChecksLiveEndpoint)
+{
+    std::array<wchar_t, MAX_PATH> path{};
+    const auto length = ::GetEnvironmentVariableW(L"GP_TEST_RELEASE_JSON", path.data(), MAX_PATH);
+    if (!length)
+    {
+        const auto result =
+            CheckGitHubRelease({GP_VERSION_MAJOR, GP_VERSION_MINOR, GP_VERSION_PATCH, GP_VERSION_BUILD});
+        ASSERT_TRUE(result.Ok()) << std::hex << result.Error();
+        return;
+    }
+    ASSERT_LT(length, static_cast<DWORD>(path.size()));
+    std::ifstream input(std::filesystem::path(path.data()), std::ios::binary);
+    ASSERT_TRUE(input);
+    auto release = nlohmann::json::parse(input);
+    release["draft"] = false;
+    for (const auto machine : {IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64})
+    {
+        const auto result = ParseGitHubRelease(release.dump(), {}, static_cast<USHORT>(machine), 22621);
+        ASSERT_TRUE(result.Ok()) << std::hex << result.Error();
+        ASSERT_TRUE(result.Value());
+        const auto& update = *result.Value();
+        auto local =
+            std::filesystem::path(path.data()).parent_path() / std::filesystem::path(update.package.url).filename();
+        EXPECT_EQ(std::filesystem::file_size(local), update.package.sizeBytes);
+        EXPECT_EQ(VerifyFileSha256(local.native(), update.package.sha256), S_OK);
+        auto tampered = release;
+        auto& body = tampered["body"].get_ref<std::string&>();
+        body.at(body.rfind("-->") - 1) ^= 1;
+        EXPECT_TRUE(ParseGitHubRelease(tampered.dump(), {}, static_cast<USHORT>(machine), 22621).Failed());
+    }
 }
 
 TEST(UpdaterDownload, RejectsTamperingUnsignedContentAndCancellationWithoutResidue)

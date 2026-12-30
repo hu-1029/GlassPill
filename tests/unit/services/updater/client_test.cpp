@@ -79,6 +79,16 @@ TEST(UpdaterSchedule, HintIsVersionScopedAndManualCheckDoesNotConsumeCooldown)
     EXPECT_EQ(store.Get(updates::kAvailableFor), GP_VERSION_WSTRING);
 }
 
+TEST(UpdaterSession, NeverLaunchesBeforeVerificationOrAfterCancellation)
+{
+    UpdateSession session;
+    EXPECT_EQ(E_ACCESSDENIED, session.Install({}));
+    std::stop_source stop;
+    stop.request_stop();
+    EXPECT_EQ(HRESULT_FROM_WIN32(ERROR_CANCELLED), session.Download({}, {}, stop.get_token()));
+    EXPECT_EQ(E_ACCESSDENIED, session.Install({}));
+}
+
 TEST(UpdaterSchedule, StartupCanBeStoppedBeforeFirstCheck)
 {
     base::config::ConfigStore store(base::config::CreateMemoryBackend());

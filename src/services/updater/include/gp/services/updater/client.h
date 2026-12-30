@@ -23,6 +23,23 @@ inline constexpr auto kCheckInterval = std::chrono::hours(24);
 [[nodiscard]] HRESULT DownloadAndInstall(const AvailableUpdate& update, const ProgressCallback& progress,
                                          std::stop_token token) noexcept;
 
+/// 设置页持有一次下载，稍后安装不重复联网。关闭页面实例时清理未使用的安装包。
+class UpdateSession
+{
+  public:
+    UpdateSession();
+    ~UpdateSession();
+    UpdateSession(const UpdateSession&) = delete;
+    UpdateSession& operator=(const UpdateSession&) = delete;
+    [[nodiscard]] HRESULT Download(const AvailableUpdate& update, const ProgressCallback& progress,
+                                   std::stop_token token) noexcept;
+    [[nodiscard]] HRESULT Install(std::stop_token token) noexcept;
+
+  private:
+    UpdateService m_service;
+    std::wstring m_path;
+};
+
 /// 宿主常驻期持有。首次到期前不读更新配置，也不启动下载线程。
 class BackgroundChecks
 {

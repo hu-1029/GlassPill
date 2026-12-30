@@ -18,6 +18,8 @@ gp_add_test(
         download_integration_test.cpp
     DEPS
         gp::services_updater
+        gp::build_version
+        nlohmann_json::nlohmann_json
     LABELS
         integration
 )
