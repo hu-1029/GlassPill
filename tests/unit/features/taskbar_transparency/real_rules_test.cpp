@@ -109,19 +109,23 @@ TEST(TaskbarRealRulesTest, EmbeddedTray26300MatchesOnlyTheObservedBranchInEither
     const auto embedded = xaml::ParseSelector(rules::GetFallbackSelectorsForBuild(26300).systemTray);
     ASSERT_TRUE(primary.Ok());
     ASSERT_TRUE(embedded.Ok());
-    for (const bool reverse : {false, true})
+    // 系统订阅从宿主开始，重装只回放内容根及其子树。
+    for (const size_t first : {0U, 4U})
     {
-        xaml::ElementMirror mirror;
-        for (size_t i = 0; i < path.size(); ++i)
+        for (const bool reverse : {false, true})
         {
-            const auto index = reverse ? path.size() - 1 - i : i;
-            ASSERT_EQ(S_OK, mirror.OnAdd(index, {index + 1, path[index]}));
+            xaml::ElementMirror mirror;
+            for (size_t i = 0; i < path.size() - first; ++i)
+            {
+                const auto index = reverse ? path.size() - 1 - i : first + i;
+                ASSERT_EQ(S_OK, mirror.OnAdd(index == first ? 0 : index, {index + 1, path[index]}));
+            }
+            ASSERT_EQ(S_OK, mirror.OnAdd(7, {11, L"Windows.UI.Xaml.Controls.ContentPresenter"}));
+            ASSERT_EQ(S_OK, mirror.OnAdd(11, {12, path.back()}));
+            EXPECT_FALSE(xaml::Matches(primary.Value(), 10, mirror));
+            EXPECT_TRUE(xaml::Matches(embedded.Value(), 10, mirror));
+            EXPECT_FALSE(xaml::Matches(embedded.Value(), 12, mirror));
         }
-        ASSERT_EQ(S_OK, mirror.OnAdd(7, {11, L"Windows.UI.Xaml.Controls.ContentPresenter"}));
-        ASSERT_EQ(S_OK, mirror.OnAdd(11, {12, path.back()}));
-        EXPECT_FALSE(xaml::Matches(primary.Value(), 10, mirror));
-        EXPECT_TRUE(xaml::Matches(embedded.Value(), 10, mirror));
-        EXPECT_FALSE(xaml::Matches(embedded.Value(), 12, mirror));
     }
 }
 } // namespace

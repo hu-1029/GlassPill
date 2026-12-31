@@ -187,8 +187,8 @@ inline constexpr FallbackSelectors kFallbackSelectorsBuild26300{
     kTaskbarRulesBuild26300[0].selector,
     kTaskbarRulesBuild26300[1].selector,
     kTaskbarRulesBuild26300[2].selector,
-    L"Windows.UI.Xaml.Hosting.DesktopWindowXamlSource > Windows.UI.Xaml.Internal.RootScrollViewer > "
-    L"ScrollContentPresenter > Border > Taskbar.TaskbarFrame > Grid > Microsoft.UI.Xaml.Controls.ItemsRepeater > "
+    // 重装回放从 XamlRoot.Content 开始，宿主和滚动容器不在树中。保留完整的任务栏内嵌路径。
+    L"Taskbar.TaskbarFrame > Grid > Microsoft.UI.Xaml.Controls.ItemsRepeater > "
     L"Taskbar.TaskbarExtensionElement > ContentPresenter > SystemTray.SystemTrayFrame",
     kTaskbarRulesBuild26300[4].selector,
 };
