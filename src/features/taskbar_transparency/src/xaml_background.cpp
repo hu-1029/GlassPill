@@ -682,6 +682,12 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         }
     }
 
+    bool AcceptMatch(std::string_view owner, std::wstring_view id, ElementHandle handle)
+    {
+        return owner != kOwner || id != rules::kRuleIdSystemTray || context.Os().build != 26300U ||
+               rules::IsSiblingTray(host.Mirror(), handle);
+    }
+
     void Refresh(bool force, HMONITOR only = nullptr, TransitionSpec transition = {}, bool settingsChanged = false)
     {
         const auto hosts = enumerateHosts();
@@ -697,6 +703,8 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
                     PreHide(rules::kRuleIdBackgroundFill, settings) && PreHide(stat.id, settings);
                 for (const auto handle : stat.elements)
                 {
+                    if (!AcceptMatch(owner, stat.id, handle))
+                        continue;
                     const auto target = detail::ResolveHost(host.Mirror(), handle, hosts);
                     if (!target || (!target->primary && !settings.applyToSecondary) ||
                         std::ranges::any_of(matches, [&](const auto& item) {
@@ -838,7 +846,9 @@ struct XamlBackground::State : std::enable_shared_from_this<State>
         for (const auto& rule : primary)
         {
             const auto it = std::ranges::find(fallback, rule.id, &xaml::RuleStats::id);
-            if (!rule.hits && (it == fallback.end() || !it->hits))
+            const bool matched =
+                std::ranges::any_of(rule.elements, [&](auto handle) { return AcceptMatch(kOwner, rule.id, handle); });
+            if (!matched && (it == fallback.end() || !it->hits))
             {
                 context.LogWarn("rule {} matched 0 elements on build {}", base::core::WideToUtf8(rule.id),
                                 context.Os().build);

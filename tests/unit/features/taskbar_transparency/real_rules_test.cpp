@@ -73,7 +73,12 @@ TEST(TaskbarRealRulesTest, EveryRequiredRuleMatchesEveryRealCapture)
                 size_t hits = 0;
                 for (const auto handle : handles)
                 {
-                    hits += xaml::Matches(selector.Value(), handle, mirror) ? 1U : 0U;
+                    if (xaml::Matches(selector.Value(), handle, mirror))
+                    {
+                        if (separatePaths && text == rule.selector)
+                            EXPECT_TRUE(rules::IsSiblingTray(mirror, handle));
+                        ++hits;
+                    }
                 }
                 total += hits;
                 if (!separatePaths)
@@ -90,6 +95,23 @@ TEST(TaskbarRealRulesTest, EveryRequiredRuleMatchesEveryRealCapture)
         }
     }
     EXPECT_GT(captures, 0U);
+}
+
+TEST(TaskbarRealRulesTest, ReplayedSiblingTrayRequiresTaskbarInTheSameGrid)
+{
+    const auto selector = xaml::ParseSelector(rules::kTaskbarRulesBuild26300[3].selector);
+    ASSERT_TRUE(selector.Ok());
+    xaml::ElementMirror mirror;
+    ASSERT_EQ(S_OK, mirror.OnAdd(0, {1, L"Windows.UI.Xaml.Controls.Grid"}));
+    ASSERT_EQ(S_OK, mirror.OnAdd(1, {2, L"SystemTray.SystemTrayFrame"}));
+    EXPECT_TRUE(xaml::Matches(selector.Value(), 2, mirror));
+    ASSERT_EQ(S_OK, mirror.OnAdd(0, {3, L"Windows.UI.Xaml.Controls.Grid"}));
+    ASSERT_EQ(S_OK, mirror.OnAdd(3, {4, L"Taskbar.TaskbarFrame", L"TaskbarFrame"}));
+    EXPECT_FALSE(rules::IsSiblingTray(mirror, 2));
+    ASSERT_EQ(S_OK, mirror.OnAdd(1, {5, L"Taskbar.TaskbarFrame", L"TaskbarFrame"}));
+    EXPECT_TRUE(rules::IsSiblingTray(mirror, 2));
+    ASSERT_EQ(S_OK, mirror.OnRemove(5));
+    EXPECT_FALSE(rules::IsSiblingTray(mirror, 2));
 }
 
 TEST(TaskbarRealRulesTest, EmbeddedTray26300MatchesOnlyTheObservedBranchInEitherArrivalOrder)

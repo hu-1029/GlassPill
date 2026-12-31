@@ -3,6 +3,7 @@
 // 任务栏 XAML 元素规则草案（所有与 Windows Build 相关的选择器集中隔离在此）。
 // Build 26300 按真实样本校准；其他 Build 尚无采集证据，保留草案并明确待补采。
 
+#include <gp/engine/xaml/element_mirror.h>
 #include <gp/engine/xaml/rule.h>
 
 #include <array>
@@ -155,7 +156,22 @@ inline constexpr FallbackSelectors kFallbackSelectorsBuild26100{
     .systemTray = L"Taskbar.TaskbarFrame SystemTray.SystemTrayFrame",
 };
 
-// 26300.9974 实测：托盘是独立根的后代，图标列表已改为 ItemsRepeater。
+// 26300.9974 实测：内容根 Grid 同时承载任务栏框架和独立托盘。回放时没有外层宿主，
+// 用同级的具名框架确认托盘归属，不能仅凭同名控件修改其他浮层。
+inline bool IsSiblingTray(const engine::xaml::ElementMirror& mirror, engine::xaml::ElementHandle handle)
+{
+    const auto tray = mirror.Find(handle);
+    if (!tray || !tray->parent)
+        return false;
+    for (const auto sibling : mirror.Children(tray->parent))
+    {
+        const auto frame = mirror.Find(sibling);
+        if (frame && frame->type == L"Taskbar.TaskbarFrame" && frame->name == L"TaskbarFrame")
+            return true;
+    }
+    return false;
+}
+
 // Repeater 实测宽度为全屏宽度，胶囊内容边界仍需后续几何采集，不能把命中当作视觉验收。
 inline constexpr std::array<engine::xaml::ElementRule, 5> kTaskbarRulesBuild26300{{
     {kRuleIdBackgroundFill,
@@ -172,12 +188,7 @@ inline constexpr std::array<engine::xaml::ElementRule, 5> kTaskbarRulesBuild2630
      26300U,
      26300U,
      {}},
-    {kRuleIdSystemTray,
-     L"Windows.UI.Xaml.Hosting.DesktopWindowXamlSource > Windows.UI.Xaml.Internal.RootScrollViewer > "
-     L"ScrollContentPresenter > Border > Grid > SystemTray.SystemTrayFrame",
-     26300U,
-     26300U,
-     {}},
+    {kRuleIdSystemTray, L"Grid > SystemTray.SystemTrayFrame", 26300U, 26300U, {}},
     {kRuleIdScreenEdgeStroke, L"Taskbar.TaskbarFrame#TaskbarFrame > Grid#RootGrid > Rectangle#ScreenEdgeStroke", 26300U,
      26300U, kHideOpacityActions},
 }};
