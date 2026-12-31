@@ -1,6 +1,6 @@
 # B00-S5 · 空闲、全屏、锁屏与节能调度
 
-R6 必需项，**隔离 Win11 实测待复验**。基线 94103a1 包含 d1519db 和 [B00-S4 三屏验收记录](../displays/B00-S4.md)。原有 Shell 状态用于 Explorer 内部，不能作为服务依赖。沿用 DisplaySnapshot v1、DisplayEpoch、ValidateDisplays 和 ProbeOutcome。新增 [ActivityState v1 与 ActivityGate](../../contracts/ipc/include/gp/contracts/ipc/activity.h) 和 [ActivityPolicy 与 Monitor](include/gp/services/activity/activity.h)，没有改动已发布的字段、共享节或对象名。
+R6 必需项，**[隔离 Win11 x64 实测通过](B00-S5.md)**。基线 94103a1 包含 d1519db 和 [B00-S4 三屏验收记录](../displays/B00-S4.md)。原有 Shell 状态用于 Explorer 内部，不能作为服务依赖。沿用 DisplaySnapshot v1、DisplayEpoch、ValidateDisplays 和 ProbeOutcome。新增 [ActivityState v1 与 ActivityGate](../../contracts/ipc/include/gp/contracts/ipc/activity.h) 和 [ActivityPolicy 与 Monitor](include/gp/services/activity/activity.h)，没有改动已发布的字段、共享节或对象名。
 
 ## 调用边界与所有权
 
