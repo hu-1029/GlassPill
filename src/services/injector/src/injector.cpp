@@ -141,6 +141,13 @@ try
         return hostVersionRes.Error();
     }
 
+    // 从版本校验到连接完成保持同一个安装文件，避免并发替换。
+    wil::unique_hfile loader(::CreateFileW(loaderFullPath.c_str(), GENERIC_READ | GENERIC_EXECUTE, FILE_SHARE_READ,
+                                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (!loader)
+    {
+        return gp::base::core::HResultFromLastError();
+    }
     const auto loaderVersionRes = gp::base::os::GetFileVersion(loaderFullPath);
     if (loaderVersionRes.Failed())
     {
@@ -158,6 +165,18 @@ try
                      loaderVersion.minor, loaderVersion.build, loaderVersion.revision, loaderFullPath);
         return HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
     }
+
+    // 新安装的 DLL 首次创建映像可能阻塞数百毫秒。在宿主中先让系统完成映像检查，
+    // 并保持到连接返回。这里不映射视图，不执行加载器入口，也不改变系统的加载策略。
+    const auto begin = ::GetTickCount64();
+    wil::unique_handle image(::CreateFileMappingW(loader.get(), nullptr, PAGE_READONLY | SEC_IMAGE, 0, 0, nullptr));
+    if (!image)
+    {
+        const auto hr = gp::base::core::HResultFromLastError();
+        GP_LOG_ERROR("injector", "loader image validation failed: 0x{:08X}", static_cast<DWORD>(hr));
+        return hr;
+    }
+    GP_LOG_INFO("injector", "loader image prepared in {} ms", ::GetTickCount64() - begin);
 
     wil::unique_hmodule xamlModule(::LoadLibraryExW(L"Windows.UI.Xaml.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32));
     if (!xamlModule)

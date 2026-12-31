@@ -1,4 +1,3 @@
-#include <gp/base/core/strings.h>
 #include <gp/base/log/log.h>
 #include <gp/contracts/settings/general.h>
 #include <gp/contracts/settings/updates.h>
@@ -70,9 +69,7 @@ Result<seconds> ReserveBackgroundCheck(ConfigStore& store, uint32_t nowUtc) noex
 Result<std::optional<AvailableUpdate>> CheckStable(ConfigStore& store, std::stop_token token) noexcept
 try
 {
-    const CheckOptions options{GP_UPDATE_MANIFEST_URL,
-                               {GP_VERSION_MAJOR, GP_VERSION_MINOR, GP_VERSION_PATCH, GP_VERSION_BUILD}};
-    auto result = UpdateService(GP_UPDATE_PUBLISHER).CheckAsync(options, token);
+    auto result = CheckGitHubRelease({GP_VERSION_MAJOR, GP_VERSION_MINOR, GP_VERSION_PATCH, GP_VERSION_BUILD}, token);
     if (result && !token.stop_requested())
     {
         const HRESULT hr = result.Value() ? store.Set(updates::kAvailableFor, std::wstring(GP_VERSION_WSTRING))
@@ -92,25 +89,36 @@ bool HasUpdateHint(const ConfigStore& store) noexcept
     return store.Get(general::kCheckUpdates) && store.Get(updates::kAvailableFor) == GP_VERSION_WSTRING;
 }
 
-bool CanInstallUpdates() noexcept
+UpdateSession::UpdateSession() : m_service(GP_UPDATE_PUBLISHER) {}
+
+UpdateSession::~UpdateSession()
 {
-    return !base::core::Trim(GP_UPDATE_PUBLISHER).empty();
+    if (!m_path.empty())
+        (void)::DeleteFileW(m_path.c_str());
 }
 
-HRESULT DownloadAndInstall(const AvailableUpdate& update, const ProgressCallback& progress,
-                           std::stop_token token) noexcept
-try
+HRESULT UpdateSession::Download(const AvailableUpdate& update, const ProgressCallback& progress,
+                                std::stop_token token) noexcept
 {
-    UpdateService service(GP_UPDATE_PUBLISHER);
-    const auto path = service.DownloadAndVerifyAsync(update, progress, token);
+    if (!m_path.empty())
+        return HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS);
+    auto path = m_service.DownloadAndVerifyAsync(update, progress, token);
     if (!path)
         return path.Error();
-    const HRESULT hr = service.LaunchInstaller(path.Value(), false, token);
+    m_path = std::move(path.Value());
+    return S_OK;
+}
+
+HRESULT UpdateSession::Install(std::stop_token token) noexcept
+{
+    if (m_path.empty())
+        return E_ACCESSDENIED;
+    const auto hr = m_service.LaunchInstaller(m_path, false, token);
     if (FAILED(hr))
-        LOG_IF_WIN32_BOOL_FALSE(::DeleteFileW(path.Value().c_str()));
+        (void)::DeleteFileW(m_path.c_str());
+    m_path.clear();
     return hr;
 }
-CATCH_RETURN()
 
 struct BackgroundChecks::Impl
 {

@@ -14,6 +14,7 @@ gp_add_test(
         "${_host_src}/event_loop.cpp"
         "${_host_src}/host_ipc.cpp"
         "${_host_src}/message_window.cpp"
+        "${_host_src}/tray_icon.cpp"
     DEPS
         gp::base_core
         gp::base_i18n
@@ -25,6 +26,7 @@ gp_add_test(
         gp::contracts_ipc
         ole32
         psapi
+        shell32
         user32
 )
 

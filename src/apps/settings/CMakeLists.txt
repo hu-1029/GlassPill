@@ -38,6 +38,7 @@ gp_add_executable(
         gp::services_updater
         gp::ui_framework
         WIL::WIL
+        comctl32
         rstrtmgr
         shell32
         user32

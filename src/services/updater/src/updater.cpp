@@ -5,6 +5,7 @@
 #include <gp/base/os/paths.h>
 #include <gp/services/updater/updater.h>
 #include <gp/services/updater/verifier.h>
+#include <gp/version.h>
 
 #include "internal.h"
 
@@ -68,7 +69,8 @@ HRESULT VerifyPackage(const std::wstring& path, std::string_view hash, std::wstr
     RETURN_IF_FAILED(VerifyFileSha256(path, hash));
     if (token.stop_requested())
         return detail::kCancelled;
-    RETURN_IF_FAILED(VerifyAuthenticodeSignature(path, publisher));
+    if (!publisher.empty())
+        RETURN_IF_FAILED(VerifyAuthenticodeSignature(path, publisher));
     return token.stop_requested() ? detail::kCancelled : S_OK;
 }
 
@@ -160,10 +162,21 @@ try
 {
     if (stopToken.stop_requested())
         return Fail(detail::kCancelled);
-    if (!ValidPublisher(m_publisher) || !detail::IsValidPackage(update.package))
+    if ((!ValidPublisher(m_publisher) && (!m_publisher.empty() || update.releaseProof.empty())) ||
+        !detail::IsValidPackage(update.package))
         return Fail(E_INVALIDARG);
     // 回调可能改变调用方持有的对象，下载期间使用同一份元数据。
     auto package = update.package;
+    auto proof = update.releaseProof;
+    if (!proof.empty())
+    {
+        constexpr FileVersion current{GP_VERSION_MAJOR, GP_VERSION_MINOR, GP_VERSION_PATCH, GP_VERSION_BUILD};
+        if (!IsNewerVersion(current, update.version))
+            return Fail(E_ACCESSDENIED);
+        const auto hr = detail::CheckProof(proof, package, update.version);
+        if (FAILED(hr))
+            return Fail(hr);
+    }
 
     auto local = base::os::GetKnownFolder(FOLDERID_LocalAppData);
     GP_RETURN_IF_FAILED_RESULT(local);
@@ -193,6 +206,7 @@ try
 
     m_verifiedPath = path;
     m_verifiedHash = std::move(package.sha256);
+    m_verifiedProof = std::move(proof);
     cleanup.Dismiss();
     return path;
 }
@@ -210,6 +224,20 @@ HRESULT UpdateService::LaunchInstaller(std::wstring_view msiPath, bool silent, s
 try
 {
     if (msiPath.empty() || msiPath != m_verifiedPath || msiPath.find(L'"') != std::wstring_view::npos)
+        return E_ACCESSDENIED;
+    if (!m_verifiedProof.empty())
+    {
+        const auto manifest = detail::DecodeProof(m_verifiedProof);
+        if (!manifest)
+            return manifest.Error();
+        const auto os = base::os::QueryOsInfo();
+        if (!os)
+            return os.Error();
+        const auto* package = manifest.Value().PackageFor(os.Value().nativeMachine);
+        if (!package || package->sha256 != m_verifiedHash || silent)
+            return E_ACCESSDENIED;
+    }
+    else if (!ValidPublisher(m_publisher))
         return E_ACCESSDENIED;
     wil::unique_hfile lock;
     RETURN_IF_FAILED(VerifyPackage(m_verifiedPath, m_verifiedHash, m_publisher, lock, stopToken));

@@ -27,9 +27,11 @@ def verify_assets(directory):
         image = (directory / filename).read_bytes()
         verify_icon(image, "glasspill.ico")
         if filename == "GlassPill.exe":
-            for ink in ("light", "dark"):
-                for state in ("", "_paused", "_safe"):
-                    verify_icon(image, f"tray_{ink}{state}.ico")
+            # 只读取资源目录，跨架构检查托盘没有额外图标组。
+            import ctypes
+            count = ctypes.windll.shell32.ExtractIconExW(str(directory / filename), -1, None, None, 0)
+            if count != 1:
+                raise ValueError(f"Expected one application icon group, found {count}")
         if filename == "GlassPillSettings.exe":
             for name in ("LICENSE", "THIRD_PARTY_NOTICES.txt"):
                 text = (ROOT / name).read_bytes()

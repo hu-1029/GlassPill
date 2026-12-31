@@ -2,9 +2,3 @@
 #include "src/resource.h"
 
 IDI_APP ICON "glasspill.ico"
-IDI_TRAY_LIGHT ICON "tray_light.ico"
-IDI_TRAY_DARK ICON "tray_dark.ico"
-IDI_TRAY_LIGHT_PAUSED ICON "tray_light_paused.ico"
-IDI_TRAY_DARK_PAUSED ICON "tray_dark_paused.ico"
-IDI_TRAY_LIGHT_SAFE ICON "tray_light_safe.ico"
-IDI_TRAY_DARK_SAFE ICON "tray_dark_safe.ico"

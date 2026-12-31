@@ -318,7 +318,7 @@ struct TreeRelay
 
 HRESULT SubscribeTree(IVisualTreeServiceCallback* callback, winrt::com_ptr<ITreeRelay>& relay,
                       const Subscription& advise, Subscription unadvise, ResolveTarget resolve,
-                      std::chrono::milliseconds expiry)
+                      std::chrono::milliseconds expiry, bool reuseOnly)
 {
     winrt::com_ptr<ITreeRelay> pending;
     (void)safety::GuardedCall("xaml.relay.lookup", [&] {
@@ -335,6 +335,7 @@ HRESULT SubscribeTree(IVisualTreeServiceCallback* callback, winrt::com_ptr<ITree
         relay = std::move(pending);
         return S_FALSE;
     }
+    RETURN_HR_IF(HRESULT_FROM_WIN32(ERROR_ALREADY_INITIALIZED), reuseOnly);
     auto observer = winrt::make_self<TreeRelay>(std::move(unadvise), callback, std::move(resolve), expiry);
     RETURN_IF_FAILED(advise(static_cast<IVisualTreeServiceCallback2*>(observer.get())));
     relay = observer.as<ITreeRelay>();

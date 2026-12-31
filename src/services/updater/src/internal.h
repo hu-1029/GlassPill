@@ -16,6 +16,8 @@ inline bool IsSha256(std::string_view hex) noexcept
     return hex.size() == 64 && hex.find_first_not_of("0123456789abcdefABCDEF") == std::string_view::npos;
 }
 
+Result<UpdateManifest> DecodeProof(std::string_view proof) noexcept;
+HRESULT CheckProof(std::string_view proof, const UpdatePackage& package, FileVersion version) noexcept;
 bool IsHttps(std::wstring_view url) noexcept;
 
 inline bool IsValidPackage(const UpdatePackage& package) noexcept

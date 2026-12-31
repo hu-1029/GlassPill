@@ -22,7 +22,15 @@ struct AvailableUpdate
     std::string releaseNotesZh;
     std::string releaseNotesEn;
     UpdatePackage package;
+    // 签名原文随选中的包传递。下载与安装前均按内置公钥复核。
+    std::string releaseProof{};
 };
+
+/// 仅接受本项目正式版和对应架构的签名安装包。
+[[nodiscard]] Result<std::optional<AvailableUpdate>> ParseGitHubRelease(std::string_view json, FileVersion current,
+                                                                        USHORT machine, uint32_t osBuild) noexcept;
+[[nodiscard]] Result<std::optional<AvailableUpdate>> CheckGitHubRelease(FileVersion current,
+                                                                        std::stop_token token = {}) noexcept;
 
 using ProgressCallback = std::function<void(uint64_t downloaded, uint64_t total)>;
 
@@ -49,5 +57,6 @@ class UpdateService
     std::wstring m_publisher;
     std::wstring m_verifiedPath;
     std::string m_verifiedHash;
+    std::string m_verifiedProof;
 };
 } // namespace gp::services::updater

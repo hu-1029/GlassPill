@@ -477,7 +477,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         trayIcon.OnTaskbarCreated();
         supervisor.OnTaskbarCreated(true);
     };
-    windowCallbacks.onThemeChanged = [&trayIcon] { trayIcon.RefreshThemeIcon(); };
     windowCallbacks.onTrayCallback = [&trayIcon](WPARAM wParam, LPARAM lParam) {
         trayIcon.HandleCallback(wParam, lParam);
     };

@@ -43,5 +43,5 @@ using ResolveTarget = std::function<HRESULT(InstanceHandle, IInspectable**)>;
 using Subscription = std::function<HRESULT(IVisualTreeServiceCallback*)>;
 HRESULT SubscribeTree(IVisualTreeServiceCallback* callback, winrt::com_ptr<ITreeRelay>& relay,
                       const Subscription& advise, Subscription unadvise, ResolveTarget resolve = {},
-                      std::chrono::milliseconds expiry = std::chrono::seconds(30));
+                      std::chrono::milliseconds expiry = std::chrono::seconds(30), bool reuseOnly = false);
 } // namespace gp::engine::xaml::detail

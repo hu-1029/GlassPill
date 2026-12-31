@@ -21,13 +21,14 @@
 ./scripts/release/save-symbols.ps1 -RunId <运行编号>
 ```
 
-## 启用稳定版自动更新
+## 稳定版独立更新签名（自 1.0.2 起）
 
-正式构建前，将 Actions 仓库变量 `GP_UPDATE_PUBLISHER` 设为最终 MSI 签名证书使用者的完整通用名称（CN），例如证书主题中 CN 字段的值。Release 工作流在编译时将它固定到客户端。已有客户端只接受与自身配置匹配的发布者，换证前请核对 CN。未配置时可以检查更新，不能下载和启动安装。请勿给 unsigned 构建发布更新清单。
+客户端通过 GitHub Releases 最新正式版接口检查更新。在公开前用维护机当前用户的 Windows CNG 密钥 GlassPill.Release.Update.P256.v1 签署更新声明。密钥只用于更新，禁止导出或提交私钥。切换机器前应先用原密钥签发包含新公钥的过渡版。原密钥丢失后需手动下载安装新信任版本。
 
-创建签名版 Release 草稿后，按 [清单示例](../../src/services/updater/README.md) 填写 `manifest.json` 并作为同名附件加入草稿。使用最终签名 MSI 的四段版本、下载地址、字节数和 SHA-256，填写中英文更新说明。发布前核对两个架构的下载链接与 `SHA256SUMS.txt`。客户端默认访问 `https://github.com/hu-1029/GlassPill/releases/latest/download/manifest.json`，因此应将这份稳定版设为最新发布。清单缺失或不可访问会显示检查失败。
-
-本地构建可在 CMake 配置时传入 `-DGP_UPDATE_PUBLISHER=证书通用名称` 和 `-DGP_UPDATE_MANIFEST_URL=https://example.org/manifest.json`。客户端只接受 HTTPS。设置中心的手动检查独立于后台开关与 24 小时冷却。
+1. 核对草稿目标提交、构建检查、完整源码、安装包版本和架构，将四个公开附件下载到独立目录。核对每个附件的 API 摘要，复算 SHA256SUMS.txt。
+2. 在对应提交根目录用 PowerShell 7.2 以上运行 `./scripts/release/sign-update.ps1 -Assets <附件目录> -Build <Release运行序号> -NotesZh <中文纯文本> -NotesEn <英文纯文本>`。把输出的一行 HTML 注释附在草稿正文末尾，只保留一份。改包、换版本或修改签名说明后必须重新核验并签署。
+3. 重新读取草稿 API JSON。在同一目录保存原始 JSON，把 GP_TEST_RELEASE_JSON 设置为其绝对路径，运行对应构建的 gp_test_services_updater_integration.exe --gtest_filter=UpdaterReleaseIntegration.*。该用例只在内存模拟公开状态，核对两套安装包和篡改拒绝，不安装。公开后清空变量再测实际接口。
+4. 未配置 GP_UPDATE_PUBLISHER 时仍强制独立签名。配置后还要求 Authenticode 证书链及发布者匹配。稳定版不再上传 manifest.json。独立签名不消除 Windows 对未知发布者的提示。
 
 ## 发布前核对许可证和源码
 

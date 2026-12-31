@@ -11,6 +11,7 @@
 #include "event_loop.h"
 #include "host_ipc.h"
 #include "message_window.h"
+#include "tray_icon.h"
 
 #include <gtest/gtest.h>
 #include <wil/resource.h>
@@ -435,6 +436,24 @@ TEST(HostEventLoopTest, WakesUpOnSignaledKernelHandleWithoutPolling)
     ASSERT_NE(::SetEvent(wakeupEvent.get()), FALSE);
     EXPECT_EQ(loop.Run(), 42);
     EXPECT_TRUE(callbackInvoked);
+}
+
+TEST(HostTrayIconTest, PauseDoesNotHideSafetyOrConnectionStatus)
+{
+    gp::apps::host::TrayIcon tray;
+    tray.SetTooltipKey("host.tooltip.running");
+    EXPECT_EQ(tray.CurrentTooltipKey(), "host.tooltip.running");
+    tray.SetEffectsPaused(true);
+    EXPECT_EQ(tray.CurrentTooltipKey(), "host.tooltip.paused");
+    tray.SetTooltipKey("host.tooltip.safe_mode");
+    EXPECT_EQ(tray.CurrentTooltipKey(), "host.tooltip.safe_mode");
+    tray.SetTooltipKey("host.tooltip.disconnected");
+    EXPECT_EQ(tray.CurrentTooltipKey(), "host.tooltip.disconnected");
+    tray.SetTooltipKey("host.tooltip.running");
+    tray.OnTaskbarCreated();
+    EXPECT_EQ(tray.CurrentTooltipKey(), "host.tooltip.paused");
+    tray.SetEffectsPaused(false);
+    EXPECT_EQ(tray.CurrentTooltipKey(), "host.tooltip.running");
 }
 
 TEST(HostMessageWindowTest, CreatesDualWindowsAndDispatchesCommandsAndThemeChanges)

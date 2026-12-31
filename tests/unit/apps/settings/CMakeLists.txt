@@ -7,6 +7,7 @@ set(_settings_root "${PROJECT_SOURCE_DIR}/src/apps/settings")
 gp_add_test(
     NAME apps_settings
     SOURCES
+        "${_settings_root}/settings.manifest"
         "${_settings_root}/settings.rc"
         settings_test.cpp
         taskbar_transparency_test.cpp
@@ -39,6 +40,7 @@ gp_add_test(
         WIL::WIL
         advapi32
         ole32
+        comctl32
         rstrtmgr
         shell32
         user32

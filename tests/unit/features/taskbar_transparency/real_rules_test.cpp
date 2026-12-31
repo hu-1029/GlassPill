@@ -83,4 +83,34 @@ TEST(TaskbarRealRulesTest, EveryRequiredRuleMatchesEveryRealCapture)
     }
     EXPECT_GT(captures, 0U);
 }
+
+TEST(TaskbarRealRulesTest, ReinstallMatchesBackgroundFromBothContentRootsWithoutTray)
+{
+    // 重装从内容根回放。两种布局分别以外层 Grid 或 TaskbarFrame 为根，主线只依赖背景和边框。
+    for (const bool outerGrid : {false, true})
+    {
+        xaml::ElementMirror mirror;
+        if (outerGrid)
+        {
+            ASSERT_EQ(S_OK, mirror.OnAdd(0, {1, L"Windows.UI.Xaml.Controls.Grid"}));
+        }
+        ASSERT_EQ(S_OK, mirror.OnAdd(outerGrid ? 1U : 0U, {2, L"Taskbar.TaskbarFrame", L"TaskbarFrame"}));
+        ASSERT_EQ(S_OK, mirror.OnAdd(2, {3, L"Grid", L"RootGrid"}));
+        ASSERT_EQ(S_OK, mirror.OnAdd(3, {4, L"Taskbar.TaskbarBackground", L"BackgroundControl"}));
+        ASSERT_EQ(S_OK, mirror.OnAdd(4, {5, L"Grid"}));
+        ASSERT_EQ(S_OK, mirror.OnAdd(5, {6, L"Rectangle", L"BackgroundFill"}));
+        ASSERT_EQ(S_OK, mirror.OnAdd(5, {7, L"Rectangle", L"BackgroundStroke"}));
+        ASSERT_EQ(S_OK, mirror.OnAdd(3, {8, L"Rectangle", L"ScreenEdgeStroke"}));
+        ASSERT_EQ(S_OK, mirror.OnAdd(3, {9, L"Rectangle", L"BackgroundFill"}));
+        const auto group = rules::GetTaskbarRulesForBuild(26300U);
+        ASSERT_EQ(3U, group.size());
+        for (size_t i = 0; i < group.size(); ++i)
+        {
+            const auto selector = xaml::ParseSelector(group[i].selector);
+            ASSERT_TRUE(selector.Ok());
+            EXPECT_TRUE(xaml::Matches(selector.Value(), 6U + i, mirror));
+            EXPECT_FALSE(xaml::Matches(selector.Value(), 9, mirror));
+        }
+    }
+}
 } // namespace

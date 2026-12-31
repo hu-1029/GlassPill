@@ -49,11 +49,5 @@ gp_add_executable(
 target_include_directories(gp_host PRIVATE "${PROJECT_SOURCE_DIR}/resources/icons")
 set_property(SOURCE host.rc APPEND PROPERTY OBJECT_DEPENDS
     "${PROJECT_SOURCE_DIR}/resources/icons/glasspill.ico"
-    "${PROJECT_SOURCE_DIR}/resources/icons/tray_light.ico"
-    "${PROJECT_SOURCE_DIR}/resources/icons/tray_dark.ico"
-    "${PROJECT_SOURCE_DIR}/resources/icons/tray_light_paused.ico"
-    "${PROJECT_SOURCE_DIR}/resources/icons/tray_dark_paused.ico"
-    "${PROJECT_SOURCE_DIR}/resources/icons/tray_light_safe.ico"
-    "${PROJECT_SOURCE_DIR}/resources/icons/tray_dark_safe.ico"
 )
 gp_embed_i18n(gp_host)

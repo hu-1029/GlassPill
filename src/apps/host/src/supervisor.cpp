@@ -284,8 +284,7 @@ void Supervisor::WatchExplorer()
     UpdateWaitEntries();
     if (m_engine.Phase() != AttachPhase::Stopped)
     {
-        m_tray.SetTooltipKey(m_process ? TooltipKey(m_engine.Status()) : "host.tooltip.waiting_explorer",
-                             m_process && m_engine.Status() == EngineStatus::SafeMode);
+        m_tray.SetTooltipKey(m_process ? TooltipKey(m_engine.Status()) : "host.tooltip.waiting_explorer");
     }
 }
 
@@ -355,7 +354,7 @@ bool Supervisor::ReadStatus()
     }
     if (changes.statusChanged)
     {
-        m_tray.SetTooltipKey(TooltipKey(m_engine.Status()), m_engine.Status() == EngineStatus::SafeMode);
+        m_tray.SetTooltipKey(TooltipKey(m_engine.Status()));
     }
     if (changes.safeMode)
     {

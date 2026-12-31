@@ -5,6 +5,7 @@
 #include <gp/engine/xaml/tap_factory.h>
 
 #include "property_writer.h"
+#include "reinstall.h"
 #include "resolve_element.h"
 #include "tree_relay.h"
 #include "tree_session.h"
@@ -65,6 +66,7 @@ HRESULT Listen(const std::shared_ptr<TreeSession>& session, IVisualTreeServiceCa
     // Advise 会同步回放已有树，不能在 SetSite 所在的 UI 线程执行，也不能持锁。
     runtime::MarkStartup(runtime::StartupEvent::AdviseBegin);
     winrt::com_ptr<ITreeRelay> relay;
+    const bool reinstall = NeedsLocalReplay();
     const HRESULT adviseHr = SubscribeTree(
         callback, relay, [&](auto* observer) { return service->AdviseVisualTreeChange(observer); },
         [service](auto* observer) { return service->UnadviseVisualTreeChange(observer); },
@@ -72,7 +74,20 @@ HRESULT Listen(const std::shared_ptr<TreeSession>& session, IVisualTreeServiceCa
             winrt::com_ptr<IXamlDiagnostics> diagnostics;
             RETURN_IF_FAILED(site->reference->Resolve(__uuidof(IXamlDiagnostics), diagnostics.put_void()));
             return diagnostics->GetIInspectableFromHandle(handle, target);
-        });
+        },
+        std::chrono::seconds(30), reinstall);
+    if (adviseHr == HRESULT_FROM_WIN32(ERROR_ALREADY_INITIALIZED) && reinstall)
+    {
+        // 卸载时已经撤销订阅，系统再枚举全桌面可能在其他 UI 线程上终止 Explorer。
+        winrt::com_ptr<IXamlDiagnostics> diagnostics;
+        const HRESULT resolve = site->reference->Resolve(__uuidof(IXamlDiagnostics), diagnostics.put_void());
+        const HRESULT result = FAILED(resolve) ? resolve : ReplayCurrentRoots(session, diagnostics.get());
+        GP_LOG_INFO("xaml", "reinstall without system enumeration: 0x{:08X}", static_cast<DWORD>(result));
+        if (FAILED(result))
+            session->MarkAdvised(result);
+        session->WaitForClose();
+        return S_OK;
+    }
     runtime::MarkStartup(runtime::StartupEvent::AdviseEnd);
     GP_LOG_INFO("xaml", "visual tree subscription: hr=0x{:08X} reused={}", static_cast<DWORD>(adviseHr),
                 adviseHr == S_FALSE);
@@ -219,6 +234,10 @@ struct Tap : winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCallback2
                 if (element.Name)
                 {
                     node.name.assign(element.Name, ::SysStringLen(element.Name));
+                }
+                if (!node.parent && target && node.type == L"Windows.UI.Xaml.Hosting.DesktopWindowXamlSource")
+                {
+                    RememberIsland(target);
                 }
                 CaptureElementContext(node, target);
                 const auto index = node.parent ? std::optional<uint32_t>(relation.ChildIndex) : std::nullopt;

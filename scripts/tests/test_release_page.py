@@ -21,8 +21,8 @@ class ReleaseTests(unittest.TestCase):
         self.summary = self.root / "preview.md"
 
     def prepare(self):
-        names = [f"GlassPill-1.0.0.72-{arch}.msi" for arch in ("x64", "arm64")]
-        names.append("GlassPill-1.0.0.72-source.zip")
+        names = [f"GlassPill-1.0.2.72-{arch}.msi" for arch in ("x64", "arm64")]
+        names.append("GlassPill-1.0.2.72-source.zip")
         lines = []
         for name in names:
             data = name.encode()
@@ -32,7 +32,7 @@ class ReleaseTests(unittest.TestCase):
         return names + ["SHA256SUMS.txt"]
 
     def generate(self, status, draft=False):
-        env = dict(TAG="v1.0.0", STATUS=status, GITHUB_SERVER_URL="https://github.com",
+        env = dict(TAG="v1.0.2", STATUS=status, GITHUB_SERVER_URL="https://github.com",
                    GITHUB_REPOSITORY="example/GlassPill", GITHUB_SHA="a" * 40, GITHUB_RUN_ID="1234",
                    GITHUB_RUN_NUMBER="72", GITHUB_STEP_SUMMARY=str(self.summary))
         args = ["release_page.py", str(self.assets)] + (["--draft"] if draft else [])
@@ -46,19 +46,22 @@ class ReleaseTests(unittest.TestCase):
         gh.assert_called_once()
         cmd = gh.call_args.args[0]
         self.assertIn("--draft", cmd)
-        self.assertEqual(cmd[cmd.index("--title") + 1], "GlassPill v1.0.0")
+        self.assertEqual(cmd[cmd.index("--title") + 1], "GlassPill v1.0.2")
         self.assertEqual(cmd[-4:], [self.assets / name for name in names])
         self.assertEqual(gh.call_args.kwargs["input"].decode(), page)
         for text in ("未签名", "已签名", "unsigned", "未知发布者"):
             self.assertNotIn(text, page)
         self.assertIn("SHA-256 校验清单", page)
-        prefix = "https://github.com/example/GlassPill/releases/download/v1.0.0/"
+        prefix = "https://github.com/example/GlassPill/releases/download/v1.0.2/"
         for name in names:
             self.assertIn(prefix + name, page)
         links = [line for line in page.splitlines() if "](" in line]
         self.assertIn(names[0], links[0])
         self.assertIn(names[1], links[1])
         self.assertIn("GPL-3.0-only", page)
+        self.assertIn("独立签名", page)
+        self.assertIn("稍后安装", page)
+        self.assertNotIn("<!--GlassPill-Update-v1:", page)
         self.assertEqual(page.count("<details>"), 2)
         self.assertNotIn("symbols", page)
 
