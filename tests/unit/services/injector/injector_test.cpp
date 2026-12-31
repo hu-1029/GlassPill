@@ -175,6 +175,22 @@ TEST(InjectorTest, InjectLoaderRejectsFileWithoutVersionResource)
     EXPECT_NE(hr, HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH));
 }
 
+TEST(InjectorTest, RejectsLoaderBeingRewrittenBeforeConnecting)
+{
+    ScopedTempDirectory tempDir;
+    InjectOptions options;
+    options.loaderPath = JoinPath(tempDir.Path(), L"GlassLoader.dll");
+    const auto path = GetModulePath(nullptr);
+    ASSERT_TRUE(path.Ok());
+    ASSERT_TRUE(::CopyFileW(path.Value().c_str(), options.loaderPath.c_str(), TRUE));
+    const auto writer = ::CreateFileW(options.loaderPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    ASSERT_NE(writer, INVALID_HANDLE_VALUE);
+    EXPECT_EQ(InjectLoader(1234U, options), HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION));
+    EXPECT_TRUE(::CloseHandle(writer));
+    EXPECT_TRUE(::DeleteFileW(options.loaderPath.c_str()));
+}
+
 TEST(InjectorTest, InjectLoaderRejectsVersionMismatch)
 {
     const auto selfPathRes = GetModulePath(nullptr);
